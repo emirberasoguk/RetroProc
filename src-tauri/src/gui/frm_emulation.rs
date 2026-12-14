@@ -849,7 +849,7 @@ unsafe extern "C" fn on_reg_ext(_w: *mut GtkWidget, data: gpointer) {
             11 => ("DS", r.ds),
             _ => ("ES", r.es),
         };
-        app.aux.show_ext_register(name, val);
+        app.aux.show_ext_register(name, &app.cpu);
     });
 }
 

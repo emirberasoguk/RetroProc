@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::types::VarFormatHint;
+
 use super::lexer::{Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +36,7 @@ pub struct ExprSymbolInfo {
     pub elements: usize,
     pub value: Option<i64>,
     pub line: usize,
+    pub format_hint: VarFormatHint,
 }
 
 pub struct ExprContext<'a> {
@@ -91,7 +94,7 @@ impl<'a> Parser<'a> {
                 self.consume();
                 self.has_arithmetic_with_const = true;
                 let right = self.parse_xor();
-                left = ((left as i32) | (right as i32)) as i64;
+                left |= right;
             } else {
                 break;
             }
@@ -106,7 +109,7 @@ impl<'a> Parser<'a> {
                 self.consume();
                 self.has_arithmetic_with_const = true;
                 let right = self.parse_and();
-                left = ((left as i32) ^ (right as i32)) as i64;
+                left ^= right;
             } else {
                 break;
             }
@@ -121,7 +124,7 @@ impl<'a> Parser<'a> {
                 self.consume();
                 self.has_arithmetic_with_const = true;
                 let right = self.parse_add_sub();
-                left = ((left as i32) & (right as i32)) as i64;
+                left &= right;
             } else {
                 break;
             }
@@ -172,12 +175,12 @@ impl<'a> Parser<'a> {
                 self.consume();
                 self.has_arithmetic_with_const = true;
                 let right = self.parse_mul_div();
-                left = ((left as i32).wrapping_shl((right as u32) & 31)) as i64;
+                left = left.wrapping_shl((right as u64 & 63) as u32);
             } else if t.kind == TokenKind::Shr || (t.kind == TokenKind::Ident && t.upper == "SHR") {
                 self.consume();
                 self.has_arithmetic_with_const = true;
                 let right = self.parse_mul_div();
-                left = ((left as u32).wrapping_shr((right as u32) & 31)) as i64;
+                left = (left as u64).wrapping_shr((right as u64 & 63) as u32) as i64;
             } else {
                 break;
             }
@@ -238,7 +241,7 @@ impl<'a> Parser<'a> {
             self.depth += 1;
             let v = self.parse_unary();
             self.depth -= 1;
-            return (!(v as i32)) as i64;
+            return !v;
         }
         if t.kind == TokenKind::Ident && t.upper == "OFFSET" {
             self.consume();
@@ -387,6 +390,8 @@ impl<'a> Parser<'a> {
             self.depth -= 1;
             if self.peek().is_some_and(|tok| tok.kind == TokenKind::RParen) {
                 self.consume();
+            } else {
+                self.unresolved = true;
             }
             return v;
         }
@@ -412,25 +417,29 @@ impl<'a> Parser<'a> {
             let ident_upper = t.upper.clone();
             self.consume();
             // Handle `SEGNAME:SYM` if present
-            if self.peek().is_some_and(|tok| tok.kind == TokenKind::Colon) {
+            if self.peek().is_some_and(|tok| tok.kind == TokenKind::Colon)
+                && self
+                    .tokens
+                    .get(self.pos + 1)
+                    .is_some_and(|tok| tok.kind == TokenKind::Ident)
+            {
                 self.consume();
-                if let Some(next) = self.peek() {
-                    if next.kind == TokenKind::Ident {
-                        let next_upper = next.upper.clone();
-                        self.consume();
-                        if let Some(sym) = self.ctx.lookup_symbol(&next_upper) {
-                            self.ref_sym = Some(sym.clone());
-                            self.sym_count += 1;
-                            return if sym.kind == SymbolKind::Equ {
-                                sym.value.unwrap_or(0)
-                            } else {
-                                sym.offset as i64
-                            };
-                        }
-                        self.unresolved = true;
-                        return 0;
+                let next_upper = self.consume().upper.clone();
+                if let Some(sym) = self.ctx.lookup_symbol(&next_upper) {
+                    self.ref_sym = Some(sym.clone());
+                    self.sym_count += 1;
+                    if sym.kind == SymbolKind::Segment {
+                        self.reloc_seg_name = Some(sym.name.clone());
+                        return sym.segment_para as i64;
                     }
+                    return if sym.kind == SymbolKind::Equ {
+                        sym.value.unwrap_or(0)
+                    } else {
+                        sym.offset as i64
+                    };
                 }
+                self.unresolved = true;
+                return 0;
             }
 
             if ident_upper == "@DATA" {

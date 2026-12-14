@@ -202,7 +202,7 @@ textview, textview text, textview text:focus {
     background-color: #FFFFFF;
     color: #000000;
     caret-color: #000000;
-    -gtk-cursor-aspect-ratio: 0.08;
+    -GtkWidget-cursor-aspect-ratio: 0.08;
     font-family: "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
 }
@@ -230,9 +230,40 @@ checkbutton {
     color: #000000;
 }
 
+checkbutton check {
+    background-color: #FFFFFF;
+    background-image: none;
+    border-radius: 0;
+    min-width: 13px;
+    min-height: 13px;
+    border-top: 1px solid #808080;
+    border-left: 1px solid #808080;
+    border-right: 1px solid #FFFFFF;
+    border-bottom: 1px solid #FFFFFF;
+    box-shadow: inset 1px 1px 0 #000000;
+    color: #000000;
+}
+
+checkbutton check:checked {
+    background-color: #FFFFFF;
+    background-image: none;
+    color: #000000;
+    -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+}
+
 .mono {
     font-family: "Menlo", "Consolas", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 11px;
+}
+
+.win95-reg-changed {
+    background-color: #FFF3B0;
+    color: #900000;
+    border: 1px solid #C02020;
+}
+
+combobox {
+    -GtkComboBox-appears-as-list: true;
 }
 "#;
 
@@ -259,7 +290,7 @@ struct Win95CtrlState {
     is_main: bool,
     is_maximized: Cell<bool>,
     is_minimized: Cell<bool>,
-    id: String,
+    _id: String,
     on_state_change: Option<fn()>,
 }
 
@@ -369,7 +400,7 @@ impl Win95Window {
             is_main,
             is_maximized: Cell::new(false),
             is_minimized: Cell::new(false),
-            id: id.to_string(),
+            _id: id.to_string(),
             on_state_change,
         });
 
@@ -519,7 +550,6 @@ unsafe fn toggle_maximize(st: &Win95CtrlState) {
     if !currently_max {
         st.is_maximized.set(true);
         gtk_window_maximize(st.window);
-        gtk_window_resize(st.window, 1540, 900);
         let c = cstr("❐");
         gtk_button_set_label(st.max_btn, c.as_ptr());
     } else {

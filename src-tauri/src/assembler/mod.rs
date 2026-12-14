@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::types::{
     hex2, hex4, phys_addr, AssemblerError, AssemblerResult, BinfConfig, ExeRelocation,
-    ListingEntry, OutputFormat, RegisterState, SymbolEntry,
+    ListingEntry, OutputFormat, RegisterState, SymbolEntry, VarFormatHint,
 };
 
 use self::encoder::{encode_instruction, is_register_name, EncodeOptions};
@@ -34,8 +34,64 @@ fn data_directive_size(upper: &str) -> Option<u8> {
         "DB" => Some(1),
         "DW" => Some(2),
         "DD" => Some(4),
+        "DQ" => Some(8),
+        "DT" => Some(10),
         _ => None,
     }
+}
+
+fn infer_data_format_hint(tokens: &[Token], elem_size: u8) -> VarFormatHint {
+    let mut has_string = false;
+    let mut has_multi_char_string = false;
+    let mut has_negative = false;
+    let mut hex_count = 0usize;
+    let mut bin_count = 0usize;
+    let mut num_count = 0usize;
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        match tok.kind {
+            TokenKind::String => {
+                has_string = true;
+                if tok.text.chars().count() > 1 {
+                    has_multi_char_string = true;
+                }
+            }
+            TokenKind::Number => {
+                num_count += 1;
+                if idx > 0 && tokens[idx - 1].kind == TokenKind::Minus {
+                    has_negative = true;
+                }
+                let upper = tok.upper.as_str();
+                if upper.ends_with('H') || upper.starts_with("0X") {
+                    hex_count += 1;
+                } else if upper.ends_with('B') || upper.starts_with("0B") {
+                    bin_count += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if elem_size == 1 && has_string {
+        return if has_multi_char_string {
+            VarFormatHint::String
+        } else {
+            VarFormatHint::Ascii
+        };
+    }
+    if has_negative {
+        return VarFormatHint::Signed;
+    }
+    if num_count > 0 {
+        if hex_count > 0 && hex_count >= bin_count && hex_count * 2 >= num_count {
+            return VarFormatHint::Hex;
+        }
+        if bin_count > 0 && bin_count * 2 >= num_count {
+            return VarFormatHint::Bin;
+        }
+        return VarFormatHint::Unsigned;
+    }
+    VarFormatHint::Default
 }
 
 fn prefix_byte(upper: &str) -> Option<u8> {
@@ -169,16 +225,15 @@ fn expand_dup_tokens(
             };
         }
         let val = expr_res.value;
-        if size == 1 {
-            out.push((val & 0xff) as u8);
-        } else if size == 2 {
-            out.push((val & 0xff) as u8);
-            out.push(((val >> 8) & 0xff) as u8);
-        } else {
-            out.push((val & 0xff) as u8);
-            out.push(((val >> 8) & 0xff) as u8);
-            out.push(((val >> 16) & 0xff) as u8);
-            out.push(((val >> 24) & 0xff) as u8);
+        for byte_idx in 0..(size as usize) {
+            let b = if byte_idx < 8 {
+                ((val as u64 >> (byte_idx * 8)) & 0xff) as u8
+            } else if val < 0 {
+                0xff
+            } else {
+                0x00
+            };
+            out.push(b);
         }
     }
 
@@ -540,14 +595,19 @@ fn run_pass(
                 .filter(|s| s.kind == SymbolKind::Segment)
                 .map(|s| s.segment_para)
                 .unwrap_or(0);
+            let default_org = if format == OutputFormat::Com && key == "(NOSEG)" {
+                0x0100
+            } else {
+                0
+            };
             segments_map.insert(
                 key.clone(),
                 SegmentState {
                     name: key.clone(),
                     is_stack,
                     para_offset,
-                    base_org: 0,
-                    current_offset: 0,
+                    base_org: default_org,
+                    current_offset: default_org,
                     bytes: Vec::new(),
                 },
             );
@@ -709,6 +769,7 @@ fn run_pass(
                         elements: 1,
                         value: None,
                         line: pl.line_num,
+                        format_hint: VarFormatHint::Default,
                     },
                 );
                 record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -730,6 +791,7 @@ fn run_pass(
                             elements: 1,
                             value: None,
                             line: pl.line_num,
+                            format_hint: VarFormatHint::Default,
                         },
                     );
                     record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -764,6 +826,7 @@ fn run_pass(
                         elements: 1,
                         value: None,
                         line: pl.line_num,
+                        format_hint: VarFormatHint::Default,
                     },
                 );
                 record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -813,6 +876,7 @@ fn run_pass(
                         elements: 1,
                         value: None,
                         line: pl.line_num,
+                        format_hint: VarFormatHint::Default,
                     },
                 );
                 record_listing(&mut listing, &segments_map[&active_seg_key], &emitted_bytes);
@@ -995,6 +1059,7 @@ fn run_pass(
                     elements: 1,
                     value: None,
                     line: pl.line_num,
+                    format_hint: VarFormatHint::Default,
                 },
             );
             record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -1032,6 +1097,7 @@ fn run_pass(
                     elements: 1,
                     value: None,
                     line: pl.line_num,
+                    format_hint: VarFormatHint::Default,
                 },
             );
             record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -1080,6 +1146,7 @@ fn run_pass(
                     elements: 1,
                     value: None,
                     line: pl.line_num,
+                    format_hint: VarFormatHint::Default,
                 },
             );
             record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -1116,7 +1183,10 @@ fn run_pass(
             let rhs = &tokens[2..];
             let is_text_equ = tokens[1].kind == TokenKind::Ident
                 && tokens[1].upper == "EQU"
-                && (rhs.iter().any(|t| t.kind == TokenKind::Comma || t.kind == TokenKind::String));
+                && rhs.iter().any(|t| {
+                    t.kind == TokenKind::Comma
+                        || (t.kind == TokenKind::String && t.text.chars().count() > 4)
+                });
             if is_text_equ {
                 text_equs.insert(sym_name, rhs.to_vec());
                 record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -1162,6 +1232,7 @@ fn run_pass(
                     size: 2,
                     elements: 1,
                     line: pl.line_num,
+                    format_hint: VarFormatHint::Default,
                 },
             );
             record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -1169,12 +1240,14 @@ fn run_pass(
         }
 
         // 9. Label prefix (`label:` ...), unless it's a segment override (`cs: mov ...`)
+        let mut last_colon_label: Option<String> = None;
         while cursor + 1 < tokens.len()
             && tokens[cursor].kind == TokenKind::Ident
             && tokens[cursor + 1].kind == TokenKind::Colon
             && !is_register_name(&tokens[cursor].upper)
         {
             let lbl_name = tokens[cursor].upper.clone();
+            last_colon_label = Some(lbl_name.clone());
             record_symbol_decl(
                 &mut declared_in_pass,
                 &mut pass_errors,
@@ -1182,26 +1255,32 @@ fn run_pass(
                 pl.line_num,
                 &lbl_name,
             );
-            let seg = &segments_map[&active_seg_key];
-            let seg_para = symbols_map
-                .get(&seg.name)
-                .map(|s| s.segment_para)
-                .unwrap_or(seg.para_offset);
-            register_symbol(
-                symbols_map,
-                symbol_order,
-                ExprSymbolInfo {
-                    name: lbl_name,
-                    kind: SymbolKind::Label,
-                    offset: seg.current_offset,
-                    segment_name: seg.name.clone(),
-                    segment_para: seg_para,
-                    size: 1,
-                    elements: 1,
-                    value: None,
-                    line: pl.line_num,
-                },
-            );
+            let next_is_data_dir = tokens
+                .get(cursor + 2)
+                .is_some_and(|t| t.kind == TokenKind::Ident && data_directive_size(&t.upper).is_some());
+            if !next_is_data_dir {
+                let seg = &segments_map[&active_seg_key];
+                let seg_para = symbols_map
+                    .get(&seg.name)
+                    .map(|s| s.segment_para)
+                    .unwrap_or(seg.para_offset);
+                register_symbol(
+                    symbols_map,
+                    symbol_order,
+                    ExprSymbolInfo {
+                        name: lbl_name,
+                        kind: SymbolKind::Label,
+                        offset: seg.current_offset,
+                        segment_name: seg.name.clone(),
+                        segment_para: seg_para,
+                        size: 1,
+                        elements: 1,
+                        value: None,
+                        line: pl.line_num,
+                        format_hint: VarFormatHint::Default,
+                    },
+                );
+            }
             cursor += 2;
         }
 
@@ -1223,6 +1302,8 @@ fn run_pass(
             let sz: u8 = match type_tok {
                 "BYTE" => 1,
                 "DWORD" => 4,
+                "QWORD" => 8,
+                "TBYTE" => 10,
                 _ => 2,
             };
             let kind = if type_tok == "NEAR" || type_tok == "FAR" {
@@ -1248,6 +1329,7 @@ fn run_pass(
                     elements: 1,
                     value: None,
                     line: pl.line_num,
+                    format_hint: VarFormatHint::Default,
                 },
             );
             record_listing(&mut listing, &segments_map[&active_seg_key], &[]);
@@ -1259,8 +1341,9 @@ fn run_pass(
             continue;
         }
 
-        // 10. Data definition (`[varName] DB|DW|DD ...`)
+        // 10. Data definition (`[varName] DB|DW|DD|DQ|DT ...` or `varName: DB|DW|...`)
         let mut data_var_name: Option<String> = None;
+        let mut from_colon_label = false;
         if tokens[cursor].kind == TokenKind::Ident
             && data_directive_size(&tokens[cursor].upper).is_none()
             && cursor + 1 < tokens.len()
@@ -1269,10 +1352,17 @@ fn run_pass(
         {
             data_var_name = Some(tokens[cursor].upper.clone());
             cursor += 1;
+        } else if data_directive_size(&tokens[cursor].upper).is_some() {
+            if let Some(lbl) = last_colon_label.take() {
+                data_var_name = Some(lbl);
+                from_colon_label = true;
+            }
         }
 
         if tokens[cursor].kind == TokenKind::Ident {
             if let Some(elem_size) = data_directive_size(&tokens[cursor].upper) {
+                let data_tokens = &tokens[cursor + 1..];
+                let format_hint = infer_data_format_hint(data_tokens, elem_size);
                 let (var_offset, seg_name, seg_para, expanded) = {
                     let seg = &segments_map[&active_seg_key];
                     let ctx = ExprContext {
@@ -1281,7 +1371,7 @@ fn run_pass(
                         current_segment_para: seg.para_offset,
                         symbols: symbols_map,
                     };
-                    let exp = expand_dup_tokens(&tokens[cursor + 1..], elem_size, &ctx, is_pass1);
+                    let exp = expand_dup_tokens(data_tokens, elem_size, &ctx, is_pass1);
                     let sp = symbols_map
                         .get(&seg.name)
                         .map(|s| s.segment_para)
@@ -1299,13 +1389,15 @@ fn run_pass(
                     }
                 }
                 if let Some(vname) = data_var_name {
-                    record_symbol_decl(
-                        &mut declared_in_pass,
-                        &mut pass_errors,
-                        is_pass1,
-                        pl.line_num,
-                        &vname,
-                    );
+                    if !from_colon_label {
+                        record_symbol_decl(
+                            &mut declared_in_pass,
+                            &mut pass_errors,
+                            is_pass1,
+                            pl.line_num,
+                            &vname,
+                        );
+                    }
                     register_symbol(
                         symbols_map,
                         symbol_order,
@@ -1319,6 +1411,7 @@ fn run_pass(
                             elements: expanded.count,
                             value: None,
                             line: pl.line_num,
+                            format_hint,
                         },
                     );
                 }
@@ -1553,6 +1646,7 @@ pub fn assemble(source: &str) -> AssemblerResult {
     // Determine output format
     let mut has_multiple_or_named_segments = false;
     let mut has_stack_segment = false;
+    let mut has_org_directive = false;
     for pl in &prep.lines {
         if pl.clean.is_empty() {
             continue;
@@ -1564,6 +1658,14 @@ pub fn assemble(source: &str) -> AssemblerResult {
                 has_stack_segment = true;
             }
         }
+        let trimmed = upper.trim_start();
+        let org_cand = trimmed.strip_prefix('.').unwrap_or(trimmed);
+        if org_cand == "ORG"
+            || org_cand.starts_with("ORG ")
+            || org_cand.starts_with("ORG\t")
+        {
+            has_org_directive = true;
+        }
     }
 
     let format = match prep.directives.requested_format {
@@ -1571,8 +1673,10 @@ pub fn assemble(source: &str) -> AssemblerResult {
         None => {
             if has_multiple_or_named_segments || has_stack_segment {
                 OutputFormat::Exe
-            } else {
+            } else if has_org_directive {
                 OutputFormat::Com
+            } else {
+                OutputFormat::Bin
             }
         }
     };
@@ -1882,6 +1986,7 @@ pub fn assemble(source: &str) -> AssemblerResult {
                 kind: s.kind.as_str().to_string(),
                 value: s.value,
                 line: s.line,
+                format_hint: s.format_hint,
             });
         }
     }
@@ -2313,5 +2418,75 @@ ret
         let r2 = assemble(expected);
         assert!(r1.ok && r1.errors.is_empty(), "errors: {:?}", r1.errors);
         assert_eq!(r1.binary, r2.binary);
+    }
+
+    #[test]
+    fn colon_data_dq_dt_com_without_org_and_format_hints() {
+        let src = r#"#MAKE_COM#
+mov ax, x
+hlt
+arr: db 1, 2, 3
+x dw 51827
+msg db "hello"
+ch db 'A'
+neg_v dw -5
+hx_v dw 0ABCDh
+bn_v db 1010b
+q_v dq 0123456789ABCDEFh
+t_v dt 1234h
+K EQU 42
+"#;
+        let res = assemble(src);
+        assert!(res.ok && res.errors.is_empty(), "errors: {:?}", res.errors);
+        assert_eq!(res.format, OutputFormat::Com);
+        assert_eq!(res.load_offset, 0x0100);
+
+        let find_sym = |n: &str| res.symbols.iter().find(|s| s.name == n).unwrap();
+
+        let arr = find_sym("ARR");
+        assert_eq!(arr.kind, "var");
+        assert_eq!(arr.size, 1);
+        assert_eq!(arr.elements, 3);
+
+        let x = find_sym("X");
+        assert!(x.offset >= 0x0100);
+        // MOV AX, [x] encoding is A1 lo hi; verify it matches x.offset
+        assert_eq!(res.binary[0], 0xA1);
+        assert_eq!(u16::from_le_bytes([res.binary[1], res.binary[2]]), x.offset);
+        assert_eq!(x.format_hint, VarFormatHint::Unsigned);
+
+        assert_eq!(find_sym("MSG").format_hint, VarFormatHint::String);
+        assert_eq!(find_sym("CH").format_hint, VarFormatHint::Ascii);
+        assert_eq!(find_sym("NEG_V").format_hint, VarFormatHint::Signed);
+        assert_eq!(find_sym("HX_V").format_hint, VarFormatHint::Hex);
+        assert_eq!(find_sym("BN_V").format_hint, VarFormatHint::Bin);
+
+        let q = find_sym("Q_V");
+        assert_eq!(q.size, 8);
+        assert_eq!(q.elements, 1);
+        let q_idx = (q.offset - 0x0100) as usize;
+        assert_eq!(
+            &res.binary[q_idx..q_idx + 8],
+            &0x0123_4567_89AB_CDEFu64.to_le_bytes()
+        );
+
+        let t = find_sym("T_V");
+        assert_eq!(t.size, 10);
+        assert_eq!(t.elements, 1);
+        let t_idx = (t.offset - 0x0100) as usize;
+        assert_eq!(&res.binary[t_idx..t_idx + 10], &[0x34, 0x12, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+        let k = find_sym("K");
+        assert_eq!(k.kind, "equ");
+        assert_eq!(k.value, Some(42));
+
+        // Plain source without #MAKE_COM# or ORG defaults to BIN at offset 0x0000 (matching real emu8086.exe)
+        let bin_res = assemble("mov ax, x\nhlt\nx dw 5\n");
+        assert!(bin_res.ok && bin_res.errors.is_empty());
+        assert_eq!(bin_res.format, OutputFormat::Bin);
+        assert_eq!(bin_res.load_offset, 0x0000);
+        let bx = bin_res.symbols.iter().find(|s| s.name == "X").unwrap();
+        assert_eq!(bx.offset, 4);
+        assert_eq!(&bin_res.binary[0..3], &[0xA1, 0x04, 0x00]);
     }
 }

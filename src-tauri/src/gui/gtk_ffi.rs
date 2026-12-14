@@ -59,6 +59,9 @@ pub const GDK_BUTTON_PRESS: c_int = 4;
 pub const GDK_2BUTTON_PRESS: c_int = 5;
 pub const GDK_BUTTON_PRESS_MASK: c_int = 1 << 8;
 pub const GDK_KEY_PRESS_MASK: c_int = 1 << 10;
+pub const GDK_SCROLL_MASK: c_int = 1 << 21;
+pub const GDK_SCROLL_UP: c_int = 0;
+pub const GDK_SCROLL_DOWN: c_int = 1;
 
 pub const GTK_FILE_CHOOSER_ACTION_OPEN: c_int = 0;
 pub const GTK_FILE_CHOOSER_ACTION_SAVE: c_int = 1;
@@ -105,6 +108,23 @@ pub struct GdkEventButton {
     pub device: *mut c_void,
     pub x_root: c_double,
     pub y_root: c_double,
+}
+
+#[repr(C)]
+pub struct GdkEventScroll {
+    pub event_type: c_int,
+    pub window: *mut GdkWindow,
+    pub send_event: i8,
+    pub time: u32,
+    pub x: c_double,
+    pub y: c_double,
+    pub state: c_uint,
+    pub direction: c_int,
+    pub device: *mut c_void,
+    pub x_root: c_double,
+    pub y_root: c_double,
+    pub delta_x: c_double,
+    pub delta_y: c_double,
 }
 
 #[repr(C)]
@@ -240,6 +260,7 @@ extern "C" {
         vpolicy: c_int,
     );
     pub fn gtk_scrolled_window_get_vadjustment(sw: *mut GtkScrolledWindow) -> *mut c_void;
+    pub fn gtk_adjustment_set_value(adj: *mut c_void, value: c_double);
 
     pub fn gtk_label_new(str_val: *const c_char) -> *mut GtkWidget;
     pub fn gtk_label_set_text(label: *mut GtkLabel, str_val: *const c_char);
@@ -254,12 +275,19 @@ extern "C" {
     pub fn gtk_toggle_button_get_active(btn: *mut GtkToggleButton) -> gboolean;
     pub fn gtk_toggle_button_set_active(btn: *mut GtkToggleButton, active: gboolean);
 
+    pub fn gtk_combo_box_text_new() -> *mut GtkWidget;
+    pub fn gtk_combo_box_text_append_text(combo: *mut GtkWidget, text: *const c_char);
+    pub fn gtk_combo_box_get_active(combo: *mut GtkWidget) -> c_int;
+    pub fn gtk_combo_box_set_active(combo: *mut GtkWidget, index_: c_int);
+
     pub fn gtk_entry_new() -> *mut GtkWidget;
     pub fn gtk_entry_set_text(entry: *mut GtkEntry, text: *const c_char);
     pub fn gtk_entry_get_text(entry: *mut GtkEntry) -> *const c_char;
     pub fn gtk_entry_set_width_chars(entry: *mut GtkEntry, n_chars: c_int);
     pub fn gtk_entry_set_max_length(entry: *mut GtkEntry, max: c_int);
+    pub fn gtk_entry_set_placeholder_text(entry: *mut GtkEntry, text: *const c_char);
     pub fn gtk_editable_set_editable(editable: *mut c_void, is_editable: gboolean);
+    pub fn gtk_editable_select_region(editable: *mut c_void, start_pos: c_int, end_pos: c_int);
 
     pub fn gtk_text_view_new() -> *mut GtkWidget;
     pub fn gtk_text_view_get_buffer(tv: *mut GtkTextView) -> *mut GtkTextBuffer;
@@ -272,6 +300,19 @@ extern "C" {
     pub fn gtk_text_view_set_right_margin(tv: *mut GtkTextView, right_margin: c_int);
 
     pub fn gtk_text_buffer_set_text(buf: *mut GtkTextBuffer, text: *const c_char, len: c_int);
+    pub fn gtk_text_buffer_insert(
+        buf: *mut GtkTextBuffer,
+        iter: *mut GtkTextIter,
+        text: *const c_char,
+        len: c_int,
+    );
+    pub fn gtk_text_buffer_delete(
+        buf: *mut GtkTextBuffer,
+        start: *mut GtkTextIter,
+        end: *mut GtkTextIter,
+    );
+    pub fn gtk_text_buffer_begin_user_action(buf: *mut GtkTextBuffer);
+    pub fn gtk_text_buffer_end_user_action(buf: *mut GtkTextBuffer);
     pub fn gtk_text_buffer_get_start_iter(buf: *mut GtkTextBuffer, iter: *mut GtkTextIter);
     pub fn gtk_text_buffer_get_end_iter(buf: *mut GtkTextBuffer, iter: *mut GtkTextIter);
     pub fn gtk_text_buffer_get_text(
@@ -545,6 +586,43 @@ pub unsafe fn set_text_view_text(tv: *mut GtkWidget, text: &str) {
     let buf = gtk_text_view_get_buffer(tv);
     let c = cstr(text);
     gtk_text_buffer_set_text(buf, c.as_ptr(), -1);
+}
+
+/// Incrementally applies `new_text` to `tv` by deleting and inserting only the changed span,
+/// preserving scroll position and avoiding full-buffer resets.
+pub unsafe fn apply_text_view_diff(tv: *mut GtkWidget, new_text: &str) {
+    let old_text = get_text_view_text(tv);
+    if old_text == new_text {
+        return;
+    }
+    let old_chars: Vec<char> = old_text.chars().collect();
+    let new_chars: Vec<char> = new_text.chars().collect();
+    let mut prefix = 0usize;
+    while prefix < old_chars.len() && prefix < new_chars.len() && old_chars[prefix] == new_chars[prefix] {
+        prefix += 1;
+    }
+    let mut old_end = old_chars.len();
+    let mut new_end = new_chars.len();
+    while old_end > prefix && new_end > prefix && old_chars[old_end - 1] == new_chars[new_end - 1] {
+        old_end -= 1;
+        new_end -= 1;
+    }
+    let inserted: String = new_chars[prefix..new_end].iter().collect();
+    let buf = gtk_text_view_get_buffer(tv);
+    let mut s_it = GtkTextIter::default();
+    let mut e_it = GtkTextIter::default();
+    gtk_text_buffer_begin_user_action(buf);
+    if old_end > prefix {
+        gtk_text_buffer_get_iter_at_offset(buf, &mut s_it, prefix as c_int);
+        gtk_text_buffer_get_iter_at_offset(buf, &mut e_it, old_end as c_int);
+        gtk_text_buffer_delete(buf, &mut s_it, &mut e_it);
+    }
+    if !inserted.is_empty() {
+        gtk_text_buffer_get_iter_at_offset(buf, &mut s_it, prefix as c_int);
+        let c = cstr(&inserted);
+        gtk_text_buffer_insert(buf, &mut s_it, c.as_ptr(), -1);
+    }
+    gtk_text_buffer_end_user_action(buf);
 }
 
 pub unsafe fn get_text_view_text(tv: *mut GtkWidget) -> String {

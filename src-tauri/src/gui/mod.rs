@@ -11,6 +11,7 @@ pub mod frm_screen;
 pub mod gtk_ffi;
 pub mod help_window;
 pub mod tool_windows;
+pub mod vars_model;
 pub mod win95_theme;
 
 use crate::assembler::assemble;
@@ -211,12 +212,14 @@ impl NativeGuiApp {
                 &format!("Compiled OK ({} bytes)", res.binary.len()),
             );
             self.last_asm = Some(res);
+            self.aux.sync_vars(self.last_asm.as_ref(), &self.cpu);
             if open_emulator {
                 self.emu_win.win.present();
             }
         } else {
             set_label_text(self.main_win.status_lbl, "Compilation failed (see output)");
             self.last_asm = Some(res);
+            self.aux.sync_vars(self.last_asm.as_ref(), &self.cpu);
         }
 
         set_text_view_text(self.main_win.output_tv, &out);
@@ -340,6 +343,7 @@ impl NativeGuiApp {
             &format!("FASM OK ({} bytes)", res.binary.len()),
         );
         self.last_asm = Some(res);
+        self.aux.sync_vars(self.last_asm.as_ref(), &self.cpu);
         if open_emulator {
             self.emu_win.win.present();
         }
@@ -426,7 +430,8 @@ impl NativeGuiApp {
     pub unsafe fn refresh_all(&mut self) {
         self.emu_win.refresh(&self.cpu, self.running);
         self.screen_win.refresh(self.cpu.screen.mode, self.cpu.status);
-        self.aux
+        let _ = self
+            .aux
             .refresh(&self.cpu, self.last_asm.as_ref(), &self.last_source);
         self.dev_wins.refresh_all();
         self.refresh_taskbar();
@@ -575,6 +580,11 @@ add ax, bx
 hlt
 
 msg db 'Pure Rust Native Win95 emu8086 v4.08 - Screen OK!$'
+SAYI dw 51827
+BASAMAKLAR dw 5, 1, 8, 2, 7
+ASCII db "51827"
+arr: db 1, 2, 3
+K EQU 42
 "#;
         set_text_view_text(app.main_win.editor_tv, demo);
         APP.with(|cell| {

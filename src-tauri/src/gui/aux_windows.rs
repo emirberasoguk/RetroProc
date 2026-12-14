@@ -16,9 +16,18 @@
 use crate::cpu::debug_cli::execute_debug_command_with_symbols;
 use crate::cpu::Cpu8086;
 use crate::gui::gtk_ffi::*;
+use crate::gui::vars_model::{
+    format_ext_fields_mode, format_multi_base_summary, infer_mem_is_word, is_byte_reg,
+    parse_ext_field, parse_var_edit_input, read_var_bytes, write_target_byte, write_target_u16,
+    ExtField, ExtViewerTarget, VarShowAs, VarSize, VarsTableState,
+};
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
 use crate::types::{flag_masks, phys_addr, AssemblerResult};
+
+const EXT_REG_NAMES: [&str; 14] = [
+    "AX", "BX", "CX", "DX", "SP", "BP", "SI", "DI", "CS", "DS", "ES", "SS", "IP", "FLAGS",
+];
 
 const FLAG_DEFS: [(&str, u16); 9] = [
     ("CF (Carry)", flag_masks::CF),
@@ -32,10 +41,17 @@ const FLAG_DEFS: [(&str, u16); 9] = [
     ("TF (Trap)", flag_masks::TF),
 ];
 
+extern "C" {
+    fn gtk_adjustment_get_value(adj: *mut libc::c_void) -> libc::c_double;
+    fn gtk_adjustment_get_page_size(adj: *mut libc::c_void) -> libc::c_double;
+    fn gtk_menu_popup_at_pointer(menu: *mut GtkWidget, trigger_event: *const libc::c_void);
+}
+
 pub struct AuxWindows {
     pub flags_win: Win95Window,
     pub flag_checks: [*mut GtkWidget; 9],
     pub flag_updating: bool,
+    pub prev_flags: u16,
 
     pub flag_analyzer_win: Win95Window,
     pub flag_analyzer_tv: *mut GtkWidget,
@@ -49,20 +65,49 @@ pub struct AuxWindows {
     pub stack_win: Win95Window,
     pub stack_canvas: *mut GtkWidget,
     pub stack_status_lbl: *mut GtkWidget,
+    pub stack_scroll_words: i32,
 
     pub vars_win: Win95Window,
-    pub vars_tv: *mut GtkWidget,
-    pub vars_addr_entry: *mut GtkWidget,
-    pub vars_val_entry: *mut GtkWidget,
+    pub vars_sw: *mut GtkWidget,
+    pub vars_canvas: *mut GtkWidget,
+    pub vars_size_combo: *mut GtkWidget,
+    pub vars_elems_entry: *mut GtkWidget,
+    pub vars_show_combo: *mut GtkWidget,
+    pub vars_filter_entry: *mut GtkWidget,
+    pub vars_status_lbl: *mut GtkWidget,
+    pub vars_state: VarsTableState,
+    pub vars_ui_updating: bool,
+
+    pub var_edit_win: Win95Window,
+    pub var_edit_name_lbl: *mut GtkWidget,
+    pub var_edit_addr_entry: *mut GtkWidget,
+    pub var_edit_val_entry: *mut GtkWidget,
+    pub var_edit_size_combo: *mut GtkWidget,
+    pub var_edit_elems_entry: *mut GtkWidget,
+    pub var_edit_show_combo: *mut GtkWidget,
+    pub var_edit_err_lbl: *mut GtkWidget,
+    pub var_edit_row_idx: Option<usize>,
+
+    pub watch_add_win: Win95Window,
+    pub watch_name_entry: *mut GtkWidget,
+    pub watch_addr_entry: *mut GtkWidget,
+    pub watch_size_combo: *mut GtkWidget,
+    pub watch_elems_entry: *mut GtkWidget,
+    pub watch_err_lbl: *mut GtkWidget,
 
     pub mem_win: Win95Window,
     pub mem_seg_entry: *mut GtkWidget,
     pub mem_off_entry: *mut GtkWidget,
-    pub mem_tv: *mut GtkWidget,
+    pub mem_mode_combo: *mut GtkWidget,
+    pub mem_canvas: *mut GtkWidget,
+    pub mem_prev_bytes: Vec<u8>,
     pub mem_poke_addr: *mut GtkWidget,
     pub mem_poke_val: *mut GtkWidget,
 
     pub ext_win: Win95Window,
+    pub ext_target_combo: *mut GtkWidget,
+    pub ext_addr_entry: *mut GtkWidget,
+    pub ext_word_cb: *mut GtkWidget,
     pub ext_title: *mut GtkWidget,
     pub ext_hex: *mut GtkWidget,
     pub ext_dec: *mut GtkWidget,
@@ -70,10 +115,21 @@ pub struct AuxWindows {
     pub ext_oct: *mut GtkWidget,
     pub ext_bin: *mut GtkWidget,
     pub ext_ascii: *mut GtkWidget,
-    pub ext_reg_name: String,
+    pub ext_hi_badge: *mut GtkWidget,
+    pub ext_lo_badge: *mut GtkWidget,
+    pub ext_hi_hdr: *mut GtkWidget,
+    pub ext_lo_hdr: *mut GtkWidget,
+    pub ext_hi_entries: [*mut GtkWidget; 6],
+    pub ext_lo_entries: [*mut GtkWidget; 6],
+    pub ext_err_lbl: *mut GtkWidget,
+    pub ext_target: ExtViewerTarget,
+    pub ext_is_word: bool,
+    pub ext_updating: bool,
 
     pub orig_win: Win95Window,
+    pub orig_sw: *mut GtkWidget,
     pub orig_canvas: *mut GtkWidget,
+    pub last_orig_cs_ip: Option<(u16, u16)>,
 
     pub sym_win: Win95Window,
     pub sym_tv: *mut GtkWidget,
@@ -177,20 +233,27 @@ impl AuxWindows {
         let fpu_win = Win95Window::new(
             "fpu",
             "FPU - 8087 math coprocessor",
-            380,
-            260,
+            440,
+            270,
             false,
             Some(on_state_change),
         );
         let (fpu_sw, fpu_tv) = make_scrolled_tv(false);
         gtk_box_pack_start(fpu_win.content_box, fpu_sw, GTRUE, GTRUE, 4);
 
-        // 5. frmStack (Win95 themed table with highlighted SS:SP and BP rows)
-        let stack_win = Win95Window::new("stack", "stack", 350, 380, false, Some(on_state_change));
+        // 5. frmStack (Win95 scrollable LIFO table with stack_annotations & live edit)
+        let stack_win = Win95Window::new("stack", "stack", 430, 380, false, Some(on_state_change));
+        let st_top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        add_class(st_top, "win95-toolbar");
+        let btn_center_sp = new_button("Center SP");
+        gtk_box_pack_start(st_top, btn_center_sp, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(st_top, new_label("(Scroll / Dbl-click word to edit)"), GFALSE, GFALSE, 2);
+        gtk_box_pack_start(stack_win.content_box, st_top, GFALSE, GFALSE, 0);
         let st_frame = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         add_class(st_frame, "win95-sunken");
         let stack_canvas = gtk_drawing_area_new();
-        gtk_widget_set_size_request(stack_canvas, 330, 316);
+        gtk_widget_set_size_request(stack_canvas, 400, 290);
+        gtk_widget_add_events(stack_canvas, GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK);
         gtk_box_pack_start(st_frame, stack_canvas, GTRUE, GTRUE, 0);
         gtk_box_pack_start(stack_win.content_box, st_frame, GTRUE, GTRUE, 4);
         let stack_status_lbl = new_label("SS:SP = 0700:FFFE  |  BP = 0000");
@@ -206,45 +269,320 @@ impl AuxWindows {
             >(on_stack_draw),
             std::ptr::null_mut(),
         );
-
-        // 6. frmVars
-        let vars_win =
-            Win95Window::new("vars", "variables", 460, 340, false, Some(on_state_change));
-        let (v_sw, vars_tv) = make_scrolled_tv(false);
-        gtk_box_pack_start(vars_win.content_box, v_sw, GTRUE, GTRUE, 2);
-        let vbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-        let vars_addr_entry = gtk_entry_new();
-        gtk_entry_set_width_chars(vars_addr_entry, 10);
-        set_entry_text(vars_addr_entry, "0700:0100");
-        let vars_val_entry = gtk_entry_new();
-        gtk_entry_set_width_chars(vars_val_entry, 6);
-        set_entry_text(vars_val_entry, "00");
-        let btn_var_poke = new_button("Write Byte");
-        gtk_box_pack_start(vbar, new_label("SEG:OFF"), GFALSE, GFALSE, 2);
-        gtk_box_pack_start(vbar, vars_addr_entry, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(vbar, new_label("Hex:"), GFALSE, GFALSE, 2);
-        gtk_box_pack_start(vbar, vars_val_entry, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(vbar, btn_var_poke, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(vars_win.content_box, vbar, GFALSE, GFALSE, 4);
         connect_signal(
-            btn_var_poke,
+            stack_canvas,
+            "scroll-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventScroll, gpointer) -> gboolean,
+                GCallback,
+            >(on_stack_scroll),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            stack_canvas,
+            "button-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventButton, gpointer) -> gboolean,
+                GCallback,
+            >(on_stack_click),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            btn_center_sp,
             "clicked",
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_var_poke,
+                on_stack_center_sp,
             ),
             std::ptr::null_mut(),
         );
 
-        // 7. frmMemory
+        // 6. frmVars (Smart Per-Variable Inspector + Cairo Table + Modal Editor)
+        let vars_win =
+            Win95Window::new("vars", "variables", 580, 410, false, Some(on_state_change));
+        let make_size_combo = || -> *mut GtkWidget {
+            let c = gtk_combo_box_text_new();
+            for sz in VarSize::ALL {
+                let s = cstr(sz.label());
+                gtk_combo_box_text_append_text(c, s.as_ptr());
+            }
+            gtk_combo_box_set_active(c, 1);
+            c
+        };
+        let make_show_combo = || -> *mut GtkWidget {
+            let c = gtk_combo_box_text_new();
+            for sa in VarShowAs::ALL {
+                let s = cstr(sa.label());
+                gtk_combo_box_text_append_text(c, s.as_ptr());
+            }
+            gtk_combo_box_set_active(c, 0);
+            c
+        };
+
+        let vbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+        add_class(vbar, "win95-toolbar");
+        let vars_show_combo = make_show_combo();
+        let vars_size_combo = make_size_combo();
+        let vars_elems_entry = gtk_entry_new();
+        gtk_entry_set_width_chars(vars_elems_entry, 4);
+        set_entry_text(vars_elems_entry, "1");
+        let btn_var_watch = new_button("+ Watch");
+        let vars_filter_entry = gtk_entry_new();
+        gtk_entry_set_width_chars(vars_filter_entry, 10);
+        for w in [
+            new_label("Show as:"),
+            vars_show_combo,
+            new_label("Size:"),
+            vars_size_combo,
+            new_label("Elems:"),
+            vars_elems_entry,
+            btn_var_watch,
+            new_label("Filter:"),
+            vars_filter_entry,
+        ] {
+            gtk_box_pack_start(vbar, w, GFALSE, GFALSE, 1);
+        }
+        gtk_box_pack_start(vars_win.content_box, vbar, GFALSE, GFALSE, 0);
+
+        let v_frame = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        add_class(v_frame, "win95-sunken");
+        let v_sw = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
+        gtk_scrolled_window_set_policy(v_sw, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+        let vars_canvas = gtk_drawing_area_new();
+        gtk_widget_set_size_request(vars_canvas, 540, 220);
+        gtk_widget_set_can_focus(vars_canvas, GTRUE);
+        gtk_widget_add_events(vars_canvas, GDK_BUTTON_PRESS_MASK | GDK_KEY_PRESS_MASK);
+        gtk_container_add(v_sw, vars_canvas);
+        gtk_box_pack_start(v_frame, v_sw, GTRUE, GTRUE, 0);
+        gtk_box_pack_start(vars_win.content_box, v_frame, GTRUE, GTRUE, 2);
+
+        let vars_status_lbl = new_label("Select a variable (Space=format, Enter=edit, M=Mem, E=Ext, W=Watchpt)");
+        add_class(vars_status_lbl, "win95-status");
+        gtk_label_set_xalign(vars_status_lbl, 0.0);
+        gtk_box_pack_start(vars_win.content_box, vars_status_lbl, GFALSE, GFALSE, 2);
+
+        connect_signal(
+            vars_canvas,
+            "draw",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
+                GCallback,
+            >(on_vars_draw),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            vars_canvas,
+            "button-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventButton, gpointer) -> gboolean,
+                GCallback,
+            >(on_vars_click),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            vars_canvas,
+            "key-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                GCallback,
+            >(on_vars_key),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            vars_size_combo,
+            "changed",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_vars_size_changed,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            vars_show_combo,
+            "changed",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_vars_show_changed,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            vars_elems_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_vars_elems_activate,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            btn_var_watch,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_vars_watch_open,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            vars_filter_entry,
+            "changed",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_vars_filter_changed,
+            ),
+            std::ptr::null_mut(),
+        );
+
+        // 6b. Edit Variable / Buffer Modal
+        let var_edit_win = Win95Window::new(
+            "var_edit",
+            "edit variable or buffer",
+            390,
+            240,
+            false,
+            None,
+        );
+        let veg = gtk_grid_new();
+        gtk_grid_set_row_spacing(veg, 4);
+        gtk_grid_set_column_spacing(veg, 6);
+        gtk_container_set_border_width(veg, 8);
+        let var_edit_name_lbl = new_label("Variable: -");
+        let var_edit_addr_entry = gtk_entry_new();
+        let var_edit_size_combo = make_size_combo();
+        let var_edit_elems_entry = gtk_entry_new();
+        let var_edit_show_combo = make_show_combo();
+        let var_edit_val_entry = gtk_entry_new();
+        gtk_entry_set_width_chars(var_edit_val_entry, 28);
+        let var_edit_err_lbl = new_label("");
+        gtk_label_set_xalign(var_edit_err_lbl, 0.0);
+        gtk_grid_attach(veg, var_edit_name_lbl, 0, 0, 2, 1);
+        gtk_grid_attach(veg, new_label("SEG:OFF:"), 0, 1, 1, 1);
+        gtk_grid_attach(veg, var_edit_addr_entry, 1, 1, 1, 1);
+        gtk_grid_attach(veg, new_label("Size:"), 0, 2, 1, 1);
+        gtk_grid_attach(veg, var_edit_size_combo, 1, 2, 1, 1);
+        gtk_grid_attach(veg, new_label("Elements:"), 0, 3, 1, 1);
+        gtk_grid_attach(veg, var_edit_elems_entry, 1, 3, 1, 1);
+        gtk_grid_attach(veg, new_label("Show as:"), 0, 4, 1, 1);
+        gtk_grid_attach(veg, var_edit_show_combo, 1, 4, 1, 1);
+        gtk_grid_attach(veg, new_label("Value:"), 0, 5, 1, 1);
+        gtk_grid_attach(veg, var_edit_val_entry, 1, 5, 1, 1);
+        gtk_grid_attach(veg, var_edit_err_lbl, 0, 6, 2, 1);
+        let vebtn_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        let btn_ve_ok = new_button("OK");
+        let btn_ve_cancel = new_button("Cancel");
+        gtk_box_pack_end(vebtn_row, btn_ve_cancel, GFALSE, GFALSE, 2);
+        gtk_box_pack_end(vebtn_row, btn_ve_ok, GFALSE, GFALSE, 2);
+        gtk_grid_attach(veg, vebtn_row, 0, 7, 2, 1);
+        gtk_box_pack_start(var_edit_win.content_box, veg, GTRUE, GTRUE, 4);
+        connect_signal(
+            btn_ve_ok,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_var_edit_ok,
+            ),
+            std::ptr::null_mut(),
+        );
+        for entry in [var_edit_addr_entry, var_edit_elems_entry, var_edit_val_entry] {
+            connect_signal(
+                entry,
+                "activate",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_var_edit_ok,
+                ),
+                std::ptr::null_mut(),
+            );
+        }
+        connect_signal(
+            btn_ve_cancel,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_var_edit_cancel,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            var_edit_win.window,
+            "key-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                GCallback,
+            >(on_modal_esc_hide),
+            var_edit_win.window as gpointer,
+        );
+
+        // 6c. Add Custom Watch Modal
+        let watch_add_win =
+            Win95Window::new("watch_add", "add watch address", 340, 200, false, None);
+        let wg = gtk_grid_new();
+        gtk_grid_set_row_spacing(wg, 4);
+        gtk_grid_set_column_spacing(wg, 6);
+        gtk_container_set_border_width(wg, 8);
+        let watch_name_entry = gtk_entry_new();
+        set_entry_text(watch_name_entry, "WATCH1");
+        let watch_addr_entry = gtk_entry_new();
+        set_entry_text(watch_addr_entry, "0700:0200");
+        let watch_size_combo = make_size_combo();
+        let watch_elems_entry = gtk_entry_new();
+        set_entry_text(watch_elems_entry, "1");
+        let watch_err_lbl = new_label("");
+        gtk_grid_attach(wg, new_label("Name:"), 0, 0, 1, 1);
+        gtk_grid_attach(wg, watch_name_entry, 1, 0, 1, 1);
+        gtk_grid_attach(wg, new_label("SEG:OFF:"), 0, 1, 1, 1);
+        gtk_grid_attach(wg, watch_addr_entry, 1, 1, 1, 1);
+        gtk_grid_attach(wg, new_label("Size:"), 0, 2, 1, 1);
+        gtk_grid_attach(wg, watch_size_combo, 1, 2, 1, 1);
+        gtk_grid_attach(wg, new_label("Elements:"), 0, 3, 1, 1);
+        gtk_grid_attach(wg, watch_elems_entry, 1, 3, 1, 1);
+        gtk_grid_attach(wg, watch_err_lbl, 0, 4, 2, 1);
+        let wbtn_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        let btn_wa_ok = new_button("Add");
+        let btn_wa_cancel = new_button("Cancel");
+        gtk_box_pack_end(wbtn_row, btn_wa_cancel, GFALSE, GFALSE, 2);
+        gtk_box_pack_end(wbtn_row, btn_wa_ok, GFALSE, GFALSE, 2);
+        gtk_grid_attach(wg, wbtn_row, 0, 5, 2, 1);
+        gtk_box_pack_start(watch_add_win.content_box, wg, GTRUE, GTRUE, 4);
+        for entry in [watch_name_entry, watch_addr_entry, watch_elems_entry] {
+            connect_signal(
+                entry,
+                "activate",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_watch_add_ok,
+                ),
+                std::ptr::null_mut(),
+            );
+        }
+        connect_signal(
+            btn_wa_ok,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_watch_add_ok,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            btn_wa_cancel,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_watch_add_cancel,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            watch_add_win.window,
+            "key-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                GCallback,
+            >(on_modal_esc_hide),
+            watch_add_win.window as gpointer,
+        );
+
+        // 7. frmMemory (List / 16x16 Table Mode + 1 MB Scroll + Click-to-Select)
         let mem_win = Win95Window::new(
             "memory",
             "Random Access Memory",
-            620,
-            400,
+            660,
+            420,
             false,
             Some(on_state_change),
         );
         let mbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+        add_class(mbar, "win95-toolbar");
         let mem_seg_entry = gtk_entry_new();
         gtk_entry_set_width_chars(mem_seg_entry, 5);
         set_entry_text(mem_seg_entry, "0700");
@@ -252,6 +590,10 @@ impl AuxWindows {
         gtk_entry_set_width_chars(mem_off_entry, 5);
         set_entry_text(mem_off_entry, "0100");
         let btn_mem_go = new_button("Go");
+        let mem_mode_combo = gtk_combo_box_text_new();
+        gtk_combo_box_text_append_text(mem_mode_combo, cstr("Table 16x16").as_ptr());
+        gtk_combo_box_text_append_text(mem_mode_combo, cstr("List 1-byte").as_ptr());
+        gtk_combo_box_set_active(mem_mode_combo, 0);
         let btn_ivt = new_button("IVT");
         let btn_bda = new_button("BDA");
         let btn_com = new_button("COM");
@@ -264,6 +606,7 @@ impl AuxWindows {
             new_label("Off:"),
             mem_off_entry,
             btn_mem_go,
+            mem_mode_combo,
             btn_ivt,
             btn_bda,
             btn_com,
@@ -274,8 +617,13 @@ impl AuxWindows {
             gtk_box_pack_start(mbar, w, GFALSE, GFALSE, 1);
         }
         gtk_box_pack_start(mem_win.content_box, mbar, GFALSE, GFALSE, 2);
-        let (m_sw, mem_tv) = make_scrolled_tv(false);
-        gtk_box_pack_start(mem_win.content_box, m_sw, GTRUE, GTRUE, 2);
+        let m_frame = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        add_class(m_frame, "win95-sunken");
+        let mem_canvas = gtk_drawing_area_new();
+        gtk_widget_set_size_request(mem_canvas, 620, 300);
+        gtk_widget_add_events(mem_canvas, GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK);
+        gtk_box_pack_start(m_frame, mem_canvas, GTRUE, GTRUE, 0);
+        gtk_box_pack_start(mem_win.content_box, m_frame, GTRUE, GTRUE, 2);
 
         let mpoke = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
         let mem_poke_addr = gtk_entry_new();
@@ -292,6 +640,73 @@ impl AuxWindows {
         gtk_box_pack_start(mpoke, btn_mpoke, GFALSE, GFALSE, 2);
         gtk_box_pack_start(mem_win.content_box, mpoke, GFALSE, GFALSE, 2);
 
+        connect_signal(
+            mem_canvas,
+            "draw",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
+                GCallback,
+            >(on_mem_draw),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_canvas,
+            "scroll-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventScroll, gpointer) -> gboolean,
+                GCallback,
+            >(on_mem_scroll),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_canvas,
+            "button-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventButton, gpointer) -> gboolean,
+                GCallback,
+            >(on_mem_click),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_mode_combo,
+            "changed",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_mem_refresh,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_seg_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_mem_refresh,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_off_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_mem_refresh,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_poke_addr,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_mem_poke,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_poke_val,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_mem_poke,
+            ),
+            std::ptr::null_mut(),
+        );
         connect_signal(
             btn_mem_go,
             "clicked",
@@ -326,40 +741,173 @@ impl AuxWindows {
             );
         }
 
-        // 8. frmExtendedViewer
+        // 8. frmExtendedViewer (Live Bidirectional Register & Memory Viewer)
         let ext_win = Win95Window::new(
             "ext_viewer",
             "extended value viewer",
-            360,
-            240,
+            460,
+            520,
             false,
             Some(on_state_change),
         );
-        let eg = gtk_grid_new();
-        gtk_grid_set_row_spacing(eg, 4);
-        gtk_grid_set_column_spacing(eg, 6);
-        gtk_container_set_border_width(eg, 8);
+        let ext_top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        add_class(ext_top, "win95-toolbar");
+        let ext_target_combo = gtk_combo_box_text_new();
+        for rn in EXT_REG_NAMES {
+            let s = cstr(rn);
+            gtk_combo_box_text_append_text(ext_target_combo, s.as_ptr());
+        }
+        gtk_combo_box_text_append_text(ext_target_combo, cstr("MEM").as_ptr());
+        gtk_combo_box_set_active(ext_target_combo, 0);
+        let ext_addr_entry = gtk_entry_new();
+        gtk_entry_set_width_chars(ext_addr_entry, 10);
+        set_entry_text(ext_addr_entry, "0700:0100");
+        let ext_word_cb = gtk_check_button_new_with_label(cstr("Word").as_ptr());
+        gtk_toggle_button_set_active(ext_word_cb, GTRUE);
+        gtk_widget_set_tooltip_text(
+            ext_word_cb,
+            cstr("Checked = Word (16-bit), Unchecked = Byte (8-bit). Auto-selected per target; toggle anytime to override.")
+                .as_ptr(),
+        );
+        for w in [
+            new_label("Target:"),
+            ext_target_combo,
+            new_label("MEM:"),
+            ext_addr_entry,
+            ext_word_cb,
+        ] {
+            gtk_box_pack_start(ext_top, w, GFALSE, GFALSE, 1);
+        }
+        gtk_box_pack_start(ext_win.content_box, ext_top, GFALSE, GFALSE, 0);
+
+        let ext_body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_container_set_border_width(ext_body, 8);
         let ext_title = new_label("Register: AX");
+        gtk_label_set_xalign(ext_title, 0.5);
+        gtk_box_pack_start(ext_body, ext_title, GFALSE, GFALSE, 0);
+
+        let ext_sub_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+        let ext_hi_badge = new_label("AH: 00h (0)");
+        let ext_lo_badge = new_label("AL: 00h (0)");
+        gtk_box_pack_start(ext_sub_row, ext_hi_badge, GTRUE, GTRUE, 4);
+        gtk_box_pack_start(ext_sub_row, ext_lo_badge, GTRUE, GTRUE, 4);
+        gtk_box_pack_start(ext_body, ext_sub_row, GFALSE, GFALSE, 0);
+
+        let base_labels = ["Hex:", "Unsigned:", "Signed:", "Octal:", "Binary:", "ASCII:"];
+
+        // 8-bit side-by-side section (AH | AL)
+        let f8 = gtk_frame_new(cstr("8-bit").as_ptr());
+        let g8 = gtk_grid_new();
+        gtk_grid_set_row_spacing(g8, 3);
+        gtk_grid_set_column_spacing(g8, 6);
+        gtk_container_set_border_width(g8, 6);
+        let ext_hi_hdr = new_label("AH");
+        let ext_lo_hdr = new_label("AL");
+        gtk_grid_attach(g8, ext_hi_hdr, 1, 0, 1, 1);
+        gtk_grid_attach(g8, ext_lo_hdr, 2, 0, 1, 1);
+        let mut ext_hi_entries = [std::ptr::null_mut(); 6];
+        let mut ext_lo_entries = [std::ptr::null_mut(); 6];
+        for (i, lbl) in base_labels.iter().enumerate() {
+            let row = (i + 1) as i32;
+            gtk_grid_attach(g8, new_label(lbl), 0, row, 1, 1);
+            let eh = gtk_entry_new();
+            gtk_entry_set_width_chars(eh, 12);
+            let el = gtk_entry_new();
+            gtk_entry_set_width_chars(el, 12);
+            gtk_grid_attach(g8, eh, 1, row, 1, 1);
+            gtk_grid_attach(g8, el, 2, row, 1, 1);
+            connect_signal(
+                eh,
+                "activate",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_ext_sub_activate,
+                ),
+                (0x100 | i) as gpointer,
+            );
+            connect_signal(
+                el,
+                "activate",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_ext_sub_activate,
+                ),
+                i as gpointer,
+            );
+            ext_hi_entries[i] = eh;
+            ext_lo_entries[i] = el;
+        }
+        gtk_container_add(f8, g8);
+        gtk_box_pack_start(ext_body, f8, GFALSE, GFALSE, 0);
+
+        // 16-bit section (AX / full target)
+        let f16 = gtk_frame_new(cstr("16-bit").as_ptr());
+        let g16 = gtk_grid_new();
+        gtk_grid_set_row_spacing(g16, 3);
+        gtk_grid_set_column_spacing(g16, 6);
+        gtk_container_set_border_width(g16, 6);
         let ext_hex = gtk_entry_new();
         let ext_dec = gtk_entry_new();
         let ext_sdec = gtk_entry_new();
         let ext_oct = gtk_entry_new();
         let ext_bin = gtk_entry_new();
         let ext_ascii = gtk_entry_new();
-        gtk_grid_attach(eg, ext_title, 0, 0, 2, 1);
-        gtk_grid_attach(eg, new_label("Hex:"), 0, 1, 1, 1);
-        gtk_grid_attach(eg, ext_hex, 1, 1, 1, 1);
-        gtk_grid_attach(eg, new_label("Unsigned:"), 0, 2, 1, 1);
-        gtk_grid_attach(eg, ext_dec, 1, 2, 1, 1);
-        gtk_grid_attach(eg, new_label("Signed:"), 0, 3, 1, 1);
-        gtk_grid_attach(eg, ext_sdec, 1, 3, 1, 1);
-        gtk_grid_attach(eg, new_label("Octal:"), 0, 4, 1, 1);
-        gtk_grid_attach(eg, ext_oct, 1, 4, 1, 1);
-        gtk_grid_attach(eg, new_label("Binary:"), 0, 5, 1, 1);
-        gtk_grid_attach(eg, ext_bin, 1, 5, 1, 1);
-        gtk_grid_attach(eg, new_label("ASCII:"), 0, 6, 1, 1);
-        gtk_grid_attach(eg, ext_ascii, 1, 6, 1, 1);
-        gtk_box_pack_start(ext_win.content_box, eg, GTRUE, GTRUE, 4);
+        for (i, (lbl, entry)) in base_labels
+            .iter()
+            .zip([ext_hex, ext_dec, ext_sdec, ext_oct, ext_bin, ext_ascii])
+            .enumerate()
+        {
+            gtk_entry_set_width_chars(entry, 26);
+            gtk_grid_attach(g16, new_label(lbl), 0, i as i32, 1, 1);
+            gtk_grid_attach(g16, entry, 1, i as i32, 1, 1);
+        }
+        gtk_container_add(f16, g16);
+        gtk_box_pack_start(ext_body, f16, GFALSE, GFALSE, 0);
+
+        let ext_err_lbl = new_label("Press Enter in any field to write live");
+        gtk_label_set_xalign(ext_err_lbl, 0.0);
+        gtk_box_pack_start(ext_body, ext_err_lbl, GFALSE, GFALSE, 0);
+        gtk_box_pack_start(ext_win.content_box, ext_body, GTRUE, GTRUE, 0);
+
+        connect_signal(
+            ext_target_combo,
+            "changed",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_ext_target_changed,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            ext_addr_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_ext_mem_changed,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            ext_word_cb,
+            "toggled",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_ext_word_toggled,
+            ),
+            std::ptr::null_mut(),
+        );
+        for (entry, field_idx) in [
+            (ext_hex, 0usize),
+            (ext_dec, 1),
+            (ext_sdec, 2),
+            (ext_oct, 3),
+            (ext_bin, 4),
+            (ext_ascii, 5),
+        ] {
+            connect_signal(
+                entry,
+                "activate",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_ext_field_activate,
+                ),
+                field_idx as gpointer,
+            );
+        }
 
         // 9. frmOrigCode (interactive Win95 source view with active line highlight & synced red breakpoints)
         let orig_win = Win95Window::new(
@@ -374,14 +922,14 @@ impl AuxWindows {
         add_class(orig_hint, "win95-status");
         gtk_label_set_xalign(orig_hint, 0.0);
         gtk_box_pack_start(orig_win.content_box, orig_hint, GFALSE, GFALSE, 2);
-        let o_sw = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
-        gtk_scrolled_window_set_policy(o_sw, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-        add_class(o_sw, "win95-sunken");
+        let orig_sw = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
+        gtk_scrolled_window_set_policy(orig_sw, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+        add_class(orig_sw, "win95-sunken");
         let orig_canvas = gtk_drawing_area_new();
         gtk_widget_set_size_request(orig_canvas, 480, 340);
         gtk_widget_add_events(orig_canvas, GDK_BUTTON_PRESS_MASK);
-        gtk_container_add(o_sw, orig_canvas);
-        gtk_box_pack_start(orig_win.content_box, o_sw, GTRUE, GTRUE, 2);
+        gtk_container_add(orig_sw, orig_canvas);
+        gtk_box_pack_start(orig_win.content_box, orig_sw, GTRUE, GTRUE, 2);
         connect_signal(
             orig_canvas,
             "draw",
@@ -503,6 +1051,14 @@ impl AuxWindows {
         gtk_box_pack_start(cb_box, cond_status_lbl, GFALSE, GFALSE, 2);
         gtk_box_pack_start(cond_win.content_box, cb_box, GTRUE, GTRUE, 2);
         connect_signal(
+            cond_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_cond_apply,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
             btn_cond_apply,
             "clicked",
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
@@ -515,6 +1071,7 @@ impl AuxWindows {
             flags_win,
             flag_checks,
             flag_updating: false,
+            prev_flags: 0x0202,
             flag_analyzer_win,
             flag_analyzer_tv,
             alu_win,
@@ -524,17 +1081,44 @@ impl AuxWindows {
             stack_win,
             stack_canvas,
             stack_status_lbl,
+            stack_scroll_words: 0,
             vars_win,
-            vars_tv,
-            vars_addr_entry,
-            vars_val_entry,
+            vars_sw: v_sw,
+            vars_canvas,
+            vars_size_combo,
+            vars_elems_entry,
+            vars_show_combo,
+            vars_filter_entry,
+            vars_status_lbl,
+            vars_state: VarsTableState::default(),
+            vars_ui_updating: false,
+            var_edit_win,
+            var_edit_name_lbl,
+            var_edit_addr_entry,
+            var_edit_val_entry,
+            var_edit_size_combo,
+            var_edit_elems_entry,
+            var_edit_show_combo,
+            var_edit_err_lbl,
+            var_edit_row_idx: None,
+            watch_add_win,
+            watch_name_entry,
+            watch_addr_entry,
+            watch_size_combo,
+            watch_elems_entry,
+            watch_err_lbl,
             mem_win,
             mem_seg_entry,
             mem_off_entry,
-            mem_tv,
+            mem_mode_combo,
+            mem_canvas,
+            mem_prev_bytes: Vec::new(),
             mem_poke_addr,
             mem_poke_val,
             ext_win,
+            ext_target_combo,
+            ext_addr_entry,
+            ext_word_cb,
             ext_title,
             ext_hex,
             ext_dec,
@@ -542,9 +1126,20 @@ impl AuxWindows {
             ext_oct,
             ext_bin,
             ext_ascii,
-            ext_reg_name: "AX".into(),
+            ext_hi_badge,
+            ext_lo_badge,
+            ext_hi_hdr,
+            ext_lo_hdr,
+            ext_hi_entries,
+            ext_lo_entries,
+            ext_err_lbl,
+            ext_target: ExtViewerTarget::Reg("AX".into()),
+            ext_is_word: true,
+            ext_updating: false,
             orig_win,
+            orig_sw,
             orig_canvas,
+            last_orig_cs_ip: None,
             sym_win,
             sym_tv,
             list_win,
@@ -563,33 +1158,182 @@ impl AuxWindows {
         }
     }
 
-    pub unsafe fn show_ext_register(&mut self, name: &str, val: u16) {
-        self.ext_reg_name = name.to_string();
-        set_label_text(self.ext_title, &format!("Register: {}", name));
-        set_entry_text(self.ext_hex, &format!("{:04X}h", val));
-        set_entry_text(self.ext_dec, &format!("{}", val));
-        set_entry_text(self.ext_sdec, &format!("{}", val as i16));
-        set_entry_text(self.ext_oct, &format!("{:o}o", val));
-        set_entry_text(self.ext_bin, &format!("{:016b}b", val));
-        let lo = (val & 0xFF) as u8;
-        let hi = (val >> 8) as u8;
-        let c1 = if (0x20..=0x7E).contains(&hi) {
-            hi as char
-        } else {
-            '.'
+    pub unsafe fn resize_vars_canvas(&self) {
+        let vis_count = self.vars_state.visible_indices().len();
+        let v_req_h = ((vis_count * 18) + 28).max(200) as libc::c_int;
+        gtk_widget_set_size_request(self.vars_canvas, 540, v_req_h);
+    }
+
+    pub unsafe fn scroll_vars_selection_into_view(&self) {
+        let Some(sel) = self.vars_state.selected else {
+            return;
         };
-        let c2 = if (0x20..=0x7E).contains(&lo) {
-            lo as char
-        } else {
-            '.'
+        let Some(pos) = self
+            .vars_state
+            .visible_indices()
+            .iter()
+            .position(|&i| i == sel)
+        else {
+            return;
         };
-        set_entry_text(self.ext_ascii, &format!("'{}' '{}'", c1, c2));
+        let adj = gtk_scrolled_window_get_vadjustment(self.vars_sw);
+        if adj.is_null() {
+            return;
+        }
+        let row_top = 20.0 + (pos as f64) * 18.0;
+        let row_bot = row_top + 18.0;
+        let val = gtk_adjustment_get_value(adj);
+        let page = gtk_adjustment_get_page_size(adj);
+        if row_top < val {
+            gtk_adjustment_set_value(adj, (row_top - 20.0).max(0.0));
+        } else if page > 0.0 && row_bot > val + page {
+            gtk_adjustment_set_value(adj, (row_bot - page).max(0.0));
+        }
+    }
+
+    pub unsafe fn sync_vars(&mut self, asm: Option<&AssemblerResult>, cpu: &Cpu8086) {
+        self.vars_state.sync_from_asm(asm, cpu);
+        self.sync_vars_toolbar();
+    }
+
+    pub unsafe fn sync_vars_toolbar(&mut self) {
+        self.vars_ui_updating = true;
+        if let Some(row) = self.vars_state.selected_row().cloned() {
+            gtk_combo_box_set_active(self.vars_size_combo, row.size.index() as libc::c_int);
+            set_entry_text(self.vars_elems_entry, &row.elements.to_string());
+            gtk_combo_box_set_active(self.vars_show_combo, row.show_as.index() as libc::c_int);
+            let summary = if row.kind == "equ" {
+                format!("EQU constant = {}", row.formatted_value())
+            } else {
+                format_multi_base_summary(&row.last_bytes, row.size)
+            };
+            set_label_text(self.vars_status_lbl, &summary);
+        } else {
+            set_label_text(
+                self.vars_status_lbl,
+                "No variable selected (click row, Space=format, Enter=edit)",
+            );
+        }
+        self.vars_ui_updating = false;
+    }
+
+    pub unsafe fn open_var_edit_modal(&mut self) {
+        let Some(idx) = self.vars_state.selected else {
+            return;
+        };
+        let Some(row) = self.vars_state.rows.get(idx).cloned() else {
+            return;
+        };
+        if row.kind == "equ" {
+            set_label_text(self.vars_status_lbl, "EQU constants are read-only compile-time values");
+            return;
+        }
+        self.var_edit_row_idx = Some(idx);
+        set_label_text(self.var_edit_name_lbl, &format!("Variable: {}", row.name));
+        set_entry_text(
+            self.var_edit_addr_entry,
+            &format!("{:04X}:{:04X}", row.segment, row.offset),
+        );
+        gtk_combo_box_set_active(self.var_edit_size_combo, row.size.index() as libc::c_int);
+        set_entry_text(self.var_edit_elems_entry, &row.elements.to_string());
+        gtk_combo_box_set_active(self.var_edit_show_combo, row.show_as.index() as libc::c_int);
+        set_entry_text(self.var_edit_val_entry, &row.formatted_value());
+        set_label_text(self.var_edit_err_lbl, "");
+        self.var_edit_win.present();
+        gtk_widget_grab_focus(self.var_edit_val_entry);
+    }
+
+    pub unsafe fn show_ext_register(&mut self, name: &str, cpu: &Cpu8086) {
+        self.ext_target = ExtViewerTarget::Reg(name.to_ascii_uppercase());
+        self.ext_is_word = !is_byte_reg(name);
+        self.refresh_ext_viewer(cpu);
+        set_label_text(self.ext_err_lbl, "Press Enter in any field to write live");
         self.ext_win.present();
     }
 
-    pub unsafe fn refresh(&mut self, cpu: &Cpu8086, asm: Option<&AssemblerResult>, source: &str) {
+    pub unsafe fn open_ext_mem(&mut self, seg: u16, off: u16, is_word: bool, cpu: &Cpu8086) {
+        self.ext_target = ExtViewerTarget::Mem { seg, off, is_word };
+        self.ext_is_word = is_word;
+        self.refresh_ext_viewer(cpu);
+        self.ext_win.present();
+    }
+
+    pub unsafe fn refresh_ext_viewer(&mut self, cpu: &Cpu8086) {
+        self.ext_updating = true;
+        match &self.ext_target {
+            ExtViewerTarget::Reg(name) => {
+                if let Some(pos) = EXT_REG_NAMES.iter().position(|r| r == name) {
+                    gtk_combo_box_set_active(self.ext_target_combo, pos as libc::c_int);
+                }
+            }
+            ExtViewerTarget::Mem { seg, off, .. } => {
+                gtk_combo_box_set_active(
+                    self.ext_target_combo,
+                    EXT_REG_NAMES.len() as libc::c_int,
+                );
+                set_entry_text(self.ext_addr_entry, &format!("{:04X}:{:04X}", seg, off));
+            }
+        }
+        gtk_toggle_button_set_active(
+            self.ext_word_cb,
+            if self.ext_is_word { GTRUE } else { GFALSE },
+        );
+        let fmt = format_ext_fields_mode(cpu, &self.ext_target, self.ext_is_word);
+        set_label_text(self.ext_title, &fmt.title);
+        set_label_text(
+            self.ext_hi_badge,
+            &format!("{}: {}h ({})", fmt.hi.name, fmt.hi.hex, fmt.hi.unsigned),
+        );
+        set_label_text(
+            self.ext_lo_badge,
+            &format!("{}: {}h ({})", fmt.lo.name, fmt.lo.hex, fmt.lo.unsigned),
+        );
+        set_label_text(self.ext_hi_hdr, &fmt.hi.name);
+        set_label_text(self.ext_lo_hdr, &fmt.lo.name);
+        for (i, val) in [
+            &fmt.hi.hex,
+            &fmt.hi.unsigned,
+            &fmt.hi.signed,
+            &fmt.hi.octal,
+            &fmt.hi.binary,
+            &fmt.hi.ascii,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            set_entry_text(self.ext_hi_entries[i], val);
+        }
+        for (i, val) in [
+            &fmt.lo.hex,
+            &fmt.lo.unsigned,
+            &fmt.lo.signed,
+            &fmt.lo.octal,
+            &fmt.lo.binary,
+            &fmt.lo.ascii,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            set_entry_text(self.ext_lo_entries[i], val);
+        }
+        set_entry_text(self.ext_hex, &fmt.hex);
+        set_entry_text(self.ext_dec, &fmt.unsigned);
+        set_entry_text(self.ext_sdec, &fmt.signed);
+        set_entry_text(self.ext_oct, &fmt.octal);
+        set_entry_text(self.ext_bin, &fmt.binary);
+        set_entry_text(self.ext_ascii, &fmt.ascii);
+        self.ext_updating = false;
+    }
+
+    pub unsafe fn refresh(
+        &mut self,
+        cpu: &Cpu8086,
+        asm: Option<&AssemblerResult>,
+        source: &str,
+    ) -> bool {
         // Flags
         self.flag_updating = true;
+        let diff_flags = cpu.regs.flags ^ self.prev_flags;
         for (i, (_, mask)) in FLAG_DEFS.iter().enumerate() {
             gtk_toggle_button_set_active(
                 self.flag_checks[i],
@@ -599,7 +1343,15 @@ impl AuxWindows {
                     GFALSE
                 },
             );
+            let ctx = gtk_widget_get_style_context(self.flag_checks[i]);
+            let cls = cstr("win95-reg-changed");
+            if (diff_flags & mask) != 0 {
+                gtk_style_context_add_class(ctx, cls.as_ptr());
+            } else {
+                gtk_style_context_remove_class(ctx, cls.as_ptr());
+            }
         }
+        self.prev_flags = cpu.regs.flags;
         self.flag_updating = false;
 
         // Lexical Flag Analyzer
@@ -649,7 +1401,8 @@ impl AuxWindows {
         let st = |i: u8| fpu.st[((fpu.top.wrapping_add(i)) & 7) as usize];
         let fpu_txt = format!(
             "8087 FPU Coprocessor State  (Last Op: {})\n\
-            Control Word: {:04X}h   Status Word: {:04X}h   Tag Word: {:04X}h   TOP: {}\n\n\
+            Control Word: {:04X}h   Status Word: {:04X}h\n\
+            Tag Word:     {:04X}h   TOP: {}\n\n\
             ST(0): {:14.6}    ST(4): {:14.6}\n\
             ST(1): {:14.6}    ST(5): {:14.6}\n\
             ST(2): {:14.6}    ST(6): {:14.6}\n\
@@ -680,55 +1433,40 @@ impl AuxWindows {
         );
         gtk_widget_queue_draw(self.stack_canvas);
 
-        // Vars
-        let mut vtxt = String::from("Name             Addr       Size  Hex    Dec\n");
-        vtxt.push_str("------------------------------------------------\n");
-        if let Some(res) = asm {
-            for sym in &res.symbols {
-                if sym.kind == "var" || sym.kind == "equ" {
-                    let b = cpu.read_mem8(sym.segment, sym.offset);
-                    let w = cpu.read_mem16(sym.segment, sym.offset);
-                    if sym.size >= 2 {
-                        vtxt.push_str(&format!(
-                            "{:<16} {:04X}:{:04X}  WORD  {:04X}h  {}\n",
-                            sym.name, sym.segment, sym.offset, w, w
-                        ));
-                    } else {
-                        vtxt.push_str(&format!(
-                            "{:<16} {:04X}:{:04X}  BYTE  {:02X}h    {}\n",
-                            sym.name, sym.segment, sym.offset, b, b
-                        ));
+        // Vars (Smart Cairo Table)
+        self.vars_state.update_values(cpu);
+        let vis_count = self.vars_state.visible_indices().len();
+        let v_req_h = ((vis_count * 18) + 28).max(200) as libc::c_int;
+        gtk_widget_set_size_request(self.vars_canvas, 540, v_req_h);
+        self.sync_vars_toolbar();
+        gtk_widget_queue_draw(self.vars_canvas);
+
+        // Live Extended Value Viewer
+        if gtk_widget_get_visible(self.ext_win.window) != 0 {
+            self.refresh_ext_viewer(cpu);
+        }
+
+        // Memory (Cairo Table/List)
+        gtk_widget_queue_draw(self.mem_canvas);
+
+        // Original source code redraw + auto-follow active line only when (CS, IP) changed
+        let line_count = source.lines().count().max(1);
+        let req_h = ((line_count * 18) + 24).max(320) as libc::c_int;
+        gtk_widget_set_size_request(self.orig_canvas, 480, req_h);
+        let cs_ip = (cpu.regs.cs, cpu.regs.ip);
+        if self.last_orig_cs_ip != Some(cs_ip) {
+            self.last_orig_cs_ip = Some(cs_ip);
+            if let Some(res) = asm {
+                let cur_phys = phys_addr(cpu.regs.cs, cpu.regs.ip) as u32;
+                if let Some(&ln) = res.addr_to_line.get(&cur_phys) {
+                    let adj = gtk_scrolled_window_get_vadjustment(self.orig_sw);
+                    if !adj.is_null() {
+                        let target_y = ((ln.saturating_sub(4)) as f64) * 18.0;
+                        gtk_adjustment_set_value(adj, target_y);
                     }
                 }
             }
         }
-        set_text_view_text(self.vars_tv, &vtxt);
-
-        // Memory
-        let seg = parse_hex_u16(&get_entry_text(self.mem_seg_entry)).unwrap_or(0x0700);
-        let off = parse_hex_u16(&get_entry_text(self.mem_off_entry)).unwrap_or(0x0100);
-        let mut mtxt = String::new();
-        for row in 0..16u16 {
-            let roff = off.wrapping_add(row * 16);
-            mtxt.push_str(&format!("{:04X}:{:04X}  ", seg, roff));
-            let mut ascii = String::new();
-            for col in 0..16u16 {
-                let b = cpu.read_mem8(seg, roff.wrapping_add(col));
-                mtxt.push_str(&format!("{:02X} ", b));
-                ascii.push(if (0x20..=0x7E).contains(&b) {
-                    b as char
-                } else {
-                    '.'
-                });
-            }
-            mtxt.push_str(&format!(" |{}|\n", ascii));
-        }
-        set_text_view_text(self.mem_tv, &mtxt);
-
-        // Original source code redraw (resize height to fit all lines cleanly)
-        let line_count = source.lines().count().max(1);
-        let req_h = ((line_count * 18) + 24).max(320) as libc::c_int;
-        gtk_widget_set_size_request(self.orig_canvas, 480, req_h);
         gtk_widget_queue_draw(self.orig_canvas);
 
         // Symbols & Listing
@@ -768,6 +1506,25 @@ impl AuxWindows {
             dta_txt.push_str(&format!(" |{}|\n", asc));
         }
         set_text_view_text(self.dta_tv, &dta_txt);
+        diff_flags != 0 || self.vars_state.rows.iter().any(|r| r.changed)
+    }
+
+    pub unsafe fn clear_change_highlights(&mut self) {
+        let cls = cstr("win95-reg-changed");
+        for &w in &self.flag_checks {
+            let ctx = gtk_widget_get_style_context(w);
+            gtk_style_context_remove_class(ctx, cls.as_ptr());
+        }
+        let mut any_var = false;
+        for row in &mut self.vars_state.rows {
+            if row.changed {
+                row.changed = false;
+                any_var = true;
+            }
+        }
+        if any_var {
+            gtk_widget_queue_draw(self.vars_canvas);
+        }
     }
 }
 
@@ -890,14 +1647,634 @@ unsafe extern "C" fn on_alu_draw(
     GFALSE
 }
 
-unsafe extern "C" fn on_var_poke(_w: *mut GtkWidget, _data: gpointer) {
+unsafe extern "C" fn on_vars_draw(
+    widget: *mut GtkWidget,
+    cr: *mut cairo_t,
+    _data: gpointer,
+) -> gboolean {
+    let w = gtk_widget_get_allocated_width(widget).max(520) as f64;
+    let h = gtk_widget_get_allocated_height(widget).max(200) as f64;
+    let header_h = 20.0;
+    let row_h = 18.0;
+
+    cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+    cairo_rectangle(cr, 0.0, 0.0, w, h);
+    cairo_fill(cr);
+
+    // Win95 Bevel Header Bar
+    cairo_set_source_rgb(cr, 0.83, 0.82, 0.78);
+    cairo_rectangle(cr, 0.0, 0.0, w, header_h);
+    cairo_fill(cr);
+    cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+    cairo_set_line_width(cr, 1.0);
+    cairo_move_to(cr, 0.0, header_h - 0.5);
+    cairo_line_to(cr, w, header_h - 0.5);
+    cairo_stroke(cr);
+
+    let cols = [(0.0, "Name"), (145.0, "Seg:Off"), (235.0, "Type"), (305.0, "Value")];
+    cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, true);
+    cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+    for (cx, label) in cols {
+        if cx > 0.0 {
+            cairo_set_source_rgb(cr, 0.55, 0.55, 0.55);
+            cairo_move_to(cr, cx - 4.0, 2.0);
+            cairo_line_to(cr, cx - 4.0, header_h - 2.0);
+            cairo_stroke(cr);
+        }
+        cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+        cairo_text(cr, cx + 4.0, 14.0, label);
+    }
+
+    with_app(|app| {
+        let state = &app.aux.vars_state;
+        let visible = state.visible_indices();
+        cairo_set_font(cr, crate::platform::mono_font_family(), 11.5, false);
+
+        for (vis_pos, &row_idx) in visible.iter().enumerate() {
+            let row = &state.rows[row_idx];
+            let y = header_h + (vis_pos as f64) * row_h;
+            let is_sel = state.selected == Some(row_idx);
+            let has_wp = row
+                .phys_addresses()
+                .iter()
+                .any(|pa| app.cpu.watchpoints.contains(pa));
+
+            if is_sel {
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.50);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            } else if row.changed {
+                cairo_set_source_rgb(cr, 1.0, 0.95, 0.68);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            } else if vis_pos % 2 == 1 {
+                cairo_set_source_rgb(cr, 0.96, 0.96, 0.96);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            }
+
+            if row.changed && !is_sel {
+                cairo_set_source_rgb(cr, 0.78, 0.12, 0.12);
+                cairo_rectangle(cr, 0.5, y + 0.5, w - 1.0, row_h - 1.0);
+                cairo_stroke(cr);
+            }
+
+            let name_txt = if has_wp {
+                format!("[W] {}", row.name)
+            } else {
+                row.name.clone()
+            };
+            let addr_txt = if row.kind == "equ" {
+                "CONST".to_string()
+            } else {
+                format!("{:04X}:{:04X}", row.segment, row.offset)
+            };
+            let type_txt = if row.kind == "equ" {
+                "EQU".to_string()
+            } else {
+                row.size.type_badge(row.elements)
+            };
+            let val_txt = row.formatted_value();
+
+            if is_sel {
+                cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            } else if has_wp {
+                cairo_set_source_rgb(cr, 0.72, 0.0, 0.0);
+            } else {
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+            }
+            cairo_text(cr, 4.0, y + 13.0, &name_txt);
+            cairo_text(cr, 149.0, y + 13.0, &addr_txt);
+            cairo_text(cr, 239.0, y + 13.0, &type_txt);
+            cairo_text(cr, 309.0, y + 13.0, &val_txt);
+        }
+    });
+    GFALSE
+}
+
+unsafe extern "C" fn on_vars_click(
+    widget: *mut GtkWidget,
+    ev: *mut GdkEventButton,
+    _data: gpointer,
+) -> gboolean {
+    gtk_widget_grab_focus(widget);
+    let y = (*ev).y;
+    let is_right = (*ev).event_type == GDK_BUTTON_PRESS && (*ev).button == 3;
+    let is_double = (*ev).event_type == GDK_2BUTTON_PRESS && (*ev).button == 1;
+    if y >= 20.0 {
+        let vis_pos = ((y - 20.0) / 18.0) as usize;
+        with_app_mut(|app| {
+            let visible = app.aux.vars_state.visible_indices();
+            if let Some(&row_idx) = visible.get(vis_pos) {
+                app.aux.vars_state.selected = Some(row_idx);
+                app.aux.sync_vars_toolbar();
+                gtk_widget_queue_draw(app.aux.vars_canvas);
+                if is_double {
+                    app.aux.open_var_edit_modal();
+                }
+            }
+        });
+    }
+    if is_right {
+        show_vars_context_menu(ev);
+    }
+    GTRUE
+}
+
+unsafe fn show_vars_context_menu(ev: *mut GdkEventButton) {
+    let menu = gtk_menu_new();
+    let add_item = |label: &str,
+                    cb: unsafe extern "C" fn(*mut GtkWidget, gpointer),
+                    data: gpointer| {
+        let item = gtk_menu_item_new_with_label(cstr(label).as_ptr());
+        connect_signal(
+            item,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(cb),
+            data,
+        );
+        gtk_menu_shell_append(menu, item);
+    };
+    add_item("Edit Value / Address...", on_vars_edit_open, std::ptr::null_mut());
+    add_item("Auto-Detect Format", on_vars_reset_auto, std::ptr::null_mut());
+    add_item("Show in Memory (M)", on_vars_to_mem, std::ptr::null_mut());
+    add_item("Extended Viewer (E)", on_vars_to_ext, std::ptr::null_mut());
+    add_item("Toggle Watchpoint (W)", on_vars_toggle_watchpoint, std::ptr::null_mut());
+    add_item("Move Up (Alt+Up)", on_vars_move, 0usize as gpointer);
+    add_item("Move Down (Alt+Down)", on_vars_move, 1usize as gpointer);
+    add_item("Toggle Show EQU", on_vars_toggle_equ, std::ptr::null_mut());
+    gtk_widget_show_all(menu);
+    gtk_menu_popup_at_pointer(menu, ev as *const libc::c_void);
+}
+
+unsafe extern "C" fn on_vars_key(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    _data: gpointer,
+) -> gboolean {
+    let kv = (*ev).keyval;
+    let alt = ((*ev).state & 0x08) != 0;
+    let mut handled = true;
     with_app_mut(|app| {
-        if let (Some((seg, off)), Some(val)) = (
-            parse_seg_off(&get_entry_text(app.aux.vars_addr_entry)),
-            parse_hex_u16(&get_entry_text(app.aux.vars_val_entry)),
-        ) {
-            app.cpu.write_mem8(seg, off, val as u8);
-            app.refresh_all();
+        match kv {
+            0xFF52 => {
+                // Up
+                if alt {
+                    app.aux.vars_state.move_selected_up();
+                } else {
+                    let vis = app.aux.vars_state.visible_indices();
+                    if let Some(cur) = app.aux.vars_state.selected {
+                        if let Some(pos) = vis.iter().position(|&i| i == cur) {
+                            if pos > 0 {
+                                app.aux.vars_state.selected = Some(vis[pos - 1]);
+                            }
+                        }
+                    }
+                }
+                app.aux.sync_vars_toolbar();
+                app.aux.scroll_vars_selection_into_view();
+                gtk_widget_queue_draw(app.aux.vars_canvas);
+            }
+            0xFF54 => {
+                // Down
+                if alt {
+                    app.aux.vars_state.move_selected_down();
+                } else {
+                    let vis = app.aux.vars_state.visible_indices();
+                    if let Some(cur) = app.aux.vars_state.selected {
+                        if let Some(pos) = vis.iter().position(|&i| i == cur) {
+                            if pos + 1 < vis.len() {
+                                app.aux.vars_state.selected = Some(vis[pos + 1]);
+                            }
+                        }
+                    }
+                }
+                app.aux.sync_vars_toolbar();
+                app.aux.scroll_vars_selection_into_view();
+                gtk_widget_queue_draw(app.aux.vars_canvas);
+            }
+            0xFF0D | 0xFF8D => app.aux.open_var_edit_modal(),
+            0x20 => {
+                if let Some(row) = app.aux.vars_state.selected_row_mut() {
+                    row.show_as = row.show_as.next();
+                    row.user_overridden = true;
+                }
+                app.aux.sync_vars_toolbar();
+                gtk_widget_queue_draw(app.aux.vars_canvas);
+            }
+            0x6D | 0x4D => {
+                // M -> focus Memory window on variable
+                if let Some(row) = app.aux.vars_state.selected_row().cloned() {
+                    if row.kind != "equ" {
+                        set_entry_text(app.aux.mem_seg_entry, &format!("{:04X}", row.segment));
+                        set_entry_text(app.aux.mem_off_entry, &format!("{:04X}", row.offset));
+                        app.aux.mem_win.present();
+                        app.refresh_all();
+                    }
+                }
+            }
+            0x65 | 0x45 => {
+                // E -> open Extended Viewer for variable
+                if let Some(row) = app.aux.vars_state.selected_row().cloned() {
+                    if row.kind != "equ" {
+                        let is_w = row.size != VarSize::Byte;
+                        app.aux.open_ext_mem(row.segment, row.offset, is_w, &app.cpu);
+                    }
+                }
+            }
+            0x77 | 0x57 => {
+                // W -> toggle write watchpoint
+                if let Some(row) = app.aux.vars_state.selected_row().cloned() {
+                    let addrs = row.phys_addresses();
+                    let any_set = addrs.iter().any(|pa| app.cpu.watchpoints.contains(pa));
+                    for pa in addrs {
+                        if any_set {
+                            app.cpu.watchpoints.remove(&pa);
+                        } else {
+                            app.cpu.watchpoints.insert(pa);
+                        }
+                    }
+                    gtk_widget_queue_draw(app.aux.vars_canvas);
+                }
+            }
+            _ => handled = false,
+        }
+    });
+    if handled { GTRUE } else { GFALSE }
+}
+
+unsafe extern "C" fn on_vars_size_changed(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if app.aux.vars_ui_updating {
+            return;
+        }
+        let idx = gtk_combo_box_get_active(app.aux.vars_size_combo);
+        if idx < 0 {
+            return;
+        }
+        let new_sz = VarSize::from_index(idx as usize);
+        if let Some(row) = app.aux.vars_state.selected_row_mut() {
+            row.size = new_sz;
+            row.user_overridden = true;
+            let total = row.size.byte_len().saturating_mul(row.elements.max(1));
+            row.last_bytes = read_var_bytes(&app.cpu, row.segment, row.offset, total);
+            row.changed = false;
+        }
+        app.aux.vars_state.update_values(&app.cpu);
+        app.aux.sync_vars_toolbar();
+        gtk_widget_queue_draw(app.aux.vars_canvas);
+    });
+}
+
+unsafe extern "C" fn on_vars_show_changed(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if app.aux.vars_ui_updating {
+            return;
+        }
+        let idx = gtk_combo_box_get_active(app.aux.vars_show_combo);
+        if idx < 0 {
+            return;
+        }
+        let new_sa = VarShowAs::from_index(idx as usize);
+        if let Some(row) = app.aux.vars_state.selected_row_mut() {
+            row.show_as = new_sa;
+            row.user_overridden = true;
+        }
+        app.aux.sync_vars_toolbar();
+        gtk_widget_queue_draw(app.aux.vars_canvas);
+    });
+}
+
+unsafe extern "C" fn on_vars_elems_activate(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        let n = get_entry_text(app.aux.vars_elems_entry)
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(1)
+            .clamp(1, 4096);
+        if let Some(row) = app.aux.vars_state.selected_row_mut() {
+            row.elements = n;
+            row.user_overridden = true;
+            let total = row.size.byte_len().saturating_mul(row.elements.max(1));
+            row.last_bytes = read_var_bytes(&app.cpu, row.segment, row.offset, total);
+            row.changed = false;
+        }
+        app.aux.vars_state.update_values(&app.cpu);
+        app.aux.sync_vars_toolbar();
+        gtk_widget_queue_draw(app.aux.vars_canvas);
+    });
+}
+
+unsafe extern "C" fn on_vars_edit_open(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| app.aux.open_var_edit_modal());
+}
+
+unsafe extern "C" fn on_vars_reset_auto(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        app.aux.vars_state.reset_selected_auto();
+        app.aux.sync_vars_toolbar();
+        gtk_widget_queue_draw(app.aux.vars_canvas);
+    });
+}
+
+unsafe extern "C" fn on_vars_move(_w: *mut GtkWidget, data: gpointer) {
+    let down = data as usize == 1;
+    with_app_mut(|app| {
+        if down {
+            app.aux.vars_state.move_selected_down();
+        } else {
+            app.aux.vars_state.move_selected_up();
+        }
+        app.aux.sync_vars_toolbar();
+        gtk_widget_queue_draw(app.aux.vars_canvas);
+    });
+}
+
+unsafe extern "C" fn on_vars_watch_open(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        set_label_text(app.aux.watch_err_lbl, "");
+        app.aux.watch_add_win.present();
+        gtk_widget_grab_focus(app.aux.watch_name_entry);
+    });
+}
+
+unsafe extern "C" fn on_vars_to_mem(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if let Some(row) = app.aux.vars_state.selected_row().cloned() {
+            if row.kind != "equ" {
+                set_entry_text(app.aux.mem_seg_entry, &format!("{:04X}", row.segment));
+                set_entry_text(app.aux.mem_off_entry, &format!("{:04X}", row.offset));
+                app.aux.mem_win.present();
+                app.refresh_all();
+            }
+        }
+    });
+}
+
+unsafe extern "C" fn on_vars_to_ext(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if let Some(row) = app.aux.vars_state.selected_row().cloned() {
+            if row.kind != "equ" {
+                let is_w = row.size != VarSize::Byte;
+                app.aux.open_ext_mem(row.segment, row.offset, is_w, &app.cpu);
+            }
+        }
+    });
+}
+
+unsafe extern "C" fn on_vars_toggle_watchpoint(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if let Some(row) = app.aux.vars_state.selected_row().cloned() {
+            let addrs = row.phys_addresses();
+            let any_set = addrs.iter().any(|pa| app.cpu.watchpoints.contains(pa));
+            for pa in addrs {
+                if any_set {
+                    app.cpu.watchpoints.remove(&pa);
+                } else {
+                    app.cpu.watchpoints.insert(pa);
+                }
+            }
+            gtk_widget_queue_draw(app.aux.vars_canvas);
+        }
+    });
+}
+
+unsafe extern "C" fn on_vars_toggle_equ(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        app.aux.vars_state.show_equ = !app.aux.vars_state.show_equ;
+        app.aux.vars_state.ensure_selected_visible();
+        app.aux.resize_vars_canvas();
+        app.aux.sync_vars_toolbar();
+        gtk_widget_queue_draw(app.aux.vars_canvas);
+    });
+}
+
+unsafe extern "C" fn on_vars_filter_changed(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        app.aux.vars_state.filter = get_entry_text(app.aux.vars_filter_entry);
+        app.aux.vars_state.ensure_selected_visible();
+        app.aux.resize_vars_canvas();
+        app.aux.sync_vars_toolbar();
+        gtk_widget_queue_draw(app.aux.vars_canvas);
+    });
+}
+
+unsafe extern "C" fn on_var_edit_ok(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        let Some(idx) = app.aux.var_edit_row_idx else {
+            return;
+        };
+        let addr_s = get_entry_text(app.aux.var_edit_addr_entry);
+        let Some((seg, off)) = parse_seg_off(&addr_s) else {
+            set_label_text(app.aux.var_edit_err_lbl, "Invalid SEG:OFF (e.g. 0700:0105)");
+            return;
+        };
+        let sz = VarSize::from_index(gtk_combo_box_get_active(app.aux.var_edit_size_combo).max(0) as usize);
+        let elems = get_entry_text(app.aux.var_edit_elems_entry)
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(1)
+            .clamp(1, 4096);
+        let sa = VarShowAs::from_index(gtk_combo_box_get_active(app.aux.var_edit_show_combo).max(0) as usize);
+        let val_s = get_entry_text(app.aux.var_edit_val_entry);
+        let bytes = match parse_var_edit_input(&val_s, sz, sa) {
+            Ok(b) => b,
+            Err(e) => {
+                set_label_text(app.aux.var_edit_err_lbl, &e);
+                return;
+            }
+        };
+        for (i, b) in bytes.iter().enumerate() {
+            app.cpu.write_mem8(seg, off.wrapping_add(i as u16), *b);
+        }
+        if let Some(row) = app.aux.vars_state.rows.get_mut(idx) {
+            let layout_changed =
+                row.segment != seg || row.offset != off || row.size != sz || row.elements != elems;
+            let old_addrs = if layout_changed {
+                row.phys_addresses()
+            } else {
+                Vec::new()
+            };
+            let had_wp = old_addrs.iter().any(|pa| app.cpu.watchpoints.contains(pa));
+            for pa in old_addrs {
+                app.cpu.watchpoints.remove(&pa);
+            }
+            row.segment = seg;
+            row.offset = off;
+            row.size = sz;
+            row.elements = elems;
+            row.show_as = sa;
+            row.user_overridden = true;
+            if layout_changed {
+                let total = row.size.byte_len().saturating_mul(row.elements.max(1));
+                row.last_bytes = read_var_bytes(&app.cpu, row.segment, row.offset, total);
+                row.changed = false;
+                if had_wp {
+                    for pa in row.phys_addresses() {
+                        app.cpu.watchpoints.insert(pa);
+                    }
+                }
+            }
+        }
+        gtk_widget_hide(app.aux.var_edit_win.window);
+        app.refresh_all();
+    });
+}
+
+unsafe extern "C" fn on_var_edit_cancel(_w: *mut GtkWidget, _data: gpointer) {
+    with_app(|app| gtk_widget_hide(app.aux.var_edit_win.window));
+}
+
+unsafe extern "C" fn on_watch_add_ok(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        let name = get_entry_text(app.aux.watch_name_entry).trim().to_string();
+        if name.is_empty() {
+            set_label_text(app.aux.watch_err_lbl, "Enter a watch name");
+            return;
+        }
+        let Some((seg, off)) = parse_seg_off(&get_entry_text(app.aux.watch_addr_entry)) else {
+            set_label_text(app.aux.watch_err_lbl, "Invalid SEG:OFF");
+            return;
+        };
+        let sz = VarSize::from_index(gtk_combo_box_get_active(app.aux.watch_size_combo).max(0) as usize);
+        let elems = get_entry_text(app.aux.watch_elems_entry)
+            .trim()
+            .parse::<usize>()
+            .unwrap_or(1)
+            .clamp(1, 4096);
+        app.aux
+            .vars_state
+            .add_custom_watch(name, seg, off, sz, elems, &app.cpu);
+        gtk_widget_hide(app.aux.watch_add_win.window);
+        app.refresh_all();
+    });
+}
+
+unsafe extern "C" fn on_watch_add_cancel(_w: *mut GtkWidget, _data: gpointer) {
+    with_app(|app| gtk_widget_hide(app.aux.watch_add_win.window));
+}
+
+unsafe extern "C" fn on_modal_esc_hide(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    data: gpointer,
+) -> gboolean {
+    if (*ev).keyval == 0xFF1B {
+        gtk_widget_hide(data as *mut GtkWidget);
+        return GTRUE;
+    }
+    GFALSE
+}
+
+unsafe extern "C" fn on_ext_target_changed(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if app.aux.ext_updating {
+            return;
+        }
+        let idx = gtk_combo_box_get_active(app.aux.ext_target_combo);
+        if idx < 0 {
+            return;
+        }
+        let uidx = idx as usize;
+        if uidx < EXT_REG_NAMES.len() {
+            let name = EXT_REG_NAMES[uidx];
+            app.aux.ext_is_word = !is_byte_reg(name);
+            app.aux.ext_target = ExtViewerTarget::Reg(name.to_string());
+        } else {
+            let (seg, off) = parse_seg_off(&get_entry_text(app.aux.ext_addr_entry))
+                .unwrap_or((app.cpu.regs.ds, 0x0100));
+            let is_word = infer_mem_is_word(&app.aux.vars_state, seg, off);
+            app.aux.ext_is_word = is_word;
+            app.aux.ext_target = ExtViewerTarget::Mem { seg, off, is_word };
+        }
+        app.aux.refresh_ext_viewer(&app.cpu);
+    });
+}
+
+unsafe extern "C" fn on_ext_mem_changed(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if app.aux.ext_updating {
+            return;
+        }
+        if let Some((seg, off)) = parse_seg_off(&get_entry_text(app.aux.ext_addr_entry)) {
+            set_label_text(app.aux.ext_err_lbl, "");
+            let is_word = infer_mem_is_word(&app.aux.vars_state, seg, off);
+            app.aux.ext_is_word = is_word;
+            app.aux.ext_target = ExtViewerTarget::Mem { seg, off, is_word };
+            app.aux.refresh_ext_viewer(&app.cpu);
+        } else {
+            set_label_text(app.aux.ext_err_lbl, "Invalid SEG:OFF");
+        }
+    });
+}
+
+unsafe extern "C" fn on_ext_word_toggled(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if app.aux.ext_updating {
+            return;
+        }
+        let is_word = gtk_toggle_button_get_active(app.aux.ext_word_cb) != 0;
+        app.aux.ext_is_word = is_word;
+        if let ExtViewerTarget::Mem { seg, off, .. } = app.aux.ext_target {
+            app.aux.ext_target = ExtViewerTarget::Mem { seg, off, is_word };
+        }
+        app.aux.refresh_ext_viewer(&app.cpu);
+    });
+}
+
+fn ext_field_from_idx(idx: usize) -> ExtField {
+    match idx {
+        0 => ExtField::Hex,
+        1 => ExtField::Unsigned,
+        2 => ExtField::Signed,
+        3 => ExtField::Octal,
+        4 => ExtField::Binary,
+        _ => ExtField::Ascii,
+    }
+}
+
+unsafe extern "C" fn on_ext_sub_activate(widget: *mut GtkWidget, data: gpointer) {
+    let raw = data as usize;
+    let is_high = (raw & 0x100) != 0;
+    let field = ext_field_from_idx(raw & 0xFF);
+    with_app_mut(|app| {
+        let txt = get_entry_text(widget);
+        match parse_ext_field(field, &txt, false) {
+            Ok(val) => {
+                write_target_byte(&mut app.cpu, &app.aux.ext_target, is_high, (val & 0xFF) as u8);
+                set_label_text(app.aux.ext_err_lbl, "Written live to CPU/RAM");
+                app.refresh_all();
+            }
+            Err(e) => {
+                set_label_text(app.aux.ext_err_lbl, &e);
+            }
+        }
+    });
+}
+
+unsafe extern "C" fn on_ext_field_activate(widget: *mut GtkWidget, data: gpointer) {
+    let field = ext_field_from_idx(data as usize);
+    with_app_mut(|app| {
+        let is_word = app.aux.ext_is_word;
+        let txt = get_entry_text(widget);
+        match parse_ext_field(field, &txt, is_word) {
+            Ok(val) => {
+                if is_word {
+                    write_target_u16(&mut app.cpu, &app.aux.ext_target, val);
+                } else {
+                    write_target_byte(
+                        &mut app.cpu,
+                        &app.aux.ext_target,
+                        false,
+                        (val & 0xFF) as u8,
+                    );
+                }
+                set_label_text(app.aux.ext_err_lbl, "Written live to CPU/RAM");
+                app.refresh_all();
+            }
+            Err(e) => {
+                set_label_text(app.aux.ext_err_lbl, &e);
+            }
         }
     });
 }
@@ -976,6 +2353,213 @@ fn first_addr_for_line(asm: &AssemblerResult, line_1based: usize) -> Option<usiz
         .min()
 }
 
+unsafe extern "C" fn on_mem_draw(
+    widget: *mut GtkWidget,
+    cr: *mut cairo_t,
+    _data: gpointer,
+) -> gboolean {
+    let w = gtk_widget_get_allocated_width(widget).max(600) as f64;
+    let h = gtk_widget_get_allocated_height(widget).max(280) as f64;
+    cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+    cairo_rectangle(cr, 0.0, 0.0, w, h);
+    cairo_fill(cr);
+
+    let hdr_h = 20.0;
+    cairo_set_source_rgb(cr, 0.83, 0.82, 0.78);
+    cairo_rectangle(cr, 0.0, 0.0, w, hdr_h);
+    cairo_fill(cr);
+    cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+    cairo_move_to(cr, 0.0, hdr_h - 0.5);
+    cairo_line_to(cr, w, hdr_h - 0.5);
+    cairo_stroke(cr);
+
+    with_app(|app| {
+        let seg = parse_hex_u16(&get_entry_text(app.aux.mem_seg_entry)).unwrap_or(0x0700);
+        let off = parse_hex_u16(&get_entry_text(app.aux.mem_off_entry)).unwrap_or(0x0100);
+        let is_list = gtk_combo_box_get_active(app.aux.mem_mode_combo) == 1;
+        let row_h = 18.0;
+        let rows = ((h - hdr_h) / row_h) as usize;
+        cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, true);
+        cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+
+        if is_list {
+            cairo_text(cr, 6.0, 14.0, "SEG:OFF    HEX  DEC  ASCII");
+            cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
+            for r in 0..rows.min(32) {
+                let roff = off.wrapping_add(r as u16);
+                let b = app.cpu.read_mem8(seg, roff);
+                let y = hdr_h + (r as f64) * row_h;
+                if r % 2 == 1 {
+                    cairo_set_source_rgb(cr, 0.96, 0.96, 0.96);
+                    cairo_rectangle(cr, 0.0, y, w, row_h);
+                    cairo_fill(cr);
+                }
+                let ch = if (0x20..=0x7E).contains(&b) { b as char } else { '.' };
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+                cairo_text(
+                    cr,
+                    6.0,
+                    y + 13.0,
+                    &format!("{:04X}:{:04X}  {:02X}h  {:>3}  '{}'", seg, roff, b, b, ch),
+                );
+            }
+        } else {
+            cairo_text(
+                cr,
+                6.0,
+                14.0,
+                "SEG:OFF    00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F   ASCII",
+            );
+            cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
+            for r in 0..rows.min(24) {
+                let roff = off.wrapping_add((r * 16) as u16);
+                let y = hdr_h + (r as f64) * row_h;
+                if r % 2 == 1 {
+                    cairo_set_source_rgb(cr, 0.96, 0.96, 0.96);
+                    cairo_rectangle(cr, 0.0, y, w, row_h);
+                    cairo_fill(cr);
+                }
+                let mut hex_s = String::new();
+                let mut asc = String::new();
+                for col in 0..16u16 {
+                    let b = app.cpu.read_mem8(seg, roff.wrapping_add(col));
+                    hex_s.push_str(&format!("{:02X} ", b));
+                    asc.push(if (0x20..=0x7E).contains(&b) { b as char } else { '.' });
+                }
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+                cairo_text(
+                    cr,
+                    6.0,
+                    y + 13.0,
+                    &format!("{:04X}:{:04X}  {}  |{}|", seg, roff, hex_s, asc),
+                );
+            }
+        }
+    });
+    GFALSE
+}
+
+unsafe extern "C" fn on_mem_scroll(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventScroll,
+    _data: gpointer,
+) -> gboolean {
+    let dir = (*ev).direction;
+    let sign: i32 = if dir == GDK_SCROLL_UP || (*ev).delta_y < 0.0 {
+        -1
+    } else if dir == GDK_SCROLL_DOWN || (*ev).delta_y > 0.0 {
+        1
+    } else {
+        return GFALSE;
+    };
+    with_app_mut(|app| {
+        let seg = parse_hex_u16(&get_entry_text(app.aux.mem_seg_entry)).unwrap_or(0x0700);
+        let off = parse_hex_u16(&get_entry_text(app.aux.mem_off_entry)).unwrap_or(0x0100);
+        let is_list = gtk_combo_box_get_active(app.aux.mem_mode_combo) == 1;
+        let delta = sign * if is_list { 1 } else { 16 };
+        let phys = (phys_addr(seg, off) as isize + delta as isize).clamp(0, 0xFFFFF) as usize;
+        let new_seg = ((phys >> 4) & 0xFFFF) as u16;
+        let new_off = (phys & 0x0F) as u16;
+        let next_off = off as i32 + delta;
+        let aligned_seg = if next_off >= 0
+            && next_off <= 0xFFFF
+            && phys_addr(seg, next_off as u16) <= 0xFFFFF
+        {
+            (seg, next_off as u16)
+        } else {
+            (new_seg, new_off)
+        };
+        set_entry_text(app.aux.mem_seg_entry, &format!("{:04X}", aligned_seg.0));
+        set_entry_text(app.aux.mem_off_entry, &format!("{:04X}", aligned_seg.1));
+        gtk_widget_queue_draw(app.aux.mem_canvas);
+    });
+    GTRUE
+}
+
+unsafe extern "C" fn on_mem_click(
+    widget: *mut GtkWidget,
+    ev: *mut GdkEventButton,
+    _data: gpointer,
+) -> gboolean {
+    let y = (*ev).y;
+    if y < 20.0 {
+        return GTRUE;
+    }
+    let row = ((y - 20.0) / 18.0) as u16;
+    let h = gtk_widget_get_allocated_height(widget).max(280) as f64;
+    let rows = ((h - 20.0) / 18.0).max(0.0) as usize;
+    with_app_mut(|app| {
+        let is_list = gtk_combo_box_get_active(app.aux.mem_mode_combo) == 1;
+        let visible_rows = if is_list { rows.min(32) } else { rows.min(24) };
+        if (row as usize) >= visible_rows {
+            return;
+        }
+        let seg = parse_hex_u16(&get_entry_text(app.aux.mem_seg_entry)).unwrap_or(0x0700);
+        let off = parse_hex_u16(&get_entry_text(app.aux.mem_off_entry)).unwrap_or(0x0100);
+        let target_off = if is_list {
+            off.wrapping_add(row)
+        } else {
+            let col = (((*ev).x - 80.0).max(0.0) / 20.0).min(15.0) as u16;
+            off.wrapping_add(row * 16 + col)
+        };
+        let b = app.cpu.read_mem8(seg, target_off);
+        set_entry_text(app.aux.mem_poke_addr, &format!("{:04X}:{:04X}", seg, target_off));
+        set_entry_text(app.aux.mem_poke_val, &format!("{:02X}", b));
+        gtk_widget_grab_focus(app.aux.mem_poke_val);
+    });
+    GTRUE
+}
+
+unsafe extern "C" fn on_stack_scroll(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventScroll,
+    _data: gpointer,
+) -> gboolean {
+    let dir = (*ev).direction;
+    let step: i32 = if dir == GDK_SCROLL_UP || (*ev).delta_y < 0.0 {
+        -2
+    } else if dir == GDK_SCROLL_DOWN || (*ev).delta_y > 0.0 {
+        2
+    } else {
+        return GFALSE;
+    };
+    with_app_mut(|app| {
+        app.aux.stack_scroll_words = (app.aux.stack_scroll_words + step).clamp(-64, 64);
+        gtk_widget_queue_draw(app.aux.stack_canvas);
+    });
+    GTRUE
+}
+
+unsafe extern "C" fn on_stack_center_sp(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        app.aux.stack_scroll_words = 0;
+        gtk_widget_queue_draw(app.aux.stack_canvas);
+    });
+}
+
+unsafe extern "C" fn on_stack_click(
+    widget: *mut GtkWidget,
+    ev: *mut GdkEventButton,
+    _data: gpointer,
+) -> gboolean {
+    if (*ev).event_type != GDK_2BUTTON_PRESS || (*ev).y < 22.0 {
+        return GFALSE;
+    }
+    let h = gtk_widget_get_allocated_height(widget).max(300) as f64;
+    let visible_rows = (((h - 22.0) / 18.0).floor().max(0.0) as i32).min(16);
+    let row = (((*ev).y - 22.0) / 18.0) as i32;
+    if row < 0 || row >= visible_rows {
+        return GFALSE;
+    }
+    with_app_mut(|app| {
+        let ss = app.cpu.regs.ss;
+        let sp = app.cpu.regs.sp;
+        let off = sp.wrapping_add(((app.aux.stack_scroll_words + row) * 2) as i16 as u16);
+        app.aux.open_ext_mem(ss, off, true, &app.cpu);
+    });
+    GTRUE
+}
+
 unsafe extern "C" fn on_stack_draw(
     widget: *mut GtkWidget,
     cr: *mut cairo_t,
@@ -1004,7 +2588,7 @@ unsafe extern "C" fn on_stack_draw(
     cairo_set_font_size(cr, 11.0);
     cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
     cairo_move_to(cr, 8.0, 15.0);
-    cairo_show_text(cr, cstr("SS:OFF     HEX     DEC     ASCII").as_ptr());
+    cairo_show_text(cr, cstr("SS:OFF     HEX      DEC   ASCII   SOURCE").as_ptr());
 
     cairo_select_font_face(cr, cstr(crate::platform::mono_font_family()).as_ptr(), 0, 0);
     cairo_set_font_size(cr, 11.5);
@@ -1014,13 +2598,21 @@ unsafe extern "C" fn on_stack_draw(
         let sp = app.cpu.regs.sp;
         let bp = app.cpu.regs.bp;
         let row_h = 18.0;
+        let base_word = app.aux.stack_scroll_words;
 
-        for i in 0..16u16 {
+        for i in 0..16i32 {
             let y = hdr_h + (i as f64) * row_h;
-            let off = sp.wrapping_add(i * 2);
+            let rel_word = base_word + i;
+            let off = sp.wrapping_add((rel_word * 2) as i16 as u16);
             let val = app.cpu.read_mem16(ss, off);
-            let is_sp = i == 0;
+            let is_sp = off == sp;
             let is_bp = !is_sp && off == bp;
+            let annot = app
+                .cpu
+                .stack_annotations
+                .get(&off)
+                .map(|s| s.label.as_str())
+                .unwrap_or("");
 
             if is_sp {
                 // Classic Win95 active highlight (navy + white text)
@@ -1055,8 +2647,8 @@ unsafe extern "C" fn on_stack_draw(
                 ""
             };
             let line = format!(
-                "{:04X}:{:04X}  {:04X}h  {:5}   '{}{}'{}",
-                ss, off, val, val, c1, c2, tag
+                "{:04X}:{:04X}  {:04X}h  {:5}   '{}{}'{:4}{}",
+                ss, off, val, val, c1, c2, tag, annot
             );
 
             if is_sp {
@@ -1174,6 +2766,9 @@ unsafe extern "C" fn on_orig_click(
     ev: *mut GdkEventButton,
     _data: gpointer,
 ) -> gboolean {
+    if (*ev).event_type != GDK_BUTTON_PRESS || (*ev).button != 1 || (*ev).y < 0.0 {
+        return GFALSE;
+    }
     let ln = (((*ev).y / 18.0) as usize) + 1;
     with_app_mut(|app| {
         if let Some(addr) = app.last_asm.as_ref().and_then(|r| first_addr_for_line(r, ln)) {

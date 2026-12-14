@@ -73,6 +73,19 @@ pub mod flag_masks {
     pub const BASE_8086: u16 = 0x0002;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VarFormatHint {
+    #[default]
+    Default,
+    Ascii,
+    String,
+    Hex,
+    Signed,
+    Bin,
+    Unsigned,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SymbolEntry {
@@ -86,6 +99,8 @@ pub struct SymbolEntry {
     pub kind: String, // "var" | "label" | "proc" | "equ" | "segment"
     pub value: Option<i64>,
     pub line: usize,
+    #[serde(default)]
+    pub format_hint: VarFormatHint,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
