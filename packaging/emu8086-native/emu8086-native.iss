@@ -1,6 +1,6 @@
 [Setup]
 AppName=emu8086 Native (v4.08)
-AppVersion=0.1.7
+AppVersion=0.1.8
 DefaultDirName={autopf}\emu8086-native
 DefaultGroupName=emu8086 Native
 OutputDir=Output
