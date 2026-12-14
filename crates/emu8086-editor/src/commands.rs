@@ -95,7 +95,7 @@ impl CommandRegistry {
             ("edit.find", "Edit: Find / Replace", "Edit", "Ctrl+F"),
             ("edit.findNext", "Edit: Find Next", "Edit", "F3"),
             ("edit.gotoLine", "Edit: Go to Line", "Edit", "Ctrl+G"),
-            ("view.zoomIn", "View: Zoom In", "View", "Ctrl+="),
+            ("view.zoomIn", "View: Zoom In", "View", "Ctrl++"),
             ("view.zoomOut", "View: Zoom Out", "View", "Ctrl+-"),
             ("view.zoomReset", "View: Reset Zoom", "View", "Ctrl+0"),
             ("view.toggleWrap", "View: Toggle Word Wrap", "View", "Alt+Z"),
@@ -212,11 +212,10 @@ impl KeyTrie {
         km.bind(&k("h", true, false, false), "edit.find", WhenExpr::Always);
         km.bind(&k("f3", false, false, false), "edit.findNext", WhenExpr::Always);
         km.bind(&k("g", true, false, false), "edit.gotoLine", WhenExpr::Always);
-        km.bind(&k("=", true, false, false), "view.zoomIn", WhenExpr::Always);
-        km.bind(&k("=", true, true, false), "view.zoomIn", WhenExpr::Always);
         km.bind(&k("+", true, false, false), "view.zoomIn", WhenExpr::Always);
         km.bind(&k("+", true, true, false), "view.zoomIn", WhenExpr::Always);
         km.bind(&k("-", true, false, false), "view.zoomOut", WhenExpr::Always);
+        km.bind(&k("-", true, true, false), "view.zoomOut", WhenExpr::Always);
         km.bind(&k("0", true, false, false), "view.zoomReset", WhenExpr::Always);
         km.bind(&k("z", false, false, true), "view.toggleWrap", WhenExpr::Always);
         km.bind(&k("p", true, true, false), "view.commandPalette", WhenExpr::Always);

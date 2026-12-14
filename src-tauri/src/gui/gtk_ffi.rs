@@ -366,6 +366,14 @@ extern "C" {
         xalign: c_double,
         yalign: c_double,
     ) -> gboolean;
+    pub fn gtk_text_view_scroll_to_mark(
+        tv: *mut GtkTextView,
+        mark: *mut c_void,
+        within_margin: c_double,
+        use_align: gboolean,
+        xalign: c_double,
+        yalign: c_double,
+    );
     pub fn gtk_text_buffer_get_insert(buf: *mut GtkTextBuffer) -> *mut c_void;
     pub fn gtk_text_buffer_get_iter_at_mark(
         buf: *mut GtkTextBuffer,
@@ -490,6 +498,10 @@ extern "C" {
     pub fn g_list_free(list: *mut GList);
     pub fn g_timeout_add(
         interval: c_uint,
+        function: unsafe extern "C" fn(gpointer) -> gboolean,
+        data: gpointer,
+    ) -> c_uint;
+    pub fn g_idle_add(
         function: unsafe extern "C" fn(gpointer) -> gboolean,
         data: gpointer,
     ) -> c_uint;

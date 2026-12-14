@@ -167,7 +167,7 @@ impl MainWindow {
         let zoom_btn = new_button("100%");
         gtk_widget_set_tooltip_text(zoom_btn, cstr("Reset Zoom (Ctrl+0)").as_ptr());
         let btn_zin = new_button("A+");
-        gtk_widget_set_tooltip_text(btn_zin, cstr("Zoom In (Ctrl+=)").as_ptr());
+        gtk_widget_set_tooltip_text(btn_zin, cstr("Zoom In (Ctrl++)").as_ptr());
         for (b, id) in [(btn_zout, 73usize), (zoom_btn, 74usize), (btn_zin, 72usize)] {
             gtk_box_pack_start(tb, b, GFALSE, GFALSE, 1);
             connect_signal(
@@ -708,7 +708,7 @@ impl MainWindow {
                 vec![
                     ("New Tab (Ctrl+T)", 70usize),
                     ("Next Tab (Ctrl+Tab)", 71),
-                    ("Zoom In (Ctrl+=)", 72),
+                    ("Zoom In (Ctrl++)", 72),
                     ("Zoom Out (Ctrl+-)", 73),
                     ("Reset Zoom (Ctrl+0)", 74),
                     ("Toggle Word Wrap (Alt+Z)", 75),
@@ -1741,9 +1741,16 @@ unsafe fn update_line_numbers(tv: *mut GtkWidget, src: &str, error_lines: &[usiz
         }
         text.push_str(&n.to_string());
     }
-    set_text_view_text(tv, &text);
+    if get_text_view_text(tv) != text {
+        apply_text_view_diff(tv, &text);
+    }
+    let buf = gtk_text_view_get_buffer(tv);
+    let mut s_all = GtkTextIter::default();
+    let mut e_all = GtkTextIter::default();
+    gtk_text_buffer_get_start_iter(buf, &mut s_all);
+    gtk_text_buffer_get_end_iter(buf, &mut e_all);
+    gtk_text_buffer_remove_all_tags(buf, &s_all, &e_all);
     if !error_lines.is_empty() {
-        let buf = gtk_text_view_get_buffer(tv);
         let ctag = cstr("err_line");
         let mut s_iter = GtkTextIter::default();
         let mut e_iter = GtkTextIter::default();
@@ -1785,6 +1792,30 @@ unsafe fn apply_syntax_highlighting(buf: *mut GtkTextBuffer) {
 thread_local! {
     static LAST_CURSOR_LINE: std::cell::Cell<usize> = const { std::cell::Cell::new(1) };
     static EDITOR_SYNCING_GUARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SCROLL_CURSOR_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+unsafe extern "C" fn on_scroll_editor_cursor_idle(_data: gpointer) -> gboolean {
+    SCROLL_CURSOR_PENDING.with(|c| c.set(false));
+    with_app(|app| {
+        let tv = app.main_win.editor_tv;
+        if tv.is_null() {
+            return;
+        }
+        let buf = gtk_text_view_get_buffer(tv);
+        let mark = gtk_text_buffer_get_insert(buf);
+        if !mark.is_null() {
+            gtk_text_view_scroll_to_mark(tv, mark, 0.08, GFALSE, 0.0, 0.0);
+        }
+    });
+    GFALSE
+}
+
+unsafe fn schedule_scroll_editor_cursor_into_view() {
+    if !SCROLL_CURSOR_PENDING.with(|c| c.get()) {
+        SCROLL_CURSOR_PENDING.with(|c| c.set(true));
+        g_idle_add(on_scroll_editor_cursor_idle, std::ptr::null_mut());
+    }
 }
 
 unsafe fn current_cursor_line(buf: *mut GtkTextBuffer) -> usize {
@@ -1888,6 +1919,7 @@ unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gp
             if let Some(ref mut client) = app.main_win.lsp_client {
                 let _ = client.did_change_full(&uri, ver, &src);
             }
+            schedule_scroll_editor_cursor_into_view();
         }
         app.main_win.update_editor_status();
     });
@@ -2633,10 +2665,10 @@ fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
         0xFF54 => "down",
         0xFF09 | 0xFE20 => "tab",
         0x20 => "space",
-        0x2B => "+",
+        0x2B | 0xFFAB => "+",
         0x3D => "=",
-        0x2D => "-",
-        0x30 => "0",
+        0x2D | 0xFFAD => "-",
+        0x30 | 0xFFB0 => "0",
         0x2F => "/",
         v if (b'a' as u32..=b'z' as u32).contains(&v) => {
             return Some(KeyStroke::new(&((v as u8 as char).to_string()), ctrl, shift, alt));
@@ -2703,6 +2735,7 @@ unsafe extern "C" fn on_editor_mark_set(
     if cur_line != prev_line {
         run_live_editor_check(buf);
     }
+    schedule_scroll_editor_cursor_into_view();
 }
 
 #[cfg(test)]
