@@ -177,6 +177,14 @@ impl DeviceWindows {
             std::ptr::null_mut(),
         );
         connect_signal(
+            thermo_air_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_thermo_air,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
             btn_air_set,
             "clicked",
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
@@ -310,10 +318,26 @@ impl DeviceWindows {
         gtk_grid_attach(sg, simple_info, 0, 2, 3, 1);
         gtk_box_pack_start(simple_win.content_box, sg, GTRUE, GTRUE, 4);
         connect_signal(
+            simple_b110_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_simple_w110,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
             btn_w110,
             "clicked",
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
                 on_simple_w110,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            simple_w112_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_simple_w112,
             ),
             std::ptr::null_mut(),
         );
@@ -409,6 +433,10 @@ impl DeviceWindows {
         self.window_for(id).present();
     }
 
+    pub unsafe fn present_device(&self, id: VirtualDeviceId) {
+        self.window_for(id).present();
+    }
+
     pub unsafe fn hide_all(&self) {
         for id in [
             VirtualDeviceId::LedDisplay,
@@ -426,7 +454,7 @@ impl DeviceWindows {
         }
     }
 
-    pub unsafe fn refresh_all(&self) {
+    pub unsafe fn refresh_all(&self, dm: &crate::devices::DeviceManager, cpu: &crate::cpu::Cpu8086) {
         gtk_widget_queue_draw(self.led_canvas);
         gtk_widget_queue_draw(self.traffic_canvas);
         gtk_widget_queue_draw(self.stepper_canvas);
@@ -434,63 +462,60 @@ impl DeviceWindows {
         gtk_widget_queue_draw(self.robot_canvas);
         gtk_widget_queue_draw(self.vga_canvas);
 
-        with_app(|app| {
-            let dm = &app.devices;
-            set_label_text(
-                self.stepper_info,
-                &format!(
-                    "{} | {} | Steps: {}",
-                    if dm.stepper_motor.ready { "Ready" } else { "Busy" },
-                    dm.stepper_motor.direction_text(),
-                    dm.stepper_motor.step_count
-                ),
-            );
-            set_label_text(
-                self.thermo_info,
-                &format!(
-                    "Temp: {}°C (Air: {}°C) | Heater: {}",
-                    dm.thermometer.temperature,
-                    dm.thermometer.air_temperature,
-                    if dm.thermometer.is_flame { "ON" } else { "OFF" }
-                ),
-            );
-            set_label_text(
-                self.robot_info,
-                &format!(
-                    "Pos: ({},{}) Dir: {}° Cmd: {:02X}h",
-                    dm.robot.robot_x,
-                    dm.robot.robot_y,
-                    dm.robot.direction,
-                    dm.robot.command_register
-                ),
-            );
-            set_text_view_text(self.printer_tv, &dm.printer.text());
-            set_label_text(
-                self.printer_info,
-                &format!(
-                    "Pages: {} | Chars: {}",
-                    dm.printer.page_count, dm.printer.total_chars
-                ),
-            );
-            set_label_text(
-                self.simple_info,
-                &format!(
-                    "Port 110: {:02X}h ({}) | Port 112: {:04X}h ({} / {})",
-                    dm.simple.byte110,
-                    dm.simple.byte110,
-                    dm.simple.word112,
-                    dm.simple.word112,
-                    dm.simple.signed_word112
-                ),
-            );
-            set_label_text(
-                self.vga_info,
-                &format!(
-                    "Mode: {:02X}h | Page: {} | Port 3DAh: {:02X}h",
-                    app.cpu.screen.mode, app.cpu.screen.active_page, dm.vga_state.value
-                ),
-            );
-        });
+        set_label_text(
+            self.stepper_info,
+            &format!(
+                "{} | {} | Steps: {}",
+                if dm.stepper_motor.ready { "Ready" } else { "Busy" },
+                dm.stepper_motor.direction_text(),
+                dm.stepper_motor.step_count
+            ),
+        );
+        set_label_text(
+            self.thermo_info,
+            &format!(
+                "Temp: {}°C (Air: {}°C) | Heater: {}",
+                dm.thermometer.temperature,
+                dm.thermometer.air_temperature,
+                if dm.thermometer.is_flame { "ON" } else { "OFF" }
+            ),
+        );
+        set_label_text(
+            self.robot_info,
+            &format!(
+                "Pos: ({},{}) Dir: {}° Cmd: {:02X}h",
+                dm.robot.robot_x,
+                dm.robot.robot_y,
+                dm.robot.direction,
+                dm.robot.command_register
+            ),
+        );
+        set_text_view_text(self.printer_tv, &dm.printer.text());
+        set_label_text(
+            self.printer_info,
+            &format!(
+                "Pages: {} | Chars: {}",
+                dm.printer.page_count, dm.printer.total_chars
+            ),
+        );
+        set_label_text(
+            self.simple_info,
+            &format!(
+                "Port 110: {:02X}h ({}) | Port 112: {:04X}h ({} / {})",
+                dm.simple.byte110,
+                dm.simple.byte110,
+                dm.simple.word112,
+                dm.simple.word112,
+                dm.simple.signed_word112
+            ),
+        );
+        set_label_text(
+            self.vga_info,
+            &format!(
+                "Mode: {:02X}h | Page: {} | Port 3DAh: {:02X}h",
+                cpu.screen.mode, cpu.screen.active_page, dm.vga_state.value
+            ),
+        );
     }
 }
 
@@ -532,6 +557,25 @@ unsafe fn draw_7seg_digit(cr: *mut cairo_t, digit: u8, x: f64, y: f64, w: f64, h
     }
 }
 
+unsafe fn draw_binary_bit_strip(cr: *mut cairo_t, x: f64, y: f64, val: u16, bits: usize) {
+    cairo_set_font(cr, crate::platform::mono_font_family(), 9.5, true);
+    let box_w = 12.0;
+    for i in 0..bits {
+        let bit = bits - 1 - i;
+        let on = (val & (1 << bit)) != 0;
+        let bx = x + (i as f64) * (box_w + 1.0);
+        if on {
+            cairo_set_source_rgb(cr, 0.85, 0.12, 0.12);
+        } else {
+            cairo_set_source_rgb(cr, 0.14, 0.28, 0.72);
+        }
+        cairo_rectangle(cr, bx, y, box_w, 13.0);
+        cairo_fill(cr);
+        cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+        cairo_text(cr, bx + 2.5, y + 10.0, if on { "1" } else { "0" });
+    }
+}
+
 unsafe extern "C" fn on_led_draw(
     widget: *mut GtkWidget,
     cr: *mut cairo_t,
@@ -553,8 +597,9 @@ unsafe extern "C" fn on_led_draw(
             draw_7seg_digit(cr, 0xFF, 12.0, 12.0, dw - 6.0, dh);
         }
         for (i, &d) in led.digits.iter().enumerate() {
-            draw_7seg_digit(cr, d, 12.0 + (i + 1) as f64 * dw, 12.0, dw - 6.0, dh);
+            draw_7seg_digit(cr, d, 12.0 + (i + 1) as f64 * dw, 12.0, dw - 6.0, dh - 14.0);
         }
+        draw_binary_bit_strip(cr, 12.0, h - 16.0, led.value as u16, 16);
     });
     GFALSE
 }
@@ -622,6 +667,7 @@ unsafe extern "C" fn on_traffic_draw(
             );
             cairo_fill(cr);
         }
+        draw_binary_bit_strip(cr, 6.0, h - 16.0, tl.word_value, 12);
     });
     GFALSE
 }
@@ -673,6 +719,7 @@ unsafe extern "C" fn on_stepper_draw(
             cairo_arc(cr, mx, my, 8.0, 0.0, 2.0 * PI);
             cairo_fill(cr);
         }
+        draw_binary_bit_strip(cr, 8.0, h - 16.0, sm.coil_bits as u16, 8);
     });
     GFALSE
 }
@@ -683,7 +730,7 @@ unsafe extern "C" fn on_stepper_cw(_w: *mut GtkWidget, _data: gpointer) {
         let next = seq[(app.devices.stepper_motor.step_count as usize) % seq.len()];
         app.cpu.port_bus.write_byte(7, next);
         app.devices.stepper_motor.tick_once(&mut app.cpu.port_bus);
-        app.dev_wins.refresh_all();
+        app.dev_wins.refresh_all(&app.devices, &app.cpu);
     });
 }
 
@@ -693,7 +740,7 @@ unsafe extern "C" fn on_stepper_ccw(_w: *mut GtkWidget, _data: gpointer) {
         let next = seq[(app.devices.stepper_motor.step_count as usize) % seq.len()];
         app.cpu.port_bus.write_byte(7, next);
         app.devices.stepper_motor.tick_once(&mut app.cpu.port_bus);
-        app.dev_wins.refresh_all();
+        app.dev_wins.refresh_all(&app.devices, &app.cpu);
     });
 }
 
@@ -758,7 +805,7 @@ unsafe extern "C" fn on_thermo_air(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
         if let Ok(t) = get_entry_text(app.dev_wins.thermo_air_entry).trim().parse::<i8>() {
             app.devices.thermometer.set_air_temperature(t);
-            app.dev_wins.refresh_all();
+            app.dev_wins.refresh_all(&app.devices, &app.cpu);
         }
     });
 }
@@ -766,7 +813,7 @@ unsafe extern "C" fn on_thermo_air(_w: *mut GtkWidget, _data: gpointer) {
 unsafe extern "C" fn on_thermo_heater(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
         app.devices.thermometer.toggle_flame(&mut app.cpu.port_bus);
-        app.dev_wins.refresh_all();
+        app.dev_wins.refresh_all(&app.devices, &app.cpu);
     });
 }
 
@@ -807,6 +854,7 @@ unsafe extern "C" fn on_robot_draw(
         cairo_set_source_rgb(cr, 0.1, 0.35, 0.85);
         cairo_arc(cr, rx, ry, cw.min(ch) * 0.36, 0.0, 2.0 * PI);
         cairo_fill(cr);
+        draw_binary_bit_strip(cr, 8.0, h - 16.0, rb.command_register as u16, 8);
         // Direction nose
         let rad = (rb.direction as f64 - 90.0).to_radians();
         cairo_set_source_rgb(cr, 1.0, 1.0, 0.0);
@@ -833,7 +881,7 @@ unsafe extern "C" fn on_robot_click(
     let gy = (((*ev).y / (h / 6.0)) as i32).clamp(0, 5);
     with_app_mut(|app| {
         app.devices.robot.cycle_cell(gx, gy);
-        app.dev_wins.refresh_all();
+        app.dev_wins.refresh_all(&app.devices, &app.cpu);
     });
     GTRUE
 }
@@ -855,21 +903,21 @@ unsafe extern "C" fn on_robot_rand(_w: *mut GtkWidget, _data: gpointer) {
                 app.devices.robot.set_cell(x, y, cell);
             }
         }
-        app.dev_wins.refresh_all();
+        app.dev_wins.refresh_all(&app.devices, &app.cpu);
     });
 }
 
 unsafe extern "C" fn on_robot_reset(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
         app.devices.robot.reset_map(&mut app.cpu.port_bus);
-        app.dev_wins.refresh_all();
+        app.dev_wins.refresh_all(&app.devices, &app.cpu);
     });
 }
 
 unsafe extern "C" fn on_printer_clear(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
         app.devices.printer.clear();
-        app.dev_wins.refresh_all();
+        app.dev_wins.refresh_all(&app.devices, &app.cpu);
     });
 }
 
@@ -892,7 +940,7 @@ unsafe extern "C" fn on_simple_w110(_w: *mut GtkWidget, _data: gpointer) {
         let s = get_entry_text(app.dev_wins.simple_b110_entry);
         if let Some(v) = parse_simple_num(&s) {
             app.devices.simple.write_byte110((v & 0xFF) as u8, &mut app.cpu.port_bus);
-            app.dev_wins.refresh_all();
+            app.dev_wins.refresh_all(&app.devices, &app.cpu);
         }
     });
 }
@@ -902,7 +950,7 @@ unsafe extern "C" fn on_simple_w112(_w: *mut GtkWidget, _data: gpointer) {
         let s = get_entry_text(app.dev_wins.simple_w112_entry);
         if let Some(v) = parse_simple_num(&s) {
             app.devices.simple.write_word112((v & 0xFFFF) as u16, &mut app.cpu.port_bus);
-            app.dev_wins.refresh_all();
+            app.dev_wins.refresh_all(&app.devices, &app.cpu);
         }
     });
 }

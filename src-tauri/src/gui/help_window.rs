@@ -988,7 +988,7 @@ unsafe extern "C" fn on_help_load_example(_w: *mut GtkWidget, _data: gpointer) {
                 .and_then(|&idx| HELP_TOPICS[idx].example.map(|e| (HELP_TOPICS[idx].title, e)))
         };
         if let Some((title, code)) = ex_opt {
-            set_text_view_text(app.main_win.editor_tv, code);
+            app.main_win.set_editor_source(code, app.config.syntax_highlighting);
             set_label_text(
                 app.main_win.status_lbl,
                 &format!("Loaded Help example: {}", title),

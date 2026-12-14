@@ -69,6 +69,7 @@ pub struct NativeGuiApp {
     pub resume_after_key: bool,
     pub step_delay_ms: u32,
     pub run_timer_id: Option<u32>,
+    pub highlight_timer_id: Option<u32>,
 
     pub main_win: MainWindow,
     pub emu_win: EmulationWindow,
@@ -107,6 +108,7 @@ impl NativeGuiApp {
             resume_after_key: false,
             step_delay_ms: 0,
             run_timer_id: None,
+            highlight_timer_id: None,
             main_win,
             emu_win,
             screen_win,
@@ -200,6 +202,9 @@ impl NativeGuiApp {
                 let start_devs = parse_start_directives(&src);
                 for dev in start_devs {
                     self.devices.activate(dev, &mut self.cpu.port_bus);
+                    if open_emulator {
+                        self.dev_wins.present_device(dev);
+                    }
                 }
             }
 
@@ -332,6 +337,9 @@ impl NativeGuiApp {
         if self.config.auto_open_devices {
             for dev in parsed_devs {
                 self.devices.activate(dev, &mut self.cpu.port_bus);
+                if open_emulator {
+                    self.dev_wins.present_device(dev);
+                }
             }
         }
         set_text_view_text(
@@ -354,7 +362,11 @@ impl NativeGuiApp {
         let ports = self.cpu.last_step_ports.clone();
         for port in ports {
             if let Some(dev) = device_for_port(port) {
+                let was_active = self.devices.is_active(dev);
                 self.devices.activate(dev, &mut self.cpu.port_bus);
+                if !was_active && self.config.auto_open_devices {
+                    self.dev_wins.present_device(dev);
+                }
             }
         }
     }
@@ -428,14 +440,30 @@ impl NativeGuiApp {
     }
 
     pub unsafe fn refresh_all(&mut self) {
-        self.emu_win.refresh(&self.cpu, self.running);
+        let reg_changed = self.emu_win.refresh(&self.cpu, self.running);
         self.screen_win.refresh(self.cpu.screen.mode, self.cpu.status);
-        let _ = self
+        let aux_changed = self
             .aux
             .refresh(&self.cpu, self.last_asm.as_ref(), &self.last_source);
-        self.dev_wins.refresh_all();
+        self.dev_wins.refresh_all(&self.devices, &self.cpu);
         self.refresh_taskbar();
+        if reg_changed || aux_changed {
+            if let Some(id) = self.highlight_timer_id.take() {
+                g_source_remove(id);
+            }
+            let id = g_timeout_add(1000, on_clear_highlights_tick, std::ptr::null_mut());
+            self.highlight_timer_id = Some(id);
+        }
     }
+}
+
+unsafe extern "C" fn on_clear_highlights_tick(_data: gpointer) -> gboolean {
+    with_app_mut(|app| {
+        app.highlight_timer_id = None;
+        app.emu_win.clear_change_highlights();
+        app.aux.clear_change_highlights();
+    });
+    GFALSE
 }
 
 fn on_window_state_changed() {
@@ -586,7 +614,7 @@ ASCII db "51827"
 arr: db 1, 2, 3
 K EQU 42
 "#;
-        set_text_view_text(app.main_win.editor_tv, demo);
+        app.main_win.set_editor_source(demo, app.config.syntax_highlighting);
         APP.with(|cell| {
             *cell.borrow_mut() = Some(app);
         });
@@ -603,6 +631,9 @@ K EQU 42
             a.aux.alu_win.present();
             a.aux.fpu_win.present();
             a.aux.mem_win.present();
+            a.aux.vars_win.present();
+            a.aux.stack_win.present();
+            a.aux.show_ext_register("AX", &a.cpu);
             a.tools.evaluator.present();
             a.tools.ascii_win.present();
             a.dev_wins.led_win.present();
@@ -633,6 +664,9 @@ K EQU 42
                 ("10_Thermometer.png", a.dev_wins.thermo_win.window),
                 ("11_frmFPU.png", a.aux.fpu_win.window),
                 ("12_frmMemory_RAM.png", a.aux.mem_win.window),
+                ("13_frmVars.png", a.aux.vars_win.window),
+                ("14_frmExtendedViewer.png", a.aux.ext_win.window),
+                ("15_frmStack.png", a.aux.stack_win.window),
             ]);
         });
 

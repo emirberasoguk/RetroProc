@@ -81,6 +81,8 @@ impl ScreenWindow {
             std::ptr::null_mut(),
         );
 
+        g_timeout_add(500, on_screen_blink_tick, std::ptr::null_mut());
+
         Self {
             win,
             canvas,
@@ -122,6 +124,16 @@ unsafe extern "C" fn on_clear_screen(_btn: *mut GtkWidget, _data: gpointer) {
     });
 }
 
+unsafe extern "C" fn on_screen_blink_tick(_data: gpointer) -> gboolean {
+    with_app_mut(|app| {
+        if app.screen_win.win.is_visible() {
+            app.screen_win.cursor_blink = !app.screen_win.cursor_blink;
+            gtk_widget_queue_draw(app.screen_win.canvas);
+        }
+    });
+    GTRUE
+}
+
 unsafe extern "C" fn on_toggle_font(_btn: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
         app.screen_win.font_scale = if app.screen_win.font_scale < 1.2 {
@@ -129,6 +141,9 @@ unsafe extern "C" fn on_toggle_font(_btn: *mut GtkWidget, _data: gpointer) {
         } else {
             1.0
         };
+        let sw = (640.0 * app.screen_win.font_scale) as libc::c_int;
+        let sh = (400.0 * app.screen_win.font_scale) as libc::c_int;
+        gtk_widget_set_size_request(app.screen_win.canvas, sw, sh);
         gtk_widget_queue_draw(app.screen_win.canvas);
     });
 }

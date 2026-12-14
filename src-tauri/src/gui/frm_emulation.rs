@@ -3,7 +3,7 @@
 //! 3-Column Body (Editable Registers + Extended Viewer, Disassembly with Breakpoints, Live Memory),
 //! and Status Bar.
 
-use crate::cpu::disassembler::disassemble_range;
+use crate::cpu::disassembler::{disassemble_one, disassemble_range};
 use crate::cpu::Cpu8086;
 use crate::devices::VirtualDeviceId;
 use crate::gui::aux_windows::{parse_hex_u16, parse_seg_off};
@@ -11,7 +11,7 @@ use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
 use std::cell::RefCell;
-use crate::types::{phys_addr, CpuStatus};
+use crate::types::{phys_addr, CpuStatus, RegisterState};
 
 pub struct EmulationWindow {
     pub win: Win95Window,
@@ -38,6 +38,10 @@ pub struct EmulationWindow {
     pub reg_di: *mut GtkWidget,
     pub reg_ds: *mut GtkWidget,
     pub reg_es: *mut GtkWidget,
+    pub prev_regs: RegisterState,
+
+    // Middle column: 1-Byte Memory List
+    pub mem_list_canvas: *mut GtkWidget,
 
     // Disassembly
     pub disasm_addr_entry: *mut GtkWidget,
@@ -58,7 +62,7 @@ impl EmulationWindow {
         let win = Win95Window::new(
             "emulator",
             "8086 microprocessor emulator",
-            740,
+            900,
             580,
             false,
             Some(on_state_change),
@@ -162,6 +166,30 @@ impl EmulationWindow {
         let reg_dh = mk_hex_entry(3);
         let reg_dl = mk_hex_entry(3);
 
+        gtk_grid_attach(rg, new_label("H"), 1, 0, 1, 1);
+        gtk_grid_attach(rg, new_label("L"), 2, 0, 1, 1);
+
+        let wire_reg_entry = |entry: *mut GtkWidget, idx: usize| {
+            connect_signal(
+                entry,
+                "activate",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_apply_regs,
+                ),
+                std::ptr::null_mut(),
+            );
+            gtk_widget_add_events(entry, GDK_BUTTON_PRESS_MASK);
+            connect_signal(
+                entry,
+                "button-press-event",
+                std::mem::transmute::<
+                    unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventButton, gpointer) -> gboolean,
+                    GCallback,
+                >(on_reg_dbl_click),
+                idx as gpointer,
+            );
+        };
+
         for (row, (name, hi, lo, idx)) in [
             ("AX", reg_ah, reg_al, 0usize),
             ("BX", reg_bh, reg_bl, 1),
@@ -171,18 +199,29 @@ impl EmulationWindow {
         .iter()
         .enumerate()
         {
-            gtk_grid_attach(rg, new_label(name), 0, row as i32, 1, 1);
-            gtk_grid_attach(rg, *hi, 1, row as i32, 1, 1);
-            gtk_grid_attach(rg, *lo, 2, row as i32, 1, 1);
-            let ext_b = new_button("...");
-            gtk_grid_attach(rg, ext_b, 3, row as i32, 1, 1);
-            connect_signal(
-                ext_b,
-                "clicked",
-                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                    on_reg_ext,
-                ),
-                *idx as gpointer,
+            let r = (row + 1) as i32;
+            gtk_grid_attach(rg, new_label(name), 0, r, 1, 1);
+            gtk_grid_attach(rg, *hi, 1, r, 1, 1);
+            gtk_grid_attach(rg, *lo, 2, r, 1, 1);
+            wire_reg_entry(*hi, *idx);
+            wire_reg_entry(*lo, *idx);
+            gtk_widget_set_tooltip_text(
+                *hi,
+                cstr(&format!(
+                    "{}H (High 8-bit of {}) — Double-click for Extended Viewer",
+                    &name[..1],
+                    name
+                ))
+                .as_ptr(),
+            );
+            gtk_widget_set_tooltip_text(
+                *lo,
+                cstr(&format!(
+                    "{}L (Low 8-bit of {}) — Double-click for Extended Viewer",
+                    &name[..1],
+                    name
+                ))
+                .as_ptr(),
             );
         }
 
@@ -210,36 +249,35 @@ impl EmulationWindow {
         .iter()
         .enumerate()
         {
-            let row = (i + 4) as i32;
+            let row = (i + 5) as i32;
             gtk_grid_attach(rg, new_label(name), 0, row, 1, 1);
             gtk_grid_attach(rg, *e, 1, row, 2, 1);
-            let ext_b = new_button("...");
-            gtk_grid_attach(rg, ext_b, 3, row, 1, 1);
-            connect_signal(
-                ext_b,
-                "clicked",
-                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                    on_reg_ext,
-                ),
-                *idx as gpointer,
-            );
+            wire_reg_entry(*e, *idx);
         }
-
-        let btn_apply_regs = new_button("Apply Regs");
-        gtk_grid_attach(rg, btn_apply_regs, 0, 14, 4, 1);
-        connect_signal(
-            btn_apply_regs,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_apply_regs,
-            ),
-            std::ptr::null_mut(),
-        );
 
         gtk_container_add(reg_frame, rg);
         gtk_box_pack_start(body, reg_frame, GFALSE, GFALSE, 2);
 
-        // Center: Disassembly
+        // Middle: Live 1-Byte Memory List
+        let mem_list_frame = gtk_frame_new(cstr("Memory List").as_ptr());
+        let mem_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        add_class(mem_list_box, "win95-sunken");
+        let mem_list_canvas = gtk_drawing_area_new();
+        gtk_widget_set_size_request(mem_list_canvas, 175, 360);
+        gtk_box_pack_start(mem_list_box, mem_list_canvas, GTRUE, GTRUE, 0);
+        gtk_container_add(mem_list_frame, mem_list_box);
+        gtk_box_pack_start(body, mem_list_frame, GFALSE, GFALSE, 2);
+        connect_signal(
+            mem_list_canvas,
+            "draw",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
+                GCallback,
+            >(on_mem_list_draw),
+            std::ptr::null_mut(),
+        );
+
+        // Right: Disassembly
         let dis_frame = gtk_frame_new(cstr("Disassembly (click row to toggle breakpoint)").as_ptr());
         let dis_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         gtk_container_set_border_width(dis_box, 4);
@@ -259,10 +297,38 @@ impl EmulationWindow {
 
         let disasm_canvas = gtk_drawing_area_new();
         gtk_widget_set_size_request(disasm_canvas, 380, 360);
-        gtk_widget_add_events(disasm_canvas, GDK_BUTTON_PRESS_MASK);
+        gtk_widget_add_events(disasm_canvas, GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK);
         gtk_box_pack_start(dis_box, disasm_canvas, GTRUE, GTRUE, 2);
         gtk_container_add(dis_frame, dis_box);
         gtk_box_pack_start(body, dis_frame, GTRUE, GTRUE, 2);
+
+        connect_signal(
+            disasm_addr_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_dis_refresh,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            disasm_canvas,
+            "scroll-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventScroll, gpointer) -> gboolean,
+                GCallback,
+            >(on_disasm_scroll),
+            std::ptr::null_mut(),
+        );
+        gtk_widget_add_events(win.window, GDK_KEY_PRESS_MASK);
+        connect_signal(
+            win.window,
+            "key-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                GCallback,
+            >(on_emu_key_press),
+            std::ptr::null_mut(),
+        );
 
         connect_signal(
             disasm_canvas,
@@ -361,6 +427,14 @@ impl EmulationWindow {
         gtk_box_pack_start(cli_box, cli_status_lbl, GFALSE, GFALSE, 2);
         gtk_box_pack_start(cli_win.content_box, cli_box, GTRUE, GTRUE, 2);
         connect_signal(
+            cli_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_cli_args_apply,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
             btn_cli_apply,
             "clicked",
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
@@ -392,6 +466,8 @@ impl EmulationWindow {
             reg_di,
             reg_ds,
             reg_es,
+            prev_regs: RegisterState::default(),
+            mem_list_canvas,
             disasm_addr_entry,
             disasm_canvas,
             disasm_addrs: RefCell::new(Vec::new()),
@@ -497,7 +573,7 @@ impl EmulationWindow {
         }
     }
 
-    pub unsafe fn refresh(&mut self, cpu: &Cpu8086, running: bool) {
+    pub unsafe fn refresh(&mut self, cpu: &Cpu8086, running: bool) -> bool {
         set_entry_text(self.reg_ah, &format!("{:02X}", (cpu.regs.ax >> 8) as u8));
         set_entry_text(self.reg_al, &format!("{:02X}", (cpu.regs.ax & 0xFF) as u8));
         set_entry_text(self.reg_bh, &format!("{:02X}", (cpu.regs.bx >> 8) as u8));
@@ -515,6 +591,50 @@ impl EmulationWindow {
         set_entry_text(self.reg_di, &format!("{:04X}", cpu.regs.di));
         set_entry_text(self.reg_ds, &format!("{:04X}", cpu.regs.ds));
         set_entry_text(self.reg_es, &format!("{:04X}", cpu.regs.es));
+
+        let mut any_changed = false;
+        let cls = cstr("win95-reg-changed");
+        let mut mark_reg = |w: *mut GtkWidget, changed: bool| {
+            let ctx = gtk_widget_get_style_context(w);
+            if changed {
+                any_changed = true;
+                gtk_style_context_add_class(ctx, cls.as_ptr());
+            } else {
+                gtk_style_context_remove_class(ctx, cls.as_ptr());
+            }
+        };
+        let p = self.prev_regs;
+        mark_reg(self.reg_ah, (cpu.regs.ax >> 8) != (p.ax >> 8));
+        mark_reg(self.reg_al, (cpu.regs.ax & 0xFF) != (p.ax & 0xFF));
+        mark_reg(self.reg_bh, (cpu.regs.bx >> 8) != (p.bx >> 8));
+        mark_reg(self.reg_bl, (cpu.regs.bx & 0xFF) != (p.bx & 0xFF));
+        mark_reg(self.reg_ch, (cpu.regs.cx >> 8) != (p.cx >> 8));
+        mark_reg(self.reg_cl, (cpu.regs.cx & 0xFF) != (p.cx & 0xFF));
+        mark_reg(self.reg_dh, (cpu.regs.dx >> 8) != (p.dx >> 8));
+        mark_reg(self.reg_dl, (cpu.regs.dx & 0xFF) != (p.dx & 0xFF));
+        mark_reg(self.reg_cs, cpu.regs.cs != p.cs);
+        mark_reg(self.reg_ip, cpu.regs.ip != p.ip);
+        mark_reg(self.reg_ss, cpu.regs.ss != p.ss);
+        mark_reg(self.reg_sp, cpu.regs.sp != p.sp);
+        mark_reg(self.reg_bp, cpu.regs.bp != p.bp);
+        mark_reg(self.reg_si, cpu.regs.si != p.si);
+        mark_reg(self.reg_di, cpu.regs.di != p.di);
+        mark_reg(self.reg_ds, cpu.regs.ds != p.ds);
+        mark_reg(self.reg_es, cpu.regs.es != p.es);
+        self.prev_regs = cpu.regs;
+
+        // Auto-follow CS:IP in Disassembly when IP moves outside visible rows
+        let ip_visible = self
+            .disasm_addrs
+            .borrow()
+            .iter()
+            .any(|&(s, o)| s == cpu.regs.cs && o == cpu.regs.ip);
+        if !ip_visible && (cpu.regs.ip != p.ip || cpu.regs.cs != p.cs) {
+            set_entry_text(
+                self.disasm_addr_entry,
+                &format!("{:04X}:{:04X}", cpu.regs.cs, cpu.regs.ip),
+            );
+        }
 
         set_label_text(self.btn_run_lbl, if running { "Stop" } else { "Run" });
 
@@ -543,7 +663,35 @@ impl EmulationWindow {
             ),
         );
 
+        gtk_widget_queue_draw(self.mem_list_canvas);
         gtk_widget_queue_draw(self.disasm_canvas);
+        any_changed
+    }
+
+    pub unsafe fn clear_change_highlights(&self) {
+        let cls = cstr("win95-reg-changed");
+        for w in [
+            self.reg_ah,
+            self.reg_al,
+            self.reg_bh,
+            self.reg_bl,
+            self.reg_ch,
+            self.reg_cl,
+            self.reg_dh,
+            self.reg_dl,
+            self.reg_cs,
+            self.reg_ip,
+            self.reg_ss,
+            self.reg_sp,
+            self.reg_bp,
+            self.reg_si,
+            self.reg_di,
+            self.reg_ds,
+            self.reg_es,
+        ] {
+            let ctx = gtk_widget_get_style_context(w);
+            gtk_style_context_remove_class(ctx, cls.as_ptr());
+        }
     }
 }
 
@@ -833,21 +981,20 @@ unsafe extern "C" fn on_dev_open(_w: *mut GtkWidget, data: gpointer) {
 unsafe extern "C" fn on_reg_ext(_w: *mut GtkWidget, data: gpointer) {
     let idx = data as usize;
     with_app_mut(|app| {
-        let r = app.cpu.regs;
-        let (name, val) = match idx {
-            0 => ("AX", r.ax),
-            1 => ("BX", r.bx),
-            2 => ("CX", r.cx),
-            3 => ("DX", r.dx),
-            4 => ("CS", r.cs),
-            5 => ("IP", r.ip),
-            6 => ("SS", r.ss),
-            7 => ("SP", r.sp),
-            8 => ("BP", r.bp),
-            9 => ("SI", r.si),
-            10 => ("DI", r.di),
-            11 => ("DS", r.ds),
-            _ => ("ES", r.es),
+        let name = match idx {
+            0 => "AX",
+            1 => "BX",
+            2 => "CX",
+            3 => "DX",
+            4 => "CS",
+            5 => "IP",
+            6 => "SS",
+            7 => "SP",
+            8 => "BP",
+            9 => "SI",
+            10 => "DI",
+            11 => "DS",
+            _ => "ES",
         };
         app.aux.show_ext_register(name, &app.cpu);
     });
@@ -925,6 +1072,158 @@ unsafe extern "C" fn on_dis_csip(_w: *mut GtkWidget, _data: gpointer) {
     });
 }
 
+unsafe extern "C" fn on_reg_dbl_click(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventButton,
+    data: gpointer,
+) -> gboolean {
+    if (*ev).event_type == GDK_2BUTTON_PRESS {
+        on_reg_ext(std::ptr::null_mut(), data);
+        return GTRUE;
+    }
+    GFALSE
+}
+
+unsafe extern "C" fn on_mem_list_draw(
+    widget: *mut GtkWidget,
+    cr: *mut cairo_t,
+    _data: gpointer,
+) -> gboolean {
+    let w = gtk_widget_get_allocated_width(widget).max(165) as f64;
+    let h = gtk_widget_get_allocated_height(widget).max(300) as f64;
+    cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+    cairo_rectangle(cr, 0.0, 0.0, w, h);
+    cairo_fill(cr);
+
+    with_app(|app| {
+        let cs = app.cpu.regs.cs;
+        let ip = app.cpu.regs.ip;
+        let cur_len = crate::cpu::disassembler::disassemble_one(&app.cpu.ram, cs, ip)
+            .length
+            .max(1) as u16;
+        let base_off = ip.saturating_sub(4);
+        let row_h = 18.0;
+        let rows = ((h / row_h) as usize).clamp(16, 32);
+        cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
+
+        for i in 0..rows {
+            let off = base_off.wrapping_add(i as u16);
+            let p = phys_addr(cs, off);
+            let b = app.cpu.ram[p % app.cpu.ram.len()];
+            let y = (i as f64) * row_h;
+            let in_inst = off >= ip && off < ip.wrapping_add(cur_len);
+
+            if in_inst {
+                cairo_set_source_rgb(cr, 1.0, 1.0, 0.55);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            } else if i % 2 == 1 {
+                cairo_set_source_rgb(cr, 0.96, 0.96, 0.96);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            }
+            let ch = if (0x20..=0x7E).contains(&b) { b as char } else { '.' };
+            cairo_set_source_rgb(cr, 0.0, 0.0, if in_inst { 0.5 } else { 0.0 });
+            cairo_text(
+                cr,
+                4.0,
+                y + 13.0,
+                &format!("{:05X}: {:02X} {:>3} {}", p, b, b, ch),
+            );
+        }
+    });
+    GFALSE
+}
+
+unsafe extern "C" fn on_disasm_scroll(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventScroll,
+    _data: gpointer,
+) -> gboolean {
+    let dir = (*ev).direction;
+    let up = if dir == GDK_SCROLL_UP || (*ev).delta_y < 0.0 {
+        true
+    } else if dir == GDK_SCROLL_DOWN || (*ev).delta_y > 0.0 {
+        false
+    } else {
+        return GFALSE;
+    };
+    with_app_mut(|app| {
+        let (seg, off) = parse_seg_off(&get_entry_text(app.emu_win.disasm_addr_entry))
+            .unwrap_or((app.cpu.regs.cs, app.cpu.regs.ip));
+        let next_off = if up {
+            let start = off.saturating_sub(32);
+            let mut cur = start;
+            let mut prev = start;
+            while cur < off {
+                prev = cur;
+                let ins = disassemble_one(&app.cpu.ram, seg, cur);
+                let len = ins.bytes.len().max(1) as u16;
+                cur = match cur.checked_add(len) {
+                    Some(n) => n,
+                    None => break,
+                };
+            }
+            if prev < off { prev } else { off.saturating_sub(1) }
+        } else {
+            let ins = disassemble_one(&app.cpu.ram, seg, off);
+            off.wrapping_add(ins.bytes.len().max(1) as u16)
+        };
+        set_entry_text(
+            app.emu_win.disasm_addr_entry,
+            &format!("{:04X}:{:04X}", seg, next_off),
+        );
+        gtk_widget_queue_draw(app.emu_win.disasm_canvas);
+    });
+    GTRUE
+}
+
+unsafe extern "C" fn on_emu_key_press(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    _data: gpointer,
+) -> gboolean {
+    let kv = (*ev).keyval;
+    let ctrl = ((*ev).state & (1 << 2)) != 0;
+    match kv {
+        0xFFC3 => {
+            on_emu_step_back(std::ptr::null_mut(), std::ptr::null_mut()); // F6
+            GTRUE
+        }
+        0xFFC4 => {
+            on_emu_step_over(std::ptr::null_mut(), std::ptr::null_mut()); // F7
+            GTRUE
+        }
+        0xFFC5 => {
+            on_emu_step(std::ptr::null_mut(), std::ptr::null_mut()); // F8
+            GTRUE
+        }
+        0xFFC6 => {
+            on_emu_run_toggle(std::ptr::null_mut(), std::ptr::null_mut()); // F9
+            GTRUE
+        }
+        0xFFBF if ctrl => {
+            on_emu_reset(std::ptr::null_mut(), std::ptr::null_mut()); // Ctrl+F2
+            GTRUE
+        }
+        0xFFBF => {
+            // F2: toggle breakpoint at CS:IP
+            with_app_mut(|app| {
+                let p = phys_addr(app.cpu.regs.cs, app.cpu.regs.ip);
+                if app.cpu.breakpoints.contains(&p) {
+                    app.cpu.breakpoints.remove(&p);
+                } else {
+                    app.cpu.breakpoints.insert(p);
+                }
+                gtk_widget_queue_draw(app.emu_win.disasm_canvas);
+                gtk_widget_queue_draw(app.aux.orig_canvas);
+            });
+            GTRUE
+        }
+        _ => GFALSE,
+    }
+}
+
 unsafe extern "C" fn on_disasm_draw(
     widget: *mut GtkWidget,
     cr: *mut cairo_t,
@@ -939,7 +1238,8 @@ unsafe extern "C" fn on_disasm_draw(
     with_app(|app| {
         let (seg, off) = parse_seg_off(&get_entry_text(app.emu_win.disasm_addr_entry))
             .unwrap_or((app.cpu.regs.cs, app.cpu.regs.ip));
-        let list = disassemble_range(&app.cpu.ram, seg, off, 24);
+        let max_rows = ((h / 18.0).floor() as usize).max(1);
+        let list = disassemble_range(&app.cpu.ram, seg, off, max_rows);
         let mut addrs = app.emu_win.disasm_addrs.borrow_mut();
         addrs.clear();
         let row_h = 18.0;
@@ -985,6 +1285,9 @@ unsafe extern "C" fn on_disasm_click(
     ev: *mut GdkEventButton,
     _data: gpointer,
 ) -> gboolean {
+    if (*ev).event_type != GDK_BUTTON_PRESS || (*ev).button != 1 || (*ev).y < 0.0 {
+        return GFALSE;
+    }
     let row = ((*ev).y / 18.0) as usize;
     with_app_mut(|app| {
         let target = app.emu_win.disasm_addrs.borrow().get(row).copied();
@@ -1012,136 +1315,228 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
         22 => on_emu_step_back(std::ptr::null_mut(), std::ptr::null_mut()),
         23 => on_emu_run_toggle(std::ptr::null_mut(), std::ptr::null_mut()),
         50..=57 => on_dev_open(std::ptr::null_mut(), (cmd - 50) as gpointer),
-        _ => with_app_mut(|app| match cmd {
-            3 => {
-                app.stop_running();
-                app.emu_win.win.hide();
-            }
-            10 => app.tools.evaluator.present(),
-            11 => app.tools.convertor.present(),
-            12 => app.tools.ascii_win.present(),
-            24 => app.aux.debug_win.present(),
-            25 => app.aux.cond_win.present(),
-            30 => app.screen_win.win.present(),
-            31 => app.aux.flags_win.present(),
-            32 => app.aux.stack_win.present(),
-            33 => app.aux.vars_win.present(),
-            34 => app.aux.mem_win.present(),
-            35 => app.aux.alu_win.present(),
-            36 => app.aux.fpu_win.present(),
-            37 => app.aux.orig_win.present(),
-            38 => app.aux.sym_win.present(),
-            39 => app.aux.list_win.present(),
-            90 => app.tools.about_win.present(),
-            91 => app.help_win.win.present(),
-            60 => {
-                let dlg = gtk_file_chooser_dialog_new(
-                    cstr("Save Emulator State (.e86state)").as_ptr(),
-                    app.emu_win.win.window,
-                    GTK_FILE_CHOOSER_ACTION_SAVE,
-                    cstr("Cancel").as_ptr(),
-                    GTK_RESPONSE_CANCEL,
-                    cstr("Save").as_ptr(),
-                    GTK_RESPONSE_ACCEPT,
-                    std::ptr::null::<libc::c_char>(),
-                );
-                if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
-                    let p = gtk_file_chooser_get_filename(dlg);
-                    if !p.is_null() {
-                        let mut path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-                        g_free(p as gpointer);
-                        if !path.ends_with(".e86state") {
-                            path.push_str(".e86state");
-                        }
-                        match app.cpu.save_state_file(std::path::Path::new(&path)) {
-                            Ok(()) => show_info_dialog(
-                                app.emu_win.win.window,
-                                "State Saved",
-                                &format!("Saved snapshot to {}", path),
-                            ),
-                            Err(e) => show_error_dialog(app.emu_win.win.window, "Save State Error", &e),
-                        }
+        60 => {
+            let mut parent = std::ptr::null_mut();
+            with_app(|app| parent = app.emu_win.win.window);
+            let dlg = gtk_file_chooser_dialog_new(
+                cstr("Save Emulator State (.e86state)").as_ptr(),
+                parent,
+                GTK_FILE_CHOOSER_ACTION_SAVE,
+                cstr("Cancel").as_ptr(),
+                GTK_RESPONSE_CANCEL,
+                cstr("Save").as_ptr(),
+                GTK_RESPONSE_ACCEPT,
+                std::ptr::null::<libc::c_char>(),
+            );
+            let mut chosen: Option<String> = None;
+            if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+                let p = gtk_file_chooser_get_filename(dlg);
+                if !p.is_null() {
+                    let mut path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+                    g_free(p as gpointer);
+                    if !path.ends_with(".e86state") {
+                        path.push_str(".e86state");
                     }
+                    chosen = Some(path);
                 }
-                gtk_widget_destroy(dlg);
             }
-            61 => {
-                let dlg = gtk_file_chooser_dialog_new(
-                    cstr("Load Emulator State (.e86state)").as_ptr(),
-                    app.emu_win.win.window,
-                    GTK_FILE_CHOOSER_ACTION_OPEN,
-                    cstr("Cancel").as_ptr(),
-                    GTK_RESPONSE_CANCEL,
-                    cstr("Load").as_ptr(),
-                    GTK_RESPONSE_ACCEPT,
-                    std::ptr::null::<libc::c_char>(),
-                );
-                if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
-                    let p = gtk_file_chooser_get_filename(dlg);
-                    if !p.is_null() {
-                        let path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-                        g_free(p as gpointer);
-                        app.stop_running();
-                        match app.cpu.load_state_file(std::path::Path::new(&path)) {
-                            Ok(()) => {
-                                set_entry_text(
-                                    app.emu_win.disasm_addr_entry,
-                                    &format!("{:04X}:{:04X}", app.cpu.regs.cs, app.cpu.regs.ip),
-                                );
-                                app.refresh_all();
-                            }
-                            Err(e) => show_error_dialog(app.emu_win.win.window, "Load State Error", &e),
-                        }
+            gtk_widget_destroy(dlg);
+            if let Some(path) = chosen {
+                let mut res = Ok(());
+                with_app_mut(|app| res = app.cpu.save_state_file(std::path::Path::new(&path)));
+                match res {
+                    Ok(()) => show_info_dialog(
+                        parent,
+                        "State Saved",
+                        &format!("Saved snapshot to {}", path),
+                    ),
+                    Err(e) => show_error_dialog(parent, "Save State Error", &e),
+                }
+            }
+        }
+        61 => {
+            let mut parent = std::ptr::null_mut();
+            with_app(|app| parent = app.emu_win.win.window);
+            let dlg = gtk_file_chooser_dialog_new(
+                cstr("Load Emulator State (.e86state)").as_ptr(),
+                parent,
+                GTK_FILE_CHOOSER_ACTION_OPEN,
+                cstr("Cancel").as_ptr(),
+                GTK_RESPONSE_CANCEL,
+                cstr("Load").as_ptr(),
+                GTK_RESPONSE_ACCEPT,
+                std::ptr::null::<libc::c_char>(),
+            );
+            let mut chosen: Option<String> = None;
+            if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+                let p = gtk_file_chooser_get_filename(dlg);
+                if !p.is_null() {
+                    chosen = Some(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+                    g_free(p as gpointer);
+                }
+            }
+            gtk_widget_destroy(dlg);
+            if let Some(path) = chosen {
+                let mut res = Ok(());
+                with_app_mut(|app| {
+                    app.stop_running();
+                    let r = app.cpu.load_state_file(std::path::Path::new(&path));
+                    if r.is_ok() {
+                        set_entry_text(
+                            app.emu_win.disasm_addr_entry,
+                            &format!("{:04X}:{:04X}", app.cpu.regs.cs, app.cpu.regs.ip),
+                        );
+                        app.refresh_all();
                     }
+                    res = r;
+                });
+                if let Err(e) = res {
+                    show_error_dialog(parent, "Load State Error", &e);
                 }
-                gtk_widget_destroy(dlg);
             }
-            70 => {
-                let dlg = gtk_file_chooser_dialog_new(
-                    cstr("Write .bin / Boot Sector to Virtual Floppy (C:0 H:0 S:1)").as_ptr(),
-                    app.emu_win.win.window,
-                    GTK_FILE_CHOOSER_ACTION_OPEN,
-                    cstr("Cancel").as_ptr(),
-                    GTK_RESPONSE_CANCEL,
-                    cstr("Write to FLOPPY_0").as_ptr(),
-                    GTK_RESPONSE_ACCEPT,
-                    std::ptr::null::<libc::c_char>(),
-                );
-                if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
-                    let p = gtk_file_chooser_get_filename(dlg);
-                    if !p.is_null() {
-                        let path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-                        g_free(p as gpointer);
-                        match std::fs::read(&path)
-                            .map_err(|e| format!("read {}: {}", path, e))
-                            .and_then(|bytes| app.cpu.floppy.write_bin_chs(0, 0, 1, &bytes))
-                        {
-                            Ok(sectors) => {
-                                let _ = app.cpu.floppy.save_to_file(&crate::platform::floppy_image_path());
-                                show_info_dialog(
-                                    app.emu_win.win.window,
-                                    "FLOPPY_0 Updated",
-                                    &format!("Wrote {} sector(s) to FLOPPY_0 at C:0 H:0 S:1.", sectors),
-                                );
-                            }
-                            Err(e) => show_error_dialog(app.emu_win.win.window, "Floppy Write Error", &e),
-                        }
-                    }
+        }
+        70 => {
+            let mut parent = std::ptr::null_mut();
+            with_app(|app| parent = app.emu_win.win.window);
+            let dlg = gtk_file_chooser_dialog_new(
+                cstr("Write .bin / Boot Sector to Virtual Floppy (C:0 H:0 S:1)").as_ptr(),
+                parent,
+                GTK_FILE_CHOOSER_ACTION_OPEN,
+                cstr("Cancel").as_ptr(),
+                GTK_RESPONSE_CANCEL,
+                cstr("Write to FLOPPY_0").as_ptr(),
+                GTK_RESPONSE_ACCEPT,
+                std::ptr::null::<libc::c_char>(),
+            );
+            let mut chosen: Option<String> = None;
+            if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+                let p = gtk_file_chooser_get_filename(dlg);
+                if !p.is_null() {
+                    chosen = Some(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+                    g_free(p as gpointer);
                 }
-                gtk_widget_destroy(dlg);
             }
-            71 => {
-                app.stop_running();
-                app.cpu.boot_from_floppy();
-                set_entry_text(
-                    app.emu_win.disasm_addr_entry,
-                    &format!("{:04X}:{:04X}", app.cpu.regs.cs, app.cpu.regs.ip),
-                );
-                app.refresh_all();
+            gtk_widget_destroy(dlg);
+            if let Some(path) = chosen {
+                let res = std::fs::read(&path)
+                    .map_err(|e| format!("read {}: {}", path, e))
+                    .and_then(|bytes| {
+                        let mut inner = Err("not run".to_string());
+                        with_app_mut(|app| {
+                            inner = app.cpu.floppy.write_bin_chs(0, 0, 1, &bytes).map(|sectors| {
+                                let _ = app
+                                    .cpu
+                                    .floppy
+                                    .save_to_file(&crate::platform::floppy_image_path());
+                                sectors
+                            });
+                        });
+                        inner
+                    });
+                match res {
+                    Ok(sectors) => show_info_dialog(
+                        parent,
+                        "FLOPPY_0 Updated",
+                        &format!("Wrote {} sector(s) to FLOPPY_0 at C:0 H:0 S:1.", sectors),
+                    ),
+                    Err(e) => show_error_dialog(parent, "Floppy Write Error", &e),
+                }
             }
-            72 => app.emu_win.cli_win.present(),
-            73 => app.aux.dta_win.present(),
-            _ => {}
+        }
+        _ => with_app_mut(|app| {
+            match cmd {
+                3 => {
+                    app.stop_running();
+                    app.emu_win.win.hide();
+                    app.refresh_taskbar();
+                }
+                10 => {
+                    app.tools.evaluator.present();
+                    app.refresh_taskbar();
+                }
+                11 => {
+                    app.tools.convertor.present();
+                    app.refresh_taskbar();
+                }
+                12 => {
+                    app.tools.ascii_win.present();
+                    app.refresh_taskbar();
+                }
+                24 => {
+                    app.aux.debug_win.present();
+                    app.refresh_taskbar();
+                }
+                25 => {
+                    app.aux.cond_win.present();
+                    app.refresh_taskbar();
+                }
+                30 => {
+                    app.screen_win.win.present();
+                    app.refresh_taskbar();
+                }
+                31 => {
+                    app.aux.flags_win.present();
+                    app.refresh_taskbar();
+                }
+                32 => {
+                    app.aux.stack_win.present();
+                    app.refresh_taskbar();
+                }
+                33 => {
+                    app.aux.vars_win.present();
+                    app.refresh_taskbar();
+                }
+                34 => {
+                    app.aux.mem_win.present();
+                    app.refresh_taskbar();
+                }
+                35 => {
+                    app.aux.alu_win.present();
+                    app.refresh_taskbar();
+                }
+                36 => {
+                    app.aux.fpu_win.present();
+                    app.refresh_taskbar();
+                }
+                37 => {
+                    app.aux.orig_win.present();
+                    app.refresh_taskbar();
+                }
+                38 => {
+                    app.aux.sym_win.present();
+                    app.refresh_taskbar();
+                }
+                39 => {
+                    app.aux.list_win.present();
+                    app.refresh_taskbar();
+                }
+                90 => {
+                    app.tools.about_win.present();
+                    app.refresh_taskbar();
+                }
+                91 => {
+                    app.help_win.win.present();
+                    app.refresh_taskbar();
+                }
+                71 => {
+                    app.stop_running();
+                    app.cpu.boot_from_floppy();
+                    set_entry_text(
+                        app.emu_win.disasm_addr_entry,
+                        &format!("{:04X}:{:04X}", app.cpu.regs.cs, app.cpu.regs.ip),
+                    );
+                    app.refresh_all();
+                }
+                72 => {
+                    app.emu_win.cli_win.present();
+                    app.refresh_taskbar();
+                }
+                73 => {
+                    app.aux.dta_win.present();
+                    app.refresh_taskbar();
+                }
+                _ => {}
+            }
         }),
     }
 }

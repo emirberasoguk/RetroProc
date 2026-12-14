@@ -460,6 +460,7 @@ unsafe extern "C" fn on_save_options_clicked(_w: *mut GtkWidget, _data: gpointer
     with_app_mut(|app| {
         app.config.syntax_highlighting =
             gtk_toggle_button_get_active(app.tools.opt_syntax_cb) != 0;
+        super::frm_main::run_live_editor_check_app(app);
         app.config.auto_open_devices =
             gtk_toggle_button_get_active(app.tools.opt_auto_dev_cb) != 0;
         app.config.output_dir = get_entry_text(app.tools.opt_output_entry);

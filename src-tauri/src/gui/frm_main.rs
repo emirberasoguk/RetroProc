@@ -6,6 +6,11 @@
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
+use emu8086_editor::commands::KeyResolveResult;
+use emu8086_editor::ops as ed_ops;
+use emu8086_editor::{
+    CommandRegistry, EditorSettings, KeyStroke, KeyTrie, LspClient, TabManager, WhenContext,
+};
 
 pub const DEFAULT_SOURCE: &str = r#"name "hello"
 org 100h
@@ -64,14 +69,40 @@ pub struct MainWindow {
     pub find_entry: *mut GtkWidget,
     pub replace_entry: *mut GtkWidget,
     pub find_case_cb: *mut GtkWidget,
+    pub find_regex_cb: *mut GtkWidget,
+    pub find_word_cb: *mut GtkWidget,
     pub goto_entry: *mut GtkWidget,
     pub find_status_lbl: *mut GtkWidget,
     pub recent_menu: *mut GtkWidget,
+    pub tab_bar_box: *mut GtkWidget,
     pub editor_tv: *mut GtkWidget,
     pub line_num_tv: *mut GtkWidget,
     pub output_tv: *mut GtkWidget,
     pub status_lbl: *mut GtkWidget,
     pub taskbar_box: *mut GtkWidget,
+    pub palette_win: Win95Window,
+    pub palette_entry: *mut GtkWidget,
+    pub palette_list_box: *mut GtkWidget,
+    pub palette_is_outline: bool,
+    pub palette_items: Vec<(String, String)>,
+    pub completion_win: Win95Window,
+    pub completion_list_box: *mut GtkWidget,
+    pub completion_items: Vec<String>,
+    pub rename_win: Win95Window,
+    pub rename_entry: *mut GtkWidget,
+    pub rename_pos: (u32, u32),
+    pub editing_tab_idx: Option<usize>,
+    pub editing_tab_entry: *mut GtkWidget,
+    pub last_tab_click: Option<(usize, u32)>,
+    pub zoom_btn: *mut GtkWidget,
+    pub zoom_css_provider: *mut GtkCssProvider,
+    pub tabs: TabManager,
+    pub settings: EditorSettings,
+    pub commands: CommandRegistry,
+    pub keymap: KeyTrie,
+    pub editor_syncing: bool,
+    pub lsp_client: Option<LspClient>,
+    pub lsp_doc_version: i32,
 }
 
 impl MainWindow {
@@ -94,8 +125,7 @@ impl MainWindow {
         let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(tb, "win95-toolbar");
         let btns = [
-            ("New", 0usize, "Create a new 8086 source file (choose template)"),
-            ("Open", 1, "Open an existing .asm source file"),
+            ("Open", 1usize, "Open an existing .asm source file"),
             ("Save", 2, "Save current source code to disk"),
             ("Compile", 3, "Assemble source code without opening emulator"),
             ("Emulate", 5, "Assemble and launch the 8086 emulator"),
@@ -114,7 +144,47 @@ impl MainWindow {
                 id as gpointer,
             );
         }
+        gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 3);
+        for (lbl, id, tip) in [
+            ("↶ Undo", 60usize, "Undo (Ctrl+Z)"),
+            ("↷ Redo", 61usize, "Redo (Ctrl+Y)"),
+        ] {
+            let b = new_button(lbl);
+            gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
+            gtk_box_pack_start(tb, b, GFALSE, GFALSE, 1);
+            connect_signal(
+                b,
+                "clicked",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_main_toolbar,
+                ),
+                id as gpointer,
+            );
+        }
+        gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 3);
+        let btn_zout = new_button("A-");
+        gtk_widget_set_tooltip_text(btn_zout, cstr("Zoom Out (Ctrl+-)").as_ptr());
+        let zoom_btn = new_button("100%");
+        gtk_widget_set_tooltip_text(zoom_btn, cstr("Reset Zoom (Ctrl+0)").as_ptr());
+        let btn_zin = new_button("A+");
+        gtk_widget_set_tooltip_text(btn_zin, cstr("Zoom In (Ctrl+=)").as_ptr());
+        for (b, id) in [(btn_zout, 73usize), (zoom_btn, 74usize), (btn_zin, 72usize)] {
+            gtk_box_pack_start(tb, b, GFALSE, GFALSE, 1);
+            connect_signal(
+                b,
+                "clicked",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_main_toolbar,
+                ),
+                id as gpointer,
+            );
+        }
         gtk_box_pack_start(win.content_box, tb, GFALSE, GFALSE, 0);
+
+        // 2b. Editor Tab Bar
+        let tab_bar_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+        add_class(tab_bar_box, "win95-toolbar");
+        gtk_box_pack_start(win.content_box, tab_bar_box, GFALSE, GFALSE, 0);
 
         // 3. Monospace Source Code Editor + Right-side Line Number Gutter
         let editor_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -123,6 +193,7 @@ impl MainWindow {
         let sw_ed = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
         gtk_scrolled_window_set_policy(sw_ed, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
         let editor_tv = gtk_text_view_new();
+        gtk_widget_set_name(editor_tv, cstr("emu8086-editor").as_ptr());
         gtk_text_view_set_monospace(editor_tv, GTRUE);
         gtk_text_view_set_editable(editor_tv, GTRUE);
         gtk_text_view_set_wrap_mode(editor_tv, GTK_WRAP_NONE);
@@ -138,6 +209,7 @@ impl MainWindow {
         gtk_widget_set_size_request(sw_ln, 44, -1);
         add_class(sw_ln, "win95-gutter-wrap");
         let line_num_tv = gtk_text_view_new();
+        gtk_widget_set_name(line_num_tv, cstr("emu8086-editor").as_ptr());
         add_class(line_num_tv, "win95-gutter");
         gtk_text_view_set_monospace(line_num_tv, GTRUE);
         gtk_text_view_set_editable(line_num_tv, GFALSE);
@@ -180,6 +252,16 @@ impl MainWindow {
                 unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
                 GCallback,
             >(on_editor_key_press),
+            std::ptr::null_mut(),
+        );
+        gtk_widget_add_events(editor_tv, GDK_SCROLL_MASK);
+        connect_signal(
+            editor_tv,
+            "scroll-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventScroll, gpointer) -> gboolean,
+                GCallback,
+            >(on_editor_scroll),
             std::ptr::null_mut(),
         );
         gtk_box_pack_start(win.content_box, editor_row, GTRUE, GTRUE, 2);
@@ -275,6 +357,8 @@ impl MainWindow {
         let replace_entry = gtk_entry_new();
         gtk_widget_set_hexpand(replace_entry, GTRUE);
         let find_case_cb = gtk_check_button_new_with_label(cstr("Match case").as_ptr());
+        let find_regex_cb = gtk_check_button_new_with_label(cstr("Regex").as_ptr());
+        let find_word_cb = gtk_check_button_new_with_label(cstr("Whole word").as_ptr());
         let goto_entry = gtk_entry_new();
         gtk_entry_set_width_chars(goto_entry, 8);
         let btn_find_next = new_button("Find Next (F3)");
@@ -290,7 +374,11 @@ impl MainWindow {
         gtk_grid_attach(fg, new_label("Replace:"), 0, 1, 1, 1);
         gtk_grid_attach(fg, replace_entry, 1, 1, 2, 1);
         gtk_grid_attach(fg, btn_replace_all, 3, 1, 1, 1);
-        gtk_grid_attach(fg, find_case_cb, 1, 2, 2, 1);
+        let fopts = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        gtk_box_pack_start(fopts, find_case_cb, GFALSE, GFALSE, 0);
+        gtk_box_pack_start(fopts, find_regex_cb, GFALSE, GFALSE, 0);
+        gtk_box_pack_start(fopts, find_word_cb, GFALSE, GFALSE, 0);
+        gtk_grid_attach(fg, fopts, 1, 2, 3, 1);
         gtk_grid_attach(fg, new_label("Line #:"), 0, 3, 1, 1);
         gtk_grid_attach(fg, goto_entry, 1, 3, 2, 1);
         gtk_grid_attach(fg, btn_goto, 3, 3, 1, 1);
@@ -330,24 +418,163 @@ impl MainWindow {
             std::ptr::null_mut(),
         );
 
-        let mw = Self {
+        // 9. Command Palette / Symbol Outline Popup
+        let palette_win = Win95Window::new(
+            "command_palette",
+            "Command Palette (Ctrl+Shift+P)",
+            460,
+            320,
+            false,
+            None,
+        );
+        let palette_entry = gtk_entry_new();
+        gtk_entry_set_placeholder_text(palette_entry, cstr("Type command or symbol...").as_ptr());
+        gtk_box_pack_start(palette_win.content_box, palette_entry, GFALSE, GFALSE, 4);
+        let p_sw = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
+        gtk_scrolled_window_set_policy(p_sw, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+        add_class(p_sw, "win95-sunken");
+        let palette_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_container_add(p_sw, palette_list_box);
+        gtk_box_pack_start(palette_win.content_box, p_sw, GTRUE, GTRUE, 2);
+        connect_signal(
+            palette_entry,
+            "changed",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_palette_filter_changed,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            palette_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_palette_activate_first,
+            ),
+            std::ptr::null_mut(),
+        );
+
+        // 10. LSP Completion Popup
+        let completion_win =
+            Win95Window::new("completion", "LSP Completion", 320, 220, false, None);
+        let c_sw = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
+        gtk_scrolled_window_set_policy(c_sw, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+        add_class(c_sw, "win95-sunken");
+        let completion_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_container_add(c_sw, completion_list_box);
+        gtk_box_pack_start(completion_win.content_box, c_sw, GTRUE, GTRUE, 2);
+
+        // 11. LSP Rename Symbol Popup
+        let rename_win =
+            Win95Window::new("rename_symbol", "Rename Symbol (F2)", 320, 120, false, None);
+        let rg = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_container_set_border_width(rg, 8);
+        let rename_entry = gtk_entry_new();
+        let rbtn_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        let btn_rename_ok = new_button("Rename");
+        let btn_rename_cancel = new_button("Cancel");
+        gtk_box_pack_end(rbtn_row, btn_rename_cancel, GFALSE, GFALSE, 2);
+        gtk_box_pack_end(rbtn_row, btn_rename_ok, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(rg, new_label("New symbol name:"), GFALSE, GFALSE, 2);
+        gtk_box_pack_start(rg, rename_entry, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(rg, rbtn_row, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(rename_win.content_box, rg, GTRUE, GTRUE, 0);
+        connect_signal(
+            btn_rename_ok,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_rename_ok,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            rename_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_rename_ok,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            btn_rename_cancel,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_rename_cancel,
+            ),
+            std::ptr::null_mut(),
+        );
+
+        let zoom_css_provider = gtk_css_provider_new();
+        let screen = gdk_screen_get_default();
+        if !screen.is_null() {
+            gtk_style_context_add_provider_for_screen(
+                screen,
+                zoom_css_provider as *mut libc::c_void,
+                GTK_STYLE_PROVIDER_PRIORITY_USER,
+            );
+        }
+
+        let lsp_client = LspClient::spawn_auto().ok();
+        let mut mw = Self {
             win,
             new_tmpl_win,
             find_win,
             find_entry,
             replace_entry,
             find_case_cb,
+            find_regex_cb,
+            find_word_cb,
             goto_entry,
             find_status_lbl,
             recent_menu,
+            tab_bar_box,
             editor_tv,
             line_num_tv,
             output_tv,
             status_lbl,
             taskbar_box,
+            palette_win,
+            palette_entry,
+            palette_list_box,
+            palette_is_outline: false,
+            palette_items: Vec::new(),
+            completion_win,
+            completion_list_box,
+            completion_items: Vec::new(),
+            rename_win,
+            rename_entry,
+            rename_pos: (0, 0),
+            editing_tab_idx: None,
+            editing_tab_entry: std::ptr::null_mut(),
+            last_tab_click: None,
+            zoom_btn,
+            zoom_css_provider,
+            tabs: TabManager::with_initial("hello.asm", DEFAULT_SOURCE),
+            settings: EditorSettings::default(),
+            commands: CommandRegistry::default_ide_registry(),
+            keymap: KeyTrie::default_ide_keymap(),
+            editor_syncing: false,
+            lsp_client,
+            lsp_doc_version: 1,
         };
+        if let Some(ref mut client) = mw.lsp_client {
+            let _ = client.did_open("file:///hello.asm", DEFAULT_SOURCE);
+        }
+        mw.apply_zoom_css();
+        mw.rebuild_tab_bar();
         mw.rebuild_recent_menu(&crate::platform::AppConfig::load().recent_files);
         mw
+    }
+
+    pub unsafe fn set_editor_source(&self, src: &str, syntax_highlighting: bool) {
+        EDITOR_SYNCING_GUARD.with(|g| g.set(true));
+        set_text_view_text(self.editor_tv, src);
+        let buf = gtk_text_view_get_buffer(self.editor_tv);
+        LAST_CURSOR_LINE.with(|c| c.set(current_cursor_line(buf)));
+        if syntax_highlighting {
+            apply_syntax_highlighting(buf);
+        }
+        update_line_numbers(self.line_num_tv, src, &[]);
+        EDITOR_SYNCING_GUARD.with(|g| g.set(false));
     }
 
     unsafe fn icon_button(label: &str, icon_id: usize) -> *mut GtkWidget {
@@ -461,12 +688,32 @@ impl MainWindow {
             (
                 "Edit",
                 vec![
-                    ("Find... (Ctrl+F)", 40usize),
+                    ("Undo (Ctrl+Z)", 60usize),
+                    ("Redo (Ctrl+Y)", 61),
+                    ("Duplicate Line (Ctrl+Shift+D)", 62),
+                    ("Delete Line (Ctrl+Shift+K)", 63),
+                    ("Join Lines (Ctrl+J)", 64),
+                    ("Find... (Ctrl+F)", 40),
                     ("Find Next (F3)", 41),
                     ("Replace... (Ctrl+H)", 40),
                     ("Go to Line... (Ctrl+G)", 42),
-                    ("Comment Block (Ctrl+/)", 43),
+                    ("Comment / Toggle (Ctrl+/)", 43),
                     ("Uncomment Block (Ctrl+W)", 44),
+                    ("Rename Symbol (F2)", 65),
+                    ("Autocomplete (Ctrl+Space)", 66),
+                ],
+            ),
+            (
+                "View",
+                vec![
+                    ("New Tab (Ctrl+T)", 70usize),
+                    ("Next Tab (Ctrl+Tab)", 71),
+                    ("Zoom In (Ctrl+=)", 72),
+                    ("Zoom Out (Ctrl+-)", 73),
+                    ("Reset Zoom (Ctrl+0)", 74),
+                    ("Toggle Word Wrap (Alt+Z)", 75),
+                    ("Command Palette (Ctrl+Shift+P)", 76),
+                    ("Symbol Outline (Ctrl+Shift+O)", 77),
                 ],
             ),
             (
@@ -585,6 +832,167 @@ impl MainWindow {
             }
         }
         gtk_widget_show_all(self.taskbar_box);
+    }
+
+    pub unsafe fn apply_zoom_css(&self) {
+        let px = self.settings.effective_font_px();
+        let css = format!(
+            "#emu8086-editor, #emu8086-editor text {{ font-size: {}px; }}",
+            px
+        );
+        gtk_css_provider_load_from_data(
+            self.zoom_css_provider,
+            cstr(&css).as_ptr(),
+            -1,
+            std::ptr::null_mut(),
+        );
+        gtk_button_set_label(
+            self.zoom_btn,
+            cstr(&format!("{}%", self.settings.zoom_percent)).as_ptr(),
+        );
+    }
+
+    pub unsafe fn active_doc_uri(&self) -> String {
+        let tab = self.tabs.active();
+        if let Some(ref p) = tab.path {
+            format!("file://{}", p)
+        } else {
+            format!("file:///{}", tab.title)
+        }
+    }
+
+    pub unsafe fn rebuild_tab_bar(&mut self) {
+        self.editing_tab_entry = std::ptr::null_mut();
+        let children = gtk_container_get_children(self.tab_bar_box);
+        let mut cur = children;
+        while !cur.is_null() {
+            let w = (*cur).data as *mut GtkWidget;
+            gtk_container_remove(self.tab_bar_box, w);
+            cur = (*cur).next;
+        }
+        if !children.is_null() {
+            g_list_free(children);
+        }
+        for (idx, tab) in self.tabs.tabs.iter().enumerate() {
+            if self.editing_tab_idx == Some(idx) {
+                let e = gtk_entry_new();
+                gtk_entry_set_width_chars(e, (tab.title.len() as i32 + 2).clamp(10, 24));
+                set_entry_text(e, &tab.title);
+                gtk_box_pack_start(self.tab_bar_box, e, GFALSE, GFALSE, 1);
+                self.editing_tab_entry = e;
+                connect_signal(
+                    e,
+                    "activate",
+                    std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                        on_tab_inline_rename_commit,
+                    ),
+                    std::ptr::null_mut(),
+                );
+                connect_signal(
+                    e,
+                    "key-press-event",
+                    std::mem::transmute::<
+                        unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                        GCallback,
+                    >(on_tab_inline_rename_key),
+                    std::ptr::null_mut(),
+                );
+                connect_signal(
+                    e,
+                    "focus-out-event",
+                    std::mem::transmute::<
+                        unsafe extern "C" fn(*mut GtkWidget, *mut libc::c_void, gpointer) -> gboolean,
+                        GCallback,
+                    >(on_tab_inline_rename_focus_out),
+                    std::ptr::null_mut(),
+                );
+                continue;
+            }
+            let mark = if tab.is_dirty() { "*" } else { "" };
+            let prefix = if idx == self.tabs.active_idx { "▸ " } else { "" };
+            let b = new_button(&format!("{}{}{}", prefix, tab.title, mark));
+            gtk_box_pack_start(self.tab_bar_box, b, GFALSE, GFALSE, 1);
+            connect_signal(
+                b,
+                "clicked",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_tab_switch_clicked,
+                ),
+                idx as gpointer,
+            );
+            connect_signal(
+                b,
+                "button-press-event",
+                std::mem::transmute::<
+                    unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventButton, gpointer) -> gboolean,
+                    GCallback,
+                >(on_tab_button_press),
+                idx as gpointer,
+            );
+        }
+        let add_btn = new_button("+");
+        gtk_box_pack_start(self.tab_bar_box, add_btn, GFALSE, GFALSE, 2);
+        connect_signal(
+            add_btn,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_main_menu_cmd,
+            ),
+            0usize as gpointer,
+        );
+        if self.tabs.tabs.len() > 1 {
+            let close_btn = new_button("×");
+            gtk_box_pack_start(self.tab_bar_box, close_btn, GFALSE, GFALSE, 1);
+            connect_signal(
+                close_btn,
+                "clicked",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_tab_close_clicked,
+                ),
+                std::ptr::null_mut(),
+            );
+        }
+        gtk_widget_show_all(self.tab_bar_box);
+        if !self.editing_tab_entry.is_null() {
+            gtk_widget_grab_focus(self.editing_tab_entry);
+            gtk_editable_select_region(self.editing_tab_entry as *mut libc::c_void, 0, -1);
+        }
+    }
+
+    pub unsafe fn sync_tab_to_view(&mut self) {
+        self.editor_syncing = true;
+        let text = self.tabs.active().text();
+        apply_text_view_diff(self.editor_tv, &text);
+        let buf = gtk_text_view_get_buffer(self.editor_tv);
+        let cur = self.tabs.active().selection.primary().head;
+        let mut it = GtkTextIter::default();
+        gtk_text_buffer_get_iter_at_offset(buf, &mut it, cur as libc::c_int);
+        gtk_text_buffer_select_range(buf, &it, &it);
+        LAST_CURSOR_LINE.with(|c| c.set(current_cursor_line(buf)));
+        self.editor_syncing = false;
+        self.rebuild_tab_bar();
+    }
+
+    pub unsafe fn update_editor_status(&self) {
+        let buf = gtk_text_view_get_buffer(self.editor_tv);
+        let src = get_text_view_text(self.editor_tv);
+        let mark = gtk_text_buffer_get_insert(buf);
+        let mut off = 0usize;
+        if !mark.is_null() {
+            let mut it = GtkTextIter::default();
+            gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
+            off = gtk_text_iter_get_offset(&it).max(0) as usize;
+        }
+        let (ln, col) = ed_ops::line_col_from_char_offset(&src, off);
+        let wrap_s = if self.settings.word_wrap { "Wrap" } else { "NoWrap" };
+        let lsp_s = if self.lsp_client.is_some() { "LSP:Ready" } else { "LSP:Local" };
+        set_label_text(
+            self.status_lbl,
+            &format!(
+                "Ln {}, Col {}  |  Zoom {}%  |  {}  |  {}",
+                ln, col, self.settings.zoom_percent, wrap_s, lsp_s
+            ),
+        );
     }
 }
 
@@ -728,11 +1136,73 @@ unsafe extern "C" fn on_main_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
     handle_main_cmd(data as usize);
 }
 
+fn read_asm_file(path: &str) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
+    match String::from_utf8(bytes) {
+        Ok(s) => Ok(s),
+        Err(e) => {
+            let decoded: String = e
+                .into_bytes()
+                .into_iter()
+                .map(|b| match b {
+                    0xD0 => 'Ğ',
+                    0xDD => 'İ',
+                    0xDE => 'Ş',
+                    0xF0 => 'ğ',
+                    0xFD => 'ı',
+                    0xFE => 'ş',
+                    _ => b as char,
+                })
+                .collect();
+            Ok(decoded)
+        }
+    }
+}
+
+unsafe fn lsp_notify_open(app: &mut crate::gui::NativeGuiApp) {
+    let uri = app.main_win.active_doc_uri();
+    let text = app.main_win.tabs.active().text();
+    if let Some(ref mut client) = app.main_win.lsp_client {
+        let _ = client.did_open(&uri, &text);
+    }
+}
+
+unsafe fn lsp_notify_change(app: &mut crate::gui::NativeGuiApp) {
+    app.main_win.lsp_doc_version += 1;
+    let ver = app.main_win.lsp_doc_version;
+    let uri = app.main_win.active_doc_uri();
+    let text = app.main_win.tabs.active().text();
+    if let Some(ref mut client) = app.main_win.lsp_client {
+        let _ = client.did_change_full(&uri, ver, &text);
+    }
+}
+
+unsafe fn load_active_tab_into_view(app: &mut crate::gui::NativeGuiApp) {
+    app.main_win.sync_tab_to_view();
+    run_live_editor_check_app(app);
+    app.main_win.update_editor_status();
+}
+
+unsafe fn open_file_in_tab(app: &mut crate::gui::NativeGuiApp, path: &str, content: &str) {
+    let title = std::path::Path::new(path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(path);
+    app.main_win.tabs.open_or_focus(path, title, content);
+    load_active_tab_into_view(app);
+    lsp_notify_open(app);
+}
+
 unsafe extern "C" fn on_load_example(_w: *mut GtkWidget, data: gpointer) {
     let idx = data as usize;
     if let Some((_, src)) = EXAMPLES.get(idx) {
         with_app_mut(|app| {
-            set_text_view_text(app.main_win.editor_tv, src);
+            app.current_file = None;
+            app.main_win
+                .tabs
+                .new_tab(&format!("example{}.asm", idx + 1), None, src);
+            load_active_tab_into_view(app);
+            lsp_notify_open(app);
             set_label_text(app.main_win.status_lbl, &format!("Loaded example #{}", idx + 1));
         });
     }
@@ -742,37 +1212,47 @@ unsafe extern "C" fn on_load_disk_example(_w: *mut GtkWidget, data: gpointer) {
     let idx = data as usize;
     let files = crate::platform::discover_example_files();
     if let Some((name, path)) = files.get(idx) {
-        if let Ok(content) = std::fs::read_to_string(path) {
-            with_app_mut(|app| {
-                app.current_file = Some(path.to_string_lossy().into_owned());
-                set_text_view_text(app.main_win.editor_tv, &content);
-                set_label_text(app.main_win.status_lbl, &format!("Loaded example: {}", name));
-            });
+        let path_str = path.to_string_lossy().into_owned();
+        match read_asm_file(&path_str) {
+            Ok(content) => {
+                with_app_mut(|app| {
+                    app.current_file = Some(path_str.clone());
+                    open_file_in_tab(app, &path_str, &content);
+                    set_label_text(app.main_win.status_lbl, &format!("Loaded example: {}", name));
+                });
+            }
+            Err(e) => {
+                let mut parent = std::ptr::null_mut();
+                with_app(|app| parent = app.main_win.win.window);
+                show_error_dialog(parent, "Load Example Error", &e);
+            }
         }
     }
 }
 
 unsafe extern "C" fn on_open_recent(_w: *mut GtkWidget, data: gpointer) {
     let idx = data as usize;
-    with_app_mut(|app| {
+    let mut target: Option<(String, *mut GtkWindow)> = None;
+    with_app(|app| {
         if let Some(path) = app.config.recent_files.get(idx).cloned() {
-            match std::fs::read_to_string(&path) {
-                Ok(content) => {
+            target = Some((path, app.main_win.win.window));
+        }
+    });
+    if let Some((path, parent)) = target {
+        match read_asm_file(&path) {
+            Ok(content) => {
+                with_app_mut(|app| {
                     app.current_file = Some(path.clone());
                     app.config.push_recent(&path);
                     let _ = app.config.save();
                     app.main_win.rebuild_recent_menu(&app.config.recent_files);
-                    set_text_view_text(app.main_win.editor_tv, &content);
+                    open_file_in_tab(app, &path, &content);
                     set_label_text(app.main_win.status_lbl, &format!("Opened: {}", path));
-                }
-                Err(e) => show_error_dialog(
-                    app.main_win.win.window,
-                    "Open Recent Error",
-                    &format!("{}: {}", path, e),
-                ),
+                });
             }
+            Err(e) => show_error_dialog(parent, "Open Recent Error", &e),
         }
-    });
+    }
 }
 
 unsafe extern "C" fn on_taskbar_restore(_w: *mut GtkWidget, data: gpointer) {
@@ -793,89 +1273,113 @@ unsafe extern "C" fn on_new_template_pick(_w: *mut GtkWidget, data: gpointer) {
 }
 
 unsafe fn handle_main_cmd(cmd: usize) {
+    if cmd == 1 {
+        let mut parent = std::ptr::null_mut();
+        with_app(|app| parent = app.main_win.win.window);
+        let dlg = gtk_file_chooser_dialog_new(
+            cstr("Open Assembly File").as_ptr(),
+            parent,
+            GTK_FILE_CHOOSER_ACTION_OPEN,
+            cstr("Cancel").as_ptr(),
+            GTK_RESPONSE_CANCEL,
+            cstr("Open").as_ptr(),
+            GTK_RESPONSE_ACCEPT,
+            std::ptr::null::<libc::c_char>(),
+        );
+        let mut chosen: Option<String> = None;
+        if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+            let p = gtk_file_chooser_get_filename(dlg);
+            if !p.is_null() {
+                chosen = Some(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+                g_free(p as gpointer);
+            }
+        }
+        gtk_widget_destroy(dlg);
+        if let Some(path) = chosen {
+            match read_asm_file(&path) {
+                Ok(content) => with_app_mut(|app| {
+                    app.current_file = Some(path.clone());
+                    app.config.push_recent(&path);
+                    let _ = app.config.save();
+                    app.main_win.rebuild_recent_menu(&app.config.recent_files);
+                    open_file_in_tab(app, &path, &content);
+                    set_label_text(app.main_win.status_lbl, &format!("Opened: {}", path));
+                }),
+                Err(e) => show_error_dialog(parent, "Open File Error", &e),
+            }
+        }
+        return;
+    }
+    if cmd == 2 {
+        let mut parent = std::ptr::null_mut();
+        let mut src = String::new();
+        with_app(|app| {
+            parent = app.main_win.win.window;
+            src = get_text_view_text(app.main_win.editor_tv);
+        });
+        let dlg = gtk_file_chooser_dialog_new(
+            cstr("Save Assembly File").as_ptr(),
+            parent,
+            GTK_FILE_CHOOSER_ACTION_SAVE,
+            cstr("Cancel").as_ptr(),
+            GTK_RESPONSE_CANCEL,
+            cstr("Save").as_ptr(),
+            GTK_RESPONSE_ACCEPT,
+            std::ptr::null::<libc::c_char>(),
+        );
+        let mut chosen: Option<String> = None;
+        if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+            let p = gtk_file_chooser_get_filename(dlg);
+            if !p.is_null() {
+                chosen = Some(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+                g_free(p as gpointer);
+            }
+        }
+        gtk_widget_destroy(dlg);
+        if let Some(path) = chosen {
+            match std::fs::write(&path, &src) {
+                Ok(()) => with_app_mut(|app| {
+                    app.current_file = Some(path.clone());
+                    app.config.push_recent(&path);
+                    let _ = app.config.save();
+                    app.main_win.rebuild_recent_menu(&app.config.recent_files);
+                    let title = std::path::Path::new(&path)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .map(String::from);
+                    app.main_win.tabs.active_mut().mark_saved(Some(path.clone()), title);
+                    app.main_win.rebuild_tab_bar();
+                    lsp_notify_open(app);
+                    set_label_text(app.main_win.status_lbl, &format!("Saved: {}", path));
+                }),
+                Err(e) => show_error_dialog(parent, "Save File Error", &e.to_string()),
+            }
+        }
+        return;
+    }
     with_app_mut(|app| match cmd {
         0 => app.main_win.new_tmpl_win.present(),
-        100 => {
-            set_text_view_text(app.main_win.editor_tv, "org 100h\n\nmov ax, 1\nret\n");
-            set_label_text(app.main_win.status_lbl, "New: COM template (org 100h)");
-        }
-        101 => {
-            set_text_view_text(
-                app.main_win.editor_tv,
-                "data segment\n    msg db 'Hello EXE!$'\nends\n\ncode segment\nstart:\n    mov ax, data\n    mov ds, ax\n\n    mov ah, 4Ch\n    int 21h\nends\nend start\n",
-            );
-            set_label_text(app.main_win.status_lbl, "New: EXE template");
-        }
-        102 => {
-            set_text_view_text(app.main_win.editor_tv, "#make_bin#\norg 0\n\nmov ax, 1234h\nhlt\n");
-            set_label_text(app.main_win.status_lbl, "New: BIN template");
-        }
-        103 => {
-            set_text_view_text(
-                app.main_win.editor_tv,
-                "#make_boot#\norg 7C00h\n\nmov ax, 0E41h\nint 10h\nhlt\n",
-            );
-            set_label_text(app.main_win.status_lbl, "New: BOOT template (org 7C00h)");
-        }
-        104 => {
-            set_text_view_text(app.main_win.editor_tv, "");
-            set_label_text(app.main_win.status_lbl, "New: Empty workspace");
-        }
-        1 => {
-            let dlg = gtk_file_chooser_dialog_new(
-                cstr("Open Assembly File").as_ptr(),
-                app.main_win.win.window,
-                GTK_FILE_CHOOSER_ACTION_OPEN,
-                cstr("Cancel").as_ptr(),
-                GTK_RESPONSE_CANCEL,
-                cstr("Open").as_ptr(),
-                GTK_RESPONSE_ACCEPT,
-                std::ptr::null::<libc::c_char>(),
-            );
-            if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
-                let p = gtk_file_chooser_get_filename(dlg);
-                if !p.is_null() {
-                    let path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-                    g_free(p as gpointer);
-                    if let Ok(content) = std::fs::read_to_string(&path) {
-                        app.current_file = Some(path.clone());
-                        app.config.push_recent(&path);
-                        let _ = app.config.save();
-                        app.main_win.rebuild_recent_menu(&app.config.recent_files);
-                        set_text_view_text(app.main_win.editor_tv, &content);
-                        set_label_text(app.main_win.status_lbl, &format!("Opened: {}", path));
-                    }
-                }
-            }
-            gtk_widget_destroy(dlg);
-        }
-        2 => {
-            let dlg = gtk_file_chooser_dialog_new(
-                cstr("Save Assembly File").as_ptr(),
-                app.main_win.win.window,
-                GTK_FILE_CHOOSER_ACTION_SAVE,
-                cstr("Cancel").as_ptr(),
-                GTK_RESPONSE_CANCEL,
-                cstr("Save").as_ptr(),
-                GTK_RESPONSE_ACCEPT,
-                std::ptr::null::<libc::c_char>(),
-            );
-            if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
-                let p = gtk_file_chooser_get_filename(dlg);
-                if !p.is_null() {
-                    let path = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-                    g_free(p as gpointer);
-                    let src = get_text_view_text(app.main_win.editor_tv);
-                    if std::fs::write(&path, src).is_ok() {
-                        app.current_file = Some(path.clone());
-                        app.config.push_recent(&path);
-                        let _ = app.config.save();
-                        app.main_win.rebuild_recent_menu(&app.config.recent_files);
-                        set_label_text(app.main_win.status_lbl, &format!("Saved: {}", path));
-                    }
-                }
-            }
-            gtk_widget_destroy(dlg);
+        100..=104 => {
+            let (tmpl, msg) = match cmd {
+                100 => ("org 100h\n\nmov ax, 1\nret\n", "New: COM template (org 100h)"),
+                101 => (
+                    "data segment\n    msg db 'Hello EXE!$'\nends\n\ncode segment\nstart:\n    mov ax, data\n    mov ds, ax\n\n    mov ah, 4Ch\n    int 21h\nends\nend start\n",
+                    "New: EXE template",
+                ),
+                102 => ("#make_bin#\norg 0\n\nmov ax, 1234h\nhlt\n", "New: BIN template"),
+                103 => (
+                    "#make_boot#\norg 7C00h\n\nmov ax, 0E41h\nint 10h\nhlt\n",
+                    "New: BOOT template (org 7C00h)",
+                ),
+                _ => ("", "New: Empty workspace"),
+            };
+            let n = app.main_win.tabs.tabs.len() + 1;
+            let title = format!("untitled{}.asm", n);
+            app.current_file = None;
+            app.main_win.tabs.new_tab(&title, None, tmpl);
+            load_active_tab_into_view(app);
+            lsp_notify_open(app);
+            set_label_text(app.main_win.status_lbl, msg);
         }
         30 => {
             let dlg = gtk_file_chooser_dialog_new(
@@ -953,6 +1457,21 @@ unsafe fn handle_main_cmd(cmd: usize) {
         }
         43 => apply_comment_block(app, true),
         44 => apply_comment_block(app, false),
+        60 => { let _ = execute_editor_command(app, "edit.undo"); }
+        61 => { let _ = execute_editor_command(app, "edit.redo"); }
+        62 => { let _ = execute_editor_command(app, "edit.duplicateLine"); }
+        63 => { let _ = execute_editor_command(app, "edit.deleteLine"); }
+        64 => { let _ = execute_editor_command(app, "edit.joinLines"); }
+        65 => { let _ = execute_editor_command(app, "lsp.rename"); }
+        66 => { let _ = execute_editor_command(app, "lsp.completion"); }
+        70 => { let _ = execute_editor_command(app, "tab.new"); }
+        71 => { let _ = execute_editor_command(app, "tab.next"); }
+        72 => { let _ = execute_editor_command(app, "view.zoomIn"); }
+        73 => { let _ = execute_editor_command(app, "view.zoomOut"); }
+        74 => { let _ = execute_editor_command(app, "view.zoomReset"); }
+        75 => { let _ = execute_editor_command(app, "view.toggleWrap"); }
+        76 => { let _ = execute_editor_command(app, "view.commandPalette"); }
+        77 => { let _ = execute_editor_command(app, "view.outline"); }
         50 => app.compile_with_fasm(true),
         51 => {
             let dlg = gtk_file_chooser_dialog_new(
@@ -1265,6 +1784,7 @@ unsafe fn apply_syntax_highlighting(buf: *mut GtkTextBuffer) {
 
 thread_local! {
     static LAST_CURSOR_LINE: std::cell::Cell<usize> = const { std::cell::Cell::new(1) };
+    static EDITOR_SYNCING_GUARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 unsafe fn current_cursor_line(buf: *mut GtkTextBuffer) -> usize {
@@ -1283,73 +1803,98 @@ pub fn filter_inactive_line_errors<T>(items: &[T], cursor_line: usize, line_of: 
     items.iter().filter(|e| line_of(e) != cursor_line).collect()
 }
 
-unsafe fn run_live_editor_check(buf: *mut GtkTextBuffer) {
+pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiApp) {
+    let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
     let cursor_line = current_cursor_line(buf);
     LAST_CURSOR_LINE.with(|c| c.set(cursor_line));
 
-    with_app_mut(|app| {
-        if app.config.syntax_highlighting {
-            apply_syntax_highlighting(buf);
-        } else {
-            let mut s = GtkTextIter::default();
-            let mut e = GtkTextIter::default();
-            gtk_text_buffer_get_start_iter(buf, &mut s);
-            gtk_text_buffer_get_end_iter(buf, &mut e);
-            gtk_text_buffer_remove_all_tags(buf, &s, &e);
-        }
-        let src = get_text_view_text(app.main_win.editor_tv);
-        let res = crate::assembler::assemble(&src);
-        let visible_errors = filter_inactive_line_errors(&res.errors, cursor_line, |e| e.line);
-        let err_lines: Vec<usize> = visible_errors.iter().map(|e| e.line).collect();
-        update_line_numbers(app.main_win.line_num_tv, &src, &err_lines);
+    if app.config.syntax_highlighting {
+        apply_syntax_highlighting(buf);
+    } else {
+        let mut s = GtkTextIter::default();
+        let mut e = GtkTextIter::default();
+        gtk_text_buffer_get_start_iter(buf, &mut s);
+        gtk_text_buffer_get_end_iter(buf, &mut e);
+        gtk_text_buffer_remove_all_tags(buf, &s, &e);
+    }
+    let src = get_text_view_text(app.main_win.editor_tv);
+    let res = crate::assembler::assemble(&src);
+    let visible_errors = filter_inactive_line_errors(&res.errors, cursor_line, |e| e.line);
+    let err_lines: Vec<usize> = visible_errors.iter().map(|e| e.line).collect();
+    update_line_numbers(app.main_win.line_num_tv, &src, &err_lines);
 
-        if visible_errors.is_empty() {
-            if res.ok {
-                set_label_text(
-                    app.main_win.status_lbl,
-                    &format!("Live Check: OK ({} bytes) | Ready", res.binary.len()),
-                );
-                set_text_view_text(
-                    app.main_win.output_tv,
-                    &format!(
-                        "Live Check: OK ({} bytes). Ready to compile/emulate.\n",
-                        res.binary.len()
-                    ),
-                );
-            } else {
-                set_label_text(
-                    app.main_win.status_lbl,
-                    &format!("Editing line {}... | Press Enter or move line to validate", cursor_line),
-                );
-            }
-        } else if let Some(first) = visible_errors.first() {
-            apply_error_highlights(buf, &src, &err_lines);
+    if visible_errors.is_empty() {
+        if res.ok {
             set_label_text(
                 app.main_win.status_lbl,
+                &format!("Live Check: OK ({} bytes) | Ready", res.binary.len()),
+            );
+            set_text_view_text(
+                app.main_win.output_tv,
                 &format!(
-                    "Live Diagnostic [{} err]: Line {}: {}",
-                    visible_errors.len(),
-                    first.line,
-                    first.message
+                    "Live Check: OK ({} bytes). Ready to compile/emulate.\n",
+                    res.binary.len()
                 ),
             );
-            let mut diag = String::new();
-            for err in &visible_errors {
-                diag.push_str(&format!(
-                    "Line {}: [{}] {}\n",
-                    err.line, err.severity, err.message
-                ));
-            }
-            set_text_view_text(app.main_win.output_tv, &diag);
+        } else {
+            set_label_text(
+                app.main_win.status_lbl,
+                &format!("Editing line {}... | Press Enter or move line to validate", cursor_line),
+            );
         }
-    });
+    } else if let Some(first) = visible_errors.first() {
+        apply_error_highlights(buf, &src, &err_lines);
+        set_label_text(
+            app.main_win.status_lbl,
+            &format!(
+                "Live Diagnostic [{} err]: Line {}: {}",
+                visible_errors.len(),
+                first.line,
+                first.message
+            ),
+        );
+        let mut diag = String::new();
+        for err in &visible_errors {
+            diag.push_str(&format!(
+                "Line {}: [{}] {}\n",
+                err.line, err.severity, err.message
+            ));
+        }
+        set_text_view_text(app.main_win.output_tv, &diag);
+    }
+}
+
+unsafe fn run_live_editor_check(_buf: *mut GtkTextBuffer) {
+    with_app_mut(|app| run_live_editor_check_app(app));
 }
 
 unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {
+    with_app_mut(|app| {
+        let syncing = app.main_win.editor_syncing || EDITOR_SYNCING_GUARD.with(|g| g.get());
+        if !syncing {
+            let src = get_text_view_text(app.main_win.editor_tv);
+            let mut off = 0usize;
+            let mark = gtk_text_buffer_get_insert(buf);
+            if !mark.is_null() {
+                let mut it = GtkTextIter::default();
+                gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
+                off = gtk_text_iter_get_offset(&it).max(0) as usize;
+            }
+            app.main_win.tabs.active_mut().apply_text_replace(&src, off, true);
+            app.main_win.rebuild_tab_bar();
+            app.main_win.lsp_doc_version += 1;
+            let ver = app.main_win.lsp_doc_version;
+            let uri = app.main_win.active_doc_uri();
+            if let Some(ref mut client) = app.main_win.lsp_client {
+                let _ = client.did_change_full(&uri, ver, &src);
+            }
+        }
+        app.main_win.update_editor_status();
+    });
     run_live_editor_check(buf);
 }
 
-unsafe fn perform_find_next(app: &crate::gui::NativeGuiApp) {
+unsafe fn perform_find_next(app: &mut crate::gui::NativeGuiApp) {
     let needle = get_entry_text(app.main_win.find_entry);
     if needle.is_empty() {
         app.main_win.find_win.present();
@@ -1357,31 +1902,50 @@ unsafe fn perform_find_next(app: &crate::gui::NativeGuiApp) {
         return;
     }
     let case_sensitive = gtk_toggle_button_get_active(app.main_win.find_case_cb) != 0;
+    let use_regex = gtk_toggle_button_get_active(app.main_win.find_regex_cb) != 0;
+    let whole_word = gtk_toggle_button_get_active(app.main_win.find_word_cb) != 0;
     let src = get_text_view_text(app.main_win.editor_tv);
     let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
     let mut from_char = 0usize;
-    let mark = gtk_text_buffer_get_insert(buf);
-    if !mark.is_null() {
-        let mut iter = GtkTextIter::default();
-        gtk_text_buffer_get_iter_at_mark(buf, &mut iter, mark);
-        from_char = (gtk_text_iter_get_offset(&iter).max(0) as usize).saturating_add(1);
-    }
-    if let Some((start_c, end_c)) =
-        crate::gui::editor_ops::find_next_char_range(&src, &needle, from_char, case_sensitive)
-    {
-        let mut s_it = GtkTextIter::default();
-        let mut e_it = GtkTextIter::default();
-        gtk_text_buffer_get_iter_at_offset(buf, &mut s_it, start_c as libc::c_int);
-        gtk_text_buffer_get_iter_at_offset(buf, &mut e_it, end_c as libc::c_int);
-        gtk_text_buffer_select_range(buf, &e_it, &s_it);
-        gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut s_it, 0.1, GFALSE, 0.0, 0.0);
-        set_label_text(app.main_win.find_status_lbl, &format!("Found at char {}", start_c));
+    let mut sel_s_it = GtkTextIter::default();
+    let mut sel_e_it = GtkTextIter::default();
+    if gtk_text_buffer_get_selection_bounds(buf, &mut sel_s_it, &mut sel_e_it) != 0 {
+        let sel_s = gtk_text_iter_get_offset(&sel_s_it).max(0) as usize;
+        from_char = sel_s.saturating_add(1);
     } else {
-        set_label_text(app.main_win.find_status_lbl, "Not found");
+        let mark = gtk_text_buffer_get_insert(buf);
+        if !mark.is_null() {
+            let mut iter = GtkTextIter::default();
+            gtk_text_buffer_get_iter_at_mark(buf, &mut iter, mark);
+            from_char = gtk_text_iter_get_offset(&iter).max(0) as usize;
+        }
+    }
+    match ed_ops::find_all_matches(&src, &needle, case_sensitive, use_regex, whole_word) {
+        Ok(matches) if !matches.is_empty() => {
+            let idx = matches
+                .iter()
+                .position(|&(s, _)| s >= from_char)
+                .unwrap_or(0);
+            let (start_c, end_c) = matches[idx];
+            let mut s_it = GtkTextIter::default();
+            let mut e_it = GtkTextIter::default();
+            gtk_text_buffer_get_iter_at_offset(buf, &mut s_it, start_c as libc::c_int);
+            gtk_text_buffer_get_iter_at_offset(buf, &mut e_it, end_c as libc::c_int);
+            gtk_text_buffer_select_range(buf, &e_it, &s_it);
+            gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut s_it, 0.1, GFALSE, 0.0, 0.0);
+            set_label_text(
+                app.main_win.find_status_lbl,
+                &format!("Match {} / {} (char {})", idx + 1, matches.len(), start_c),
+            );
+            run_live_editor_check_app(app);
+            app.main_win.update_editor_status();
+        }
+        Ok(_) => set_label_text(app.main_win.find_status_lbl, "Not found"),
+        Err(e) => set_label_text(app.main_win.find_status_lbl, &e),
     }
 }
 
-unsafe fn apply_comment_block(app: &crate::gui::NativeGuiApp, add_comment: bool) {
+unsafe fn apply_comment_block(app: &mut crate::gui::NativeGuiApp, add_comment: bool) {
     let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
     let mut s_it = GtkTextIter::default();
     let mut e_it = GtkTextIter::default();
@@ -1396,33 +1960,42 @@ unsafe fn apply_comment_block(app: &crate::gui::NativeGuiApp, add_comment: bool)
     };
     let src = get_text_view_text(app.main_win.editor_tv);
     let updated = crate::gui::editor_ops::comment_lines(&src, l0, l1, add_comment);
-    set_text_view_text(app.main_win.editor_tv, &updated);
+    app.main_win.tabs.active_mut().apply_text_replace(&updated, 0, false);
+    load_active_tab_into_view(app);
+    lsp_notify_change(app);
 }
 
 unsafe extern "C" fn on_find_next_clicked(_w: *mut GtkWidget, _data: gpointer) {
-    with_app(|app| perform_find_next(app));
+    with_app_mut(|app| perform_find_next(app));
 }
 
 unsafe extern "C" fn on_replace_all_clicked(_w: *mut GtkWidget, _data: gpointer) {
-    with_app(|app| {
+    with_app_mut(|app| {
         let needle = get_entry_text(app.main_win.find_entry);
         let repl = get_entry_text(app.main_win.replace_entry);
         let case_sensitive = gtk_toggle_button_get_active(app.main_win.find_case_cb) != 0;
+        let use_regex = gtk_toggle_button_get_active(app.main_win.find_regex_cb) != 0;
+        let whole_word = gtk_toggle_button_get_active(app.main_win.find_word_cb) != 0;
         let src = get_text_view_text(app.main_win.editor_tv);
-        let (updated, count) =
-            crate::gui::editor_ops::replace_all_text(&src, &needle, &repl, case_sensitive);
-        if count > 0 {
-            set_text_view_text(app.main_win.editor_tv, &updated);
+        match ed_ops::replace_all_matches(&src, &needle, &repl, case_sensitive, use_regex, whole_word) {
+            Ok((updated, count)) => {
+                if count > 0 {
+                    app.main_win.tabs.active_mut().apply_text_replace(&updated, 0, false);
+                    load_active_tab_into_view(app);
+                    lsp_notify_change(app);
+                }
+                set_label_text(
+                    app.main_win.find_status_lbl,
+                    &format!("Replaced {} occurrence(s)", count),
+                );
+            }
+            Err(e) => set_label_text(app.main_win.find_status_lbl, &e),
         }
-        set_label_text(
-            app.main_win.find_status_lbl,
-            &format!("Replaced {} occurrence(s)", count),
-        );
     });
 }
 
 unsafe extern "C" fn on_goto_line_clicked(_w: *mut GtkWidget, _data: gpointer) {
-    with_app(|app| {
+    with_app_mut(|app| {
         let raw = get_entry_text(app.main_win.goto_entry);
         if let Ok(line1) = raw.trim().parse::<usize>() {
             let line0 = line1.saturating_sub(1) as libc::c_int;
@@ -1433,6 +2006,8 @@ unsafe extern "C" fn on_goto_line_clicked(_w: *mut GtkWidget, _data: gpointer) {
             gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut it, 0.1, GFALSE, 0.0, 0.0);
             gtk_widget_grab_focus(app.main_win.editor_tv);
             set_label_text(app.main_win.find_status_lbl, &format!("Moved to line {}", line1));
+            run_live_editor_check_app(app);
+            app.main_win.update_editor_status();
         } else {
             set_label_text(app.main_win.find_status_lbl, "Enter a valid line number");
         }
@@ -1490,6 +2065,590 @@ unsafe fn run_print_source(parent: *mut GtkWindow, editor_tv: *mut GtkWidget) {
     drop(Box::from_raw(raw));
 }
 
+unsafe fn word_at_cursor(src: &str, off: usize) -> String {
+    let chars: Vec<char> = src.chars().collect();
+    let mut s = off.min(chars.len());
+    while s > 0 && (chars[s - 1].is_ascii_alphanumeric() || chars[s - 1] == '_') {
+        s -= 1;
+    }
+    let mut e = off.min(chars.len());
+    while e < chars.len() && (chars[e].is_ascii_alphanumeric() || chars[e] == '_') {
+        e += 1;
+    }
+    if s < e {
+        chars[s..e].iter().collect()
+    } else {
+        String::new()
+    }
+}
+
+unsafe fn clear_box_children(box_w: *mut GtkWidget) {
+    let children = gtk_container_get_children(box_w);
+    let mut cur = children;
+    while !cur.is_null() {
+        let w = (*cur).data as *mut GtkWidget;
+        gtk_container_remove(box_w, w);
+        cur = (*cur).next;
+    }
+    if !children.is_null() {
+        g_list_free(children);
+    }
+}
+
+unsafe fn rebuild_palette_list(app: &mut crate::gui::NativeGuiApp) {
+    clear_box_children(app.main_win.palette_list_box);
+    let q = get_entry_text(app.main_win.palette_entry).to_ascii_lowercase();
+    app.main_win.palette_items.clear();
+
+    if app.main_win.palette_is_outline {
+        let src = get_text_view_text(app.main_win.editor_tv);
+        let res = crate::assembler::assemble(&src);
+        for sym in &res.symbols {
+            if sym.line == 0 {
+                continue;
+            }
+            let lbl = format!("{}  ({})  —  line {}", sym.name, sym.kind, sym.line);
+            if q.is_empty() || lbl.to_ascii_lowercase().contains(&q) {
+                app.main_win
+                    .palette_items
+                    .push((sym.line.to_string(), lbl));
+            }
+        }
+    } else {
+        for meta in app.main_win.commands.fuzzy_search(&q) {
+            let lbl = if meta.shortcut_label.is_empty() {
+                meta.title.clone()
+            } else {
+                format!("{}   [{}]", meta.title, meta.shortcut_label)
+            };
+            app.main_win
+                .palette_items
+                .push((meta.id.to_string(), lbl));
+        }
+    }
+
+    for (idx, (_, label)) in app.main_win.palette_items.iter().take(40).enumerate() {
+        let b = new_button(label);
+        gtk_box_pack_start(app.main_win.palette_list_box, b, GFALSE, GFALSE, 0);
+        connect_signal(
+            b,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_palette_item_clicked,
+            ),
+            idx as gpointer,
+        );
+    }
+    gtk_widget_show_all(app.main_win.palette_list_box);
+}
+
+unsafe extern "C" fn on_palette_filter_changed(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| rebuild_palette_list(app));
+}
+
+unsafe extern "C" fn on_palette_activate_first(_w: *mut GtkWidget, _data: gpointer) {
+    let mut deferred_cmd = None;
+    with_app_mut(|app| deferred_cmd = run_palette_item(app, 0));
+    if let Some(cmd) = deferred_cmd {
+        handle_main_cmd(cmd);
+    }
+}
+
+unsafe extern "C" fn on_palette_item_clicked(_w: *mut GtkWidget, data: gpointer) {
+    let idx = data as usize;
+    let mut deferred_cmd = None;
+    with_app_mut(|app| deferred_cmd = run_palette_item(app, idx));
+    if let Some(cmd) = deferred_cmd {
+        handle_main_cmd(cmd);
+    }
+}
+
+unsafe fn run_palette_item(app: &mut crate::gui::NativeGuiApp, idx: usize) -> Option<usize> {
+    let Some((key, _)) = app.main_win.palette_items.get(idx).cloned() else {
+        return None;
+    };
+    app.main_win.palette_win.hide();
+    if app.main_win.palette_is_outline {
+        if let Ok(line1) = key.parse::<usize>() {
+            let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
+            let mut it = GtkTextIter::default();
+            gtk_text_buffer_get_iter_at_line(buf, &mut it, line1.saturating_sub(1) as libc::c_int);
+            gtk_text_buffer_select_range(buf, &it, &it);
+            gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut it, 0.1, GFALSE, 0.0, 0.0);
+            gtk_widget_grab_focus(app.main_win.editor_tv);
+            run_live_editor_check_app(app);
+            app.main_win.update_editor_status();
+        }
+        None
+    } else {
+        match key.as_str() {
+            "file.new" => Some(0),
+            "file.open" => Some(1),
+            "file.save" => Some(2),
+            _ => {
+                let _ = execute_editor_command(app, &key);
+                None
+            }
+        }
+    }
+}
+
+fn normalize_tab_title(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches('.');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.ends_with(".asm") || lower.ends_with(".inc") {
+        Some(trimmed.to_string())
+    } else {
+        Some(format!("{}.asm", trimmed))
+    }
+}
+
+unsafe extern "C" fn on_editor_scroll(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventScroll,
+    _data: gpointer,
+) -> gboolean {
+    if ((*ev).state & 4) == 0 {
+        return GFALSE;
+    }
+    let dir = (*ev).direction;
+    let dy = (*ev).delta_y;
+    let cmd = if dir == GDK_SCROLL_UP || dy < 0.0 {
+        "view.zoomIn"
+    } else if dir == GDK_SCROLL_DOWN || dy > 0.0 {
+        "view.zoomOut"
+    } else {
+        return GFALSE;
+    };
+    with_app_mut(|app| {
+        let _ = execute_editor_command(app, cmd);
+    });
+    GTRUE
+}
+
+unsafe extern "C" fn on_tab_switch_clicked(_w: *mut GtkWidget, data: gpointer) {
+    let idx = data as usize;
+    with_app_mut(|app| {
+        if idx < app.main_win.tabs.tabs.len() && idx != app.main_win.tabs.active_idx {
+            app.main_win.tabs.active_idx = idx;
+            load_active_tab_into_view(app);
+        }
+    });
+}
+
+unsafe extern "C" fn on_tab_close_clicked(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        app.main_win.last_tab_click = None;
+        app.main_win.editing_tab_idx = None;
+        let idx = app.main_win.tabs.active_idx;
+        if app.main_win.tabs.close_tab(idx) {
+            load_active_tab_into_view(app);
+        }
+    });
+}
+
+unsafe fn start_inline_tab_rename(app: &mut crate::gui::NativeGuiApp, idx: usize) {
+    if idx < app.main_win.tabs.tabs.len() && app.main_win.editing_tab_idx != Some(idx) {
+        app.main_win.editing_tab_idx = Some(idx);
+        app.main_win.rebuild_tab_bar();
+    }
+}
+
+unsafe extern "C" fn on_tab_button_press(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventButton,
+    data: gpointer,
+) -> gboolean {
+    if (*ev).button != 1 {
+        return GFALSE;
+    }
+    let idx = data as usize;
+    let ev_type = (*ev).event_type;
+    let ev_time = (*ev).time;
+    if ev_type == GDK_BUTTON_PRESS {
+        let mut is_double = false;
+        with_app_mut(|app| {
+            if let Some((prev_idx, prev_time)) = app.main_win.last_tab_click {
+                if prev_idx == idx && ev_time.wrapping_sub(prev_time) <= 400 {
+                    app.main_win.last_tab_click = None;
+                    start_inline_tab_rename(app, idx);
+                    is_double = true;
+                    return;
+                }
+            }
+            app.main_win.last_tab_click = Some((idx, ev_time));
+        });
+        return if is_double { GTRUE } else { GFALSE };
+    }
+    if ev_type == GDK_2BUTTON_PRESS {
+        with_app_mut(|app| {
+            app.main_win.last_tab_click = None;
+            start_inline_tab_rename(app, idx);
+        });
+        return GTRUE;
+    }
+    GFALSE
+}
+
+unsafe fn commit_inline_tab_rename(app: &mut crate::gui::NativeGuiApp, refocus_editor: bool) {
+    let Some(idx) = app.main_win.editing_tab_idx.take() else {
+        return;
+    };
+    let entry = app.main_win.editing_tab_entry;
+    app.main_win.editing_tab_entry = std::ptr::null_mut();
+    if !entry.is_null() && idx < app.main_win.tabs.tabs.len() {
+        let raw = get_entry_text(entry);
+        if let Some(new_title) = normalize_tab_title(&raw) {
+            app.main_win.tabs.tabs[idx].title = new_title;
+            if idx == app.main_win.tabs.active_idx {
+                lsp_notify_open(app);
+            }
+        }
+    }
+    app.main_win.rebuild_tab_bar();
+    if refocus_editor {
+        gtk_widget_grab_focus(app.main_win.editor_tv);
+    }
+}
+
+unsafe extern "C" fn on_tab_inline_rename_commit(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| commit_inline_tab_rename(app, true));
+}
+
+unsafe extern "C" fn on_tab_inline_rename_focus_out(
+    _w: *mut GtkWidget,
+    _ev: *mut libc::c_void,
+    _data: gpointer,
+) -> gboolean {
+    with_app_mut(|app| commit_inline_tab_rename(app, false));
+    GFALSE
+}
+
+unsafe extern "C" fn on_tab_inline_rename_key(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    _data: gpointer,
+) -> gboolean {
+    if (*ev).keyval == 0xFF1B {
+        with_app_mut(|app| {
+            app.main_win.editing_tab_idx = None;
+            app.main_win.editing_tab_entry = std::ptr::null_mut();
+            app.main_win.rebuild_tab_bar();
+            gtk_widget_grab_focus(app.main_win.editor_tv);
+        });
+        return GTRUE;
+    }
+    GFALSE
+}
+
+unsafe extern "C" fn on_completion_pick(_w: *mut GtkWidget, data: gpointer) {
+    let idx = data as usize;
+    let mut picked: Option<(String, *mut GtkWidget)> = None;
+    with_app_mut(|app| {
+        if let Some(item) = app.main_win.completion_items.get(idx).cloned() {
+            app.main_win.completion_win.hide();
+            picked = Some((item, app.main_win.editor_tv));
+        }
+    });
+    if let Some((item, editor_tv)) = picked {
+        let buf = gtk_text_view_get_buffer(editor_tv);
+        let mark = gtk_text_buffer_get_insert(buf);
+        if !mark.is_null() {
+            let mut it = GtkTextIter::default();
+            gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
+            let c = cstr(&item);
+            gtk_text_buffer_insert(buf, &mut it, c.as_ptr(), -1);
+        }
+        gtk_widget_grab_focus(editor_tv);
+    }
+}
+
+unsafe extern "C" fn on_rename_ok(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        let new_name = get_entry_text(app.main_win.rename_entry).trim().to_string();
+        app.main_win.rename_win.hide();
+        if new_name.is_empty() {
+            return;
+        }
+        let uri = app.main_win.active_doc_uri();
+        let (ln, col) = app.main_win.rename_pos;
+        if let Some(ref mut client) = app.main_win.lsp_client {
+            if let Ok(edits) = client.rename(&uri, ln, col, &new_name) {
+                if !edits.is_empty() {
+                    let src = get_text_view_text(app.main_win.editor_tv);
+                    let mut lines: Vec<String> = src.split('\n').map(String::from).collect();
+                    let mut sorted = edits;
+                    sorted.sort_by(|a, b| (b.start_line, b.start_char).cmp(&(a.start_line, a.start_char)));
+                    for ed in sorted {
+                        if let Some(l) = lines.get_mut(ed.start_line as usize) {
+                            let chars: Vec<char> = l.chars().collect();
+                            let s = (ed.start_char as usize).min(chars.len());
+                            let e = (ed.end_char as usize).min(chars.len());
+                            let prefix: String = chars[..s].iter().collect();
+                            let suffix: String = chars[e..].iter().collect();
+                            *l = format!("{}{}{}", prefix, ed.new_text, suffix);
+                        }
+                    }
+                    let updated = lines.join("\n");
+                    app.main_win.tabs.active_mut().apply_text_replace(&updated, 0, false);
+                    load_active_tab_into_view(app);
+                    lsp_notify_change(app);
+                    return;
+                }
+            }
+        }
+        // Fallback whole-word replace via assembler symbol
+        let src = get_text_view_text(app.main_win.editor_tv);
+        let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
+        let mark = gtk_text_buffer_get_insert(buf);
+        let mut off = 0usize;
+        if !mark.is_null() {
+            let mut it = GtkTextIter::default();
+            gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
+            off = gtk_text_iter_get_offset(&it).max(0) as usize;
+        }
+        let word = word_at_cursor(&src, off);
+        if !word.is_empty() {
+            if let Ok((updated, _)) = ed_ops::replace_all_matches(&src, &word, &new_name, false, false, true) {
+                app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
+                load_active_tab_into_view(app);
+                lsp_notify_change(app);
+            }
+        }
+    });
+}
+
+unsafe extern "C" fn on_rename_cancel(_w: *mut GtkWidget, _data: gpointer) {
+    with_app(|app| app.main_win.rename_win.hide());
+}
+
+unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &str) -> bool {
+    let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
+    let src = get_text_view_text(app.main_win.editor_tv);
+    let mark = gtk_text_buffer_get_insert(buf);
+    let mut off = 0usize;
+    if !mark.is_null() {
+        let mut it = GtkTextIter::default();
+        gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
+        off = gtk_text_iter_get_offset(&it).max(0) as usize;
+    }
+    let (ln1, col1) = ed_ops::line_col_from_char_offset(&src, off);
+
+    match cmd_id {
+        "edit.undo" => {
+            if app.main_win.tabs.active_mut().undo().is_some() {
+                load_active_tab_into_view(app);
+                lsp_notify_change(app);
+            }
+        }
+        "edit.redo" => {
+            if app.main_win.tabs.active_mut().redo().is_some() {
+                load_active_tab_into_view(app);
+                lsp_notify_change(app);
+            }
+        }
+        "edit.duplicateLine" => {
+            let updated = ed_ops::duplicate_line(&src, ln1);
+            app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
+            load_active_tab_into_view(app);
+            lsp_notify_change(app);
+        }
+        "edit.moveLineUp" => {
+            if let Some((updated, _, _)) = ed_ops::move_lines_up(&src, ln1, ln1) {
+                app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
+                load_active_tab_into_view(app);
+                lsp_notify_change(app);
+            }
+        }
+        "edit.moveLineDown" => {
+            if let Some((updated, _, _)) = ed_ops::move_lines_down(&src, ln1, ln1) {
+                app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
+                load_active_tab_into_view(app);
+                lsp_notify_change(app);
+            }
+        }
+        "edit.deleteLine" => {
+            let updated = ed_ops::delete_line(&src, ln1);
+            app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
+            load_active_tab_into_view(app);
+            lsp_notify_change(app);
+        }
+        "edit.joinLines" => {
+            let updated = ed_ops::join_lines(&src, ln1);
+            app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
+            load_active_tab_into_view(app);
+            lsp_notify_change(app);
+        }
+        "edit.toggleComment" => {
+            let updated = ed_ops::toggle_comment_lines(&src, ln1, ln1);
+            app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
+            load_active_tab_into_view(app);
+            lsp_notify_change(app);
+        }
+        "edit.find" => {
+            app.main_win.find_win.present();
+            gtk_widget_grab_focus(app.main_win.find_entry);
+        }
+        "edit.findNext" => perform_find_next(app),
+        "edit.gotoLine" => {
+            app.main_win.find_win.present();
+            gtk_widget_grab_focus(app.main_win.goto_entry);
+        }
+        "view.zoomIn" => {
+            app.main_win.settings.zoom_in();
+            app.main_win.apply_zoom_css();
+            app.main_win.update_editor_status();
+        }
+        "view.zoomOut" => {
+            app.main_win.settings.zoom_out();
+            app.main_win.apply_zoom_css();
+            app.main_win.update_editor_status();
+        }
+        "view.zoomReset" => {
+            app.main_win.settings.zoom_reset();
+            app.main_win.apply_zoom_css();
+            app.main_win.update_editor_status();
+        }
+        "view.toggleWrap" => {
+            app.main_win.settings.word_wrap = !app.main_win.settings.word_wrap;
+            gtk_text_view_set_wrap_mode(
+                app.main_win.editor_tv,
+                if app.main_win.settings.word_wrap { GTK_WRAP_WORD_CHAR } else { GTK_WRAP_NONE },
+            );
+            app.main_win.update_editor_status();
+        }
+        "view.commandPalette" => {
+            app.main_win.palette_is_outline = false;
+            set_entry_text(app.main_win.palette_entry, "");
+            rebuild_palette_list(app);
+            app.main_win.palette_win.present();
+            gtk_widget_grab_focus(app.main_win.palette_entry);
+        }
+        "view.outline" => {
+            app.main_win.palette_is_outline = true;
+            set_entry_text(app.main_win.palette_entry, "");
+            rebuild_palette_list(app);
+            app.main_win.palette_win.present();
+            gtk_widget_grab_focus(app.main_win.palette_entry);
+        }
+        "tab.new" => {
+            let n = app.main_win.tabs.tabs.len() + 1;
+            app.main_win
+                .tabs
+                .new_tab(&format!("untitled{}.asm", n), None, "org 100h\n\nret\n");
+            load_active_tab_into_view(app);
+            lsp_notify_open(app);
+        }
+        "tab.next" => {
+            app.main_win.tabs.switch_next();
+            load_active_tab_into_view(app);
+        }
+        "lsp.completion" => {
+            let uri = app.main_win.active_doc_uri();
+            let mut items: Vec<String> = Vec::new();
+            if let Some(ref mut client) = app.main_win.lsp_client {
+                if let Ok(list) = client.completion(&uri, (ln1 - 1) as u32, (col1 - 1) as u32) {
+                    items = list.into_iter().take(25).map(|i| i.label).collect();
+                }
+            }
+            if items.is_empty() {
+                let res = crate::assembler::assemble(&src);
+                items = res.symbols.into_iter().map(|s| s.name).take(25).collect();
+            }
+            clear_box_children(app.main_win.completion_list_box);
+            app.main_win.completion_items = items;
+            for (idx, lbl) in app.main_win.completion_items.iter().enumerate() {
+                let b = new_button(lbl);
+                gtk_box_pack_start(app.main_win.completion_list_box, b, GFALSE, GFALSE, 0);
+                connect_signal(
+                    b,
+                    "clicked",
+                    std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                        on_completion_pick,
+                    ),
+                    idx as gpointer,
+                );
+            }
+            gtk_widget_show_all(app.main_win.completion_list_box);
+            app.main_win.completion_win.present();
+        }
+        "lsp.gotoDefinition" => {
+            let uri = app.main_win.active_doc_uri();
+            let mut target_line: Option<usize> = None;
+            if let Some(ref mut client) = app.main_win.lsp_client {
+                if let Ok(Some(loc)) = client.goto_definition(&uri, (ln1 - 1) as u32, (col1 - 1) as u32) {
+                    target_line = Some(loc.line as usize + 1);
+                }
+            }
+            if target_line.is_none() {
+                let w = word_at_cursor(&src, off).to_ascii_uppercase();
+                let res = crate::assembler::assemble(&src);
+                target_line = res.symbols.iter().find(|s| s.name == w).map(|s| s.line);
+            }
+            if let Some(l1) = target_line {
+                let mut it = GtkTextIter::default();
+                gtk_text_buffer_get_iter_at_line(buf, &mut it, l1.saturating_sub(1) as libc::c_int);
+                gtk_text_buffer_select_range(buf, &it, &it);
+                gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut it, 0.1, GFALSE, 0.0, 0.0);
+                run_live_editor_check_app(app);
+                app.main_win.update_editor_status();
+            }
+        }
+        "lsp.rename" => {
+            let w = word_at_cursor(&src, off);
+            if !w.is_empty() {
+                app.main_win.rename_pos = ((ln1 - 1) as u32, (col1 - 1) as u32);
+                set_entry_text(app.main_win.rename_entry, &w);
+                app.main_win.rename_win.present();
+                gtk_widget_grab_focus(app.main_win.rename_entry);
+            }
+        }
+        "build.compileAndEmulate" | "debug.continue" => {
+            app.compile_current(true);
+        }
+        "help.context" => {
+            let word = word_at_cursor(&src, off);
+            app.help_win.open_with_query(&word);
+        }
+        "file.new" | "file.open" | "file.save" => return false,
+        _ => return false,
+    }
+    true
+}
+
+fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
+    let ctrl = (st & (1 << 2)) != 0 || crate::platform::is_primary_mod(st);
+    let shift = (st & (1 << 0)) != 0;
+    let alt = (st & (1 << 3)) != 0;
+    let name = match kv {
+        0xFFBE => "f1",
+        0xFFBF => "f2",
+        0xFFC0 => "f3",
+        0xFFC2 => "f5",
+        0xFFC9 => "f12",
+        0xFF52 => "up",
+        0xFF54 => "down",
+        0xFF09 | 0xFE20 => "tab",
+        0x20 => "space",
+        0x2B => "+",
+        0x3D => "=",
+        0x2D => "-",
+        0x30 => "0",
+        0x2F => "/",
+        v if (b'a' as u32..=b'z' as u32).contains(&v) => {
+            return Some(KeyStroke::new(&((v as u8 as char).to_string()), ctrl, shift, alt));
+        }
+        v if (b'A' as u32..=b'Z' as u32).contains(&v) => {
+            return Some(KeyStroke::new(&(((v + 32) as u8 as char).to_string()), ctrl, shift, alt));
+        }
+        _ => return None,
+    };
+    Some(KeyStroke::new(name, ctrl, shift, alt))
+}
+
 unsafe extern "C" fn on_editor_key_press(
     _widget: *mut GtkWidget,
     ev: *mut GdkEventKey,
@@ -1497,87 +2656,34 @@ unsafe extern "C" fn on_editor_key_press(
 ) -> gboolean {
     let kv = (*ev).keyval;
     let st = (*ev).state;
-    // GDK_KEY_F1 = 0xFFBE -> open context-sensitive 8086 Help for word under cursor
-    if kv == 0xFFBE {
+    if let Some(ks) = gdk_keyval_to_keystroke(kv, st) {
+        let mut matched_cmd: Option<&'static str> = None;
         with_app(|app| {
-            let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
-            let src = get_text_view_text(app.main_win.editor_tv);
-            let mark = gtk_text_buffer_get_insert(buf);
-            let mut word = String::new();
-            if !mark.is_null() {
-                let mut iter = GtkTextIter::default();
-                gtk_text_buffer_get_iter_at_mark(buf, &mut iter, mark);
-                let off = gtk_text_iter_get_offset(&iter).max(0) as usize;
-                let chars: Vec<char> = src.chars().collect();
-                let mut s = off.min(chars.len());
-                while s > 0 && (chars[s - 1].is_ascii_alphanumeric() || chars[s - 1] == '_') {
-                    s -= 1;
-                }
-                let mut e = off.min(chars.len());
-                while e < chars.len() && (chars[e].is_ascii_alphanumeric() || chars[e] == '_') {
-                    e += 1;
-                }
-                if s < e {
-                    word = chars[s..e].iter().collect();
-                }
+            let ctx = WhenContext::default();
+            if let KeyResolveResult::Matched(cmd_id) = app.main_win.keymap.resolve(&[ks], &ctx) {
+                matched_cmd = Some(cmd_id);
             }
-            app.help_win.open_with_query(&word);
         });
-        return GTRUE;
-    }
-    // GDK_KEY_F3 = 0xFFC0 -> Find Next
-    if kv == 0xFFC0 {
-        with_app(|app| perform_find_next(app));
-        return GTRUE;
-    }
-    // GDK_KEY_F5 = 0xFFC2 -> Compile & Emulate
-    if kv == 0xFFC2 {
-        handle_main_cmd(5);
-        return GTRUE;
-    }
-    if crate::platform::is_primary_mod(st) {
-        let lower = if (b'A' as u32..=b'Z' as u32).contains(&kv) {
-            kv + 32
-        } else {
-            kv
-        };
-        match lower {
-            0x66 | 0x68 => {
-                // Ctrl/Cmd+F or H -> Find/Replace
-                handle_main_cmd(40);
+        if let Some(cmd_id) = matched_cmd {
+            if cmd_id == "file.new" {
+                handle_main_cmd(0);
                 return GTRUE;
             }
-            0x67 => {
-                // Ctrl/Cmd+G -> Go to Line
-                handle_main_cmd(42);
-                return GTRUE;
-            }
-            0x2F => {
-                // Ctrl/Cmd+/ -> Comment Block
-                handle_main_cmd(43);
-                return GTRUE;
-            }
-            0x71 if (st & (1 << 2)) != 0 => {
-                // Ctrl+Q (Control only, preserve Cmd+Q on macOS) -> Comment Block
-                handle_main_cmd(43);
-                return GTRUE;
-            }
-            0x77 => {
-                // Ctrl/Cmd+W -> Uncomment Block
-                handle_main_cmd(44);
-                return GTRUE;
-            }
-            0x73 => {
-                // Ctrl/Cmd+S -> Save
-                handle_main_cmd(2);
-                return GTRUE;
-            }
-            0x6F => {
-                // Ctrl/Cmd+O -> Open
+            if cmd_id == "file.open" {
                 handle_main_cmd(1);
                 return GTRUE;
             }
-            _ => {}
+            if cmd_id == "file.save" {
+                handle_main_cmd(2);
+                return GTRUE;
+            }
+            let mut ran = false;
+            with_app_mut(|app| {
+                ran = execute_editor_command(app, cmd_id);
+            });
+            if ran {
+                return GTRUE;
+            }
         }
     }
     GFALSE
@@ -1601,7 +2707,18 @@ unsafe extern "C" fn on_editor_mark_set(
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_inactive_line_errors, line_char_range};
+    use super::{filter_inactive_line_errors, line_char_range, normalize_tab_title};
+
+    #[test]
+    fn normalize_tab_title_appends_asm_when_missing() {
+        assert_eq!(normalize_tab_title("deneme"), Some("deneme.asm".to_string()));
+        assert_eq!(normalize_tab_title("  deneme. "), Some("deneme.asm".to_string()));
+        assert_eq!(normalize_tab_title("deneme.asm"), Some("deneme.asm".to_string()));
+        assert_eq!(normalize_tab_title("deneme.ASM"), Some("deneme.ASM".to_string()));
+        assert_eq!(normalize_tab_title("lib.inc"), Some("lib.inc".to_string()));
+        assert_eq!(normalize_tab_title(""), None);
+        assert_eq!(normalize_tab_title("..."), None);
+    }
 
     #[test]
     fn line_char_range_finds_trimmed_span() {
