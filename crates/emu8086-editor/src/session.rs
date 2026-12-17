@@ -5,7 +5,47 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::recording::MAX_FILE_BYTES;
 use crate::{EditorSettings, EditorTab, Recording, Selection, TabManager};
+
+/// Stored file histories kept; the least recently saved ones are dropped.
+pub const MAX_STORED_HISTORIES: usize = 50;
+
+/// Reads a text file, refusing one over `MAX_FILE_BYTES` before it is loaded into memory.
+pub fn read_capped(path: &std::path::Path) -> Result<String, String> {
+    let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if len > MAX_FILE_BYTES {
+        return Err(format!("file is too large ({} MiB, limit {} MiB)", len >> 20, MAX_FILE_BYTES >> 20));
+    }
+    std::fs::read_to_string(path).map_err(|e| e.to_string())
+}
+
+/// Stores a history under `path`, stamped with the time so the oldest can be evicted.
+pub fn insert_history(map: &mut BTreeMap<String, Value>, path: &str, mut v: Value) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("saved_ms".into(), now.into());
+    }
+    map.insert(path.to_string(), v);
+    trim_histories(map);
+}
+
+/// Drops histories over the per-recording caps, then the least recently stored beyond the limit.
+pub fn trim_histories(map: &mut BTreeMap<String, Value>) {
+    map.retain(|_, v| Recording::from_value(v).is_ok());
+    while map.len() > MAX_STORED_HISTORIES {
+        let oldest = map
+            .iter()
+            .min_by_key(|(_, v)| v.get("saved_ms").and_then(Value::as_u64).unwrap_or(0))
+            .map(|(k, _)| k.clone());
+        match oldest {
+            Some(k) => map.remove(&k),
+            None => break,
+        };
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -31,7 +71,12 @@ pub struct Session {
 
 impl Session {
     pub fn from_json(json: &str) -> Option<Self> {
-        serde_json::from_str(json).ok()
+        if json.len() as u64 > MAX_FILE_BYTES {
+            return None;
+        }
+        let mut s: Self = serde_json::from_str(json).ok()?;
+        trim_histories(&mut s.histories);
+        Some(s)
     }
 
     pub fn to_json(&self) -> String {
@@ -54,7 +99,7 @@ impl Session {
             }
             let history = (!dirty).then(|| tab.recording.to_value(&tab.title));
             if let (Some(path), Some(h)) = (&tab.path, &history) {
-                histories.insert(path.clone(), h.clone());
+                insert_history(&mut histories, path, h.clone());
             }
             out.push(SessionTab {
                 title: tab.title.clone(),
@@ -64,6 +109,7 @@ impl Session {
                 history: if tab.path.is_none() { history } else { None },
             });
         }
+        trim_histories(&mut histories);
         Self { tabs: out, active, settings: settings.clone(), histories }
     }
 

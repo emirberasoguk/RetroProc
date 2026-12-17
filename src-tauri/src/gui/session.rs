@@ -105,7 +105,8 @@ unsafe fn finish_quit() {
 
 /// Brings back the last session's tabs and editor settings, then starts crash recovery.
 pub unsafe fn restore_on_startup() {
-    let session = std::fs::read_to_string(session_path())
+    // Oversized files are ignored (the app starts with a fresh session).
+    let session = emu8086_editor::session::read_capped(&session_path())
         .ok()
         .and_then(|s| Session::from_json(&s));
     if let Some(session) = session {
@@ -132,7 +133,7 @@ pub unsafe fn restore_on_startup() {
 
 unsafe extern "C" fn on_recovery_prompt(_data: gpointer) -> gboolean {
     let path = recovery_path();
-    let tabs: Vec<SessionTab> = std::fs::read_to_string(&path)
+    let tabs: Vec<SessionTab> = emu8086_editor::session::read_capped(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
@@ -184,7 +185,9 @@ unsafe extern "C" fn on_recovery_tick(_data: gpointer) -> gboolean {
                 return;
             }
             let path = recovery_path();
-            let ok = if snap == "[]" {
+            let ok = if snap.len() as u64 > emu8086_editor::recording::MAX_FILE_BYTES {
+                true // too big to be read back; skip instead of writing a file that is refused
+            } else if snap == "[]" {
                 std::fs::remove_file(&path).is_ok() || !path.exists()
             } else {
                 let _ = std::fs::create_dir_all(crate::platform::config_dir());

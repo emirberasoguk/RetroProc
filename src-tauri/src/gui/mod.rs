@@ -495,11 +495,35 @@ impl NativeGuiApp {
             gtk_text_iter_forward_to_line_end(&mut e);
             gtk_text_buffer_apply_tag_by_name(buf, tag.as_ptr(), &s, &e);
             if self.editor_exec_line.get() != Some(ln) {
-                gtk_text_view_scroll_to_iter(tv, &mut s, 0.1, GFALSE, 0.0, 0.0);
+                // Scrolled in an idle callback, once the new tag has been laid out; an immediate
+                // scroll used estimated line heights and could leave the line half visible.
+                EXEC_SCROLL_LINE.with(|c| c.set(Some(ln)));
+                g_idle_add(on_scroll_exec_line_idle, std::ptr::null_mut());
             }
         }
         self.editor_exec_line.set(line);
     }
+}
+
+thread_local! {
+    static EXEC_SCROLL_LINE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Brings the executing line fully into view with a margin; does nothing if it already is.
+unsafe extern "C" fn on_scroll_exec_line_idle(_data: gpointer) -> gboolean {
+    if let Some(ln) = EXEC_SCROLL_LINE.with(|c| c.take()) {
+        with_app(|app| {
+            let tv = app.main_win.editor_tv;
+            if tv.is_null() || app.editor_exec_line.get() != Some(ln) {
+                return;
+            }
+            let buf = gtk_text_view_get_buffer(tv);
+            let mut it = GtkTextIter::default();
+            gtk_text_buffer_get_iter_at_line(buf, &mut it, (ln - 1) as libc::c_int);
+            gtk_text_view_scroll_to_iter(tv, &mut it, 0.1, GFALSE, 0.0, 0.0);
+        });
+    }
+    GFALSE
 }
 
 unsafe extern "C" fn on_clear_highlights_tick(_data: gpointer) -> gboolean {

@@ -2479,7 +2479,11 @@ unsafe extern "C" fn on_tab_close_clicked(_w: *mut GtkWidget, _data: gpointer) {
         // A saved file keeps its code history for the next time it is opened.
         if let Some(tab) = app.main_win.tabs.tabs.get(idx).filter(|t| !t.is_dirty()) {
             if let Some(path) = &tab.path {
-                app.main_win.saved_histories.insert(path.clone(), tab.recording.to_value(&tab.title));
+                emu8086_editor::session::insert_history(
+                    &mut app.main_win.saved_histories,
+                    path,
+                    tab.recording.to_value(&tab.title),
+                );
             }
         }
         if app.main_win.tabs.close_tab(idx) {

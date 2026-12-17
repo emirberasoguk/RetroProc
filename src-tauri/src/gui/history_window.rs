@@ -554,8 +554,7 @@ unsafe extern "C" fn on_open_json(_w: *mut GtkWidget, _data: gpointer) {
     let Some(path) = chosen else {
         return;
     };
-    let loaded = std::fs::read_to_string(&path)
-        .map_err(|e| e.to_string())
+    let loaded = emu8086_editor::session::read_capped(std::path::Path::new(&path))
         .and_then(|json| Recording::from_json(&json));
     match loaded {
         Ok((title, rec)) => with_app_mut(|app| {

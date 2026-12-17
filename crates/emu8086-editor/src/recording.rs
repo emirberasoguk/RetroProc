@@ -13,6 +13,12 @@ const LIKELY_PASTE_CHARS: usize = 20;
 /// enough that a short UI stall, which squeezes queued keys together, does not trigger it.
 const BURST_GAP_MS: u64 = 30;
 const BURST_CHARS: usize = 40;
+/// A recording keeps at most this many events; older ones are folded into `initial`.
+pub const MAX_EVENTS: usize = 20_000;
+/// ... and at most this many bytes of inserted text in its events.
+pub const MAX_INSERTED_BYTES: usize = 4 * 1024 * 1024;
+/// Stored recordings and session files larger than this are refused before they are read.
+pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// Pauses are shortened to this during playback.
 const MAX_PLAYBACK_GAP_MS: u64 = 2_000;
 
@@ -71,6 +77,7 @@ pub struct Recording {
     clock: Instant,
     action_start: usize,
     relabels: usize,
+    inserted_bytes: usize,
 }
 
 impl Recording {
@@ -84,7 +91,26 @@ impl Recording {
             clock: Instant::now(),
             action_start: 0,
             relabels: 0,
+            inserted_bytes: 0,
         }
+    }
+
+    /// Folds the oldest events into `initial` once a cap is exceeded (down to 3/4 of it, so the
+    /// O(n) fold is not repeated on every keystroke). Replay of the rest still ends at the current text.
+    fn enforce_limits(&mut self) {
+        if self.events.len() <= MAX_EVENTS && self.inserted_bytes <= MAX_INSERTED_BYTES {
+            return;
+        }
+        let (mut n, mut bytes, mut k) = (self.events.len(), self.inserted_bytes, 0);
+        while k < self.events.len() && (n > MAX_EVENTS * 3 / 4 || bytes > MAX_INSERTED_BYTES * 3 / 4) {
+            bytes -= self.events[k].inserted.len();
+            n -= 1;
+            k += 1;
+        }
+        self.initial = self.text_at(k);
+        self.events.drain(..k);
+        self.action_start = self.action_start.saturating_sub(k);
+        self.inserted_bytes = bytes;
     }
 
     /// `cursor` is the caret after the edit. It settles which of several equal diffs really
@@ -116,13 +142,10 @@ impl Recording {
         if pos == old.len() && pos == new.len() {
             return;
         }
-        self.events.push(EditEvent {
-            t_ms,
-            source,
-            pos,
-            removed: old[pos..].iter().collect(),
-            inserted: new[pos..].iter().collect(),
-        });
+        let inserted: String = new[pos..].iter().collect();
+        self.inserted_bytes += inserted.len();
+        self.events.push(EditEvent { t_ms, source, pos, removed: old[pos..].iter().collect(), inserted });
+        self.enforce_limits();
     }
 
     /// Marks the start of one user action (a keystroke, a paste, a drop).
@@ -141,6 +164,7 @@ impl Recording {
         let cursor = last.pos + last.inserted.chars().count();
         let (before, after) = (self.text_at(start), self.text_at(self.events.len()));
         self.events.truncate(start);
+        self.inserted_bytes = self.events.iter().map(|e| e.inserted.len()).sum();
         self.record_at(t_ms, &before, &after, Some(cursor), source);
         self.action_start = self.events.len();
         self.relabels += 1;
@@ -227,6 +251,9 @@ impl Recording {
 
     /// Reads back what `to_json` wrote. Returns the stored title and the recording.
     pub fn from_json(json: &str) -> Result<(String, Self), String> {
+        if json.len() as u64 > MAX_FILE_BYTES {
+            return Err("code history file is too large".into());
+        }
         let v: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
         Self::from_value(&v)
     }
@@ -251,6 +278,10 @@ impl Recording {
             events: Vec<Ev>,
         }
         let doc = Doc::deserialize(v).map_err(|e| e.to_string())?;
+        let bytes: usize = doc.events.iter().map(|e| e.inserted.len()).sum();
+        if doc.events.len() > MAX_EVENTS || bytes > MAX_INSERTED_BYTES {
+            return Err("code history has too many events".into());
+        }
         if doc.format != "emu8086-code-history" {
             return Err("not an emu8086 code history file".into());
         }
@@ -290,6 +321,7 @@ impl Recording {
                 clock,
                 action_start: n,
                 relabels: 0,
+                inserted_bytes: bytes,
             },
         ))
     }

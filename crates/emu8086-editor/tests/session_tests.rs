@@ -91,3 +91,75 @@ fn recovery_snapshot_has_only_dirty_tabs() {
     assert_eq!(snap.len(), 1);
     assert_eq!(snap[0].text.as_deref(), Some("draft"));
 }
+
+#[test]
+fn recording_folds_oldest_events_when_over_the_event_cap() {
+    use emu8086_editor::recording::MAX_EVENTS;
+    let mut rec = Recording::new("");
+    let mut text = String::new();
+    for i in 0..MAX_EVENTS + 5 {
+        let before = text.clone();
+        text.push('a');
+        rec.record_at(i as u64, &before, &text, Some(text.len()), EditSource::User);
+    }
+    assert!(rec.events.len() <= MAX_EVENTS);
+    assert!(rec.events.len() > MAX_EVENTS / 2);
+    // The folded start plus the kept events still replays to the current text.
+    assert_eq!(rec.text_at(rec.events.len()), text);
+    assert_eq!(rec.initial.len() + rec.events.len(), text.len());
+}
+
+#[test]
+fn recording_folds_when_over_the_byte_cap() {
+    use emu8086_editor::recording::MAX_INSERTED_BYTES;
+    let mut rec = Recording::new("");
+    let mut text = String::new();
+    let chunk = "x".repeat(MAX_INSERTED_BYTES / 4);
+    for i in 0..6 {
+        let before = text.clone();
+        text.push_str(&chunk);
+        rec.record_at(i, &before, &text, Some(text.len()), EditSource::Paste);
+    }
+    assert!(rec.events.len() < 6);
+    assert_eq!(rec.text_at(rec.events.len()), text);
+}
+
+#[test]
+fn oversized_recordings_are_refused_on_load() {
+    use emu8086_editor::recording::MAX_EVENTS;
+    let ev = serde_json::json!({"t_ms":0,"kind":"typed","pos":0,"removed":"","inserted":""});
+    let doc = serde_json::json!({
+        "format": "emu8086-code-history", "initial_text": "",
+        "events": vec![ev; MAX_EVENTS + 1],
+    });
+    assert!(Recording::from_json(&doc.to_string()).is_err());
+}
+
+#[test]
+fn stored_histories_keep_the_most_recent_and_drop_oversized() {
+    use emu8086_editor::session::{insert_history, MAX_STORED_HISTORIES};
+    let mut map = BTreeMap::new();
+    for i in 0..MAX_STORED_HISTORIES + 3 {
+        let v = Recording::new("x").to_value("t");
+        insert_history(&mut map, &format!("f{i:03}"), v);
+        // Distinct stamps so eviction order is deterministic.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(map.len(), MAX_STORED_HISTORIES);
+    assert!(!map.contains_key("f000") && !map.contains_key("f002") && map.contains_key("f003"));
+    map.insert("bad".into(), serde_json::json!({"format": "emu8086-code-history"}));
+    emu8086_editor::session::trim_histories(&mut map);
+    assert!(!map.contains_key("bad"));
+}
+
+#[test]
+fn oversized_files_are_refused_before_reading() {
+    use emu8086_editor::recording::MAX_FILE_BYTES;
+    let path = std::env::temp_dir().join(format!("emu8086_big_{}.json", std::process::id()));
+    let f = std::fs::File::create(&path).unwrap();
+    f.set_len(MAX_FILE_BYTES + 1).unwrap(); // sparse, nothing is really written
+    let err = emu8086_editor::session::read_capped(&path).unwrap_err();
+    std::fs::remove_file(&path).ok();
+    assert!(err.contains("too large"));
+    assert!(Session::from_json(&" ".repeat(MAX_FILE_BYTES as usize + 1)).is_none());
+}
