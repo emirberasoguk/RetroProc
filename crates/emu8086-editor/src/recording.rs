@@ -2,10 +2,10 @@
 //!
 //! Unlike `History`, nothing is merged or dropped here: undo is recorded as one more edit.
 
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ropey::Rope;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A single insertion this long, arriving without a paste signal, was not typed.
 const LIKELY_PASTE_CHARS: usize = 20;
@@ -28,7 +28,7 @@ pub enum EditSource {
 }
 
 /// How an edit is presented, after looking at its size, speed and origin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EditKind {
     Typed,
@@ -222,6 +222,79 @@ impl Recording {
     }
 
     pub fn to_json(&self, title: &str) -> String {
+        serde_json::to_string_pretty(&self.to_value(title)).unwrap_or_default()
+    }
+
+    /// Reads back what `to_json` wrote. Returns the stored title and the recording.
+    pub fn from_json(json: &str) -> Result<(String, Self), String> {
+        let v: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        Self::from_value(&v)
+    }
+
+    pub fn from_value(v: &serde_json::Value) -> Result<(String, Self), String> {
+        #[derive(Deserialize)]
+        struct Ev {
+            t_ms: u64,
+            kind: EditKind,
+            pos: usize,
+            removed: String,
+            inserted: String,
+        }
+        #[derive(Deserialize)]
+        struct Doc {
+            format: String,
+            #[serde(default)]
+            title: String,
+            #[serde(default)]
+            started_unix_ms: u64,
+            initial_text: String,
+            events: Vec<Ev>,
+        }
+        let doc = Doc::deserialize(v).map_err(|e| e.to_string())?;
+        if doc.format != "emu8086-code-history" {
+            return Err("not an emu8086 code history file".into());
+        }
+        // Check every event against the text so a hand-edited file cannot panic the replay.
+        let mut text: Vec<char> = doc.initial_text.chars().collect();
+        let mut events = Vec::with_capacity(doc.events.len());
+        for (i, ev) in doc.events.into_iter().enumerate() {
+            let removed: Vec<char> = ev.removed.chars().collect();
+            let end = ev.pos + removed.len();
+            if end > text.len() || text[ev.pos..end] != removed[..] {
+                return Err(format!("event {} does not match the text", i + 1));
+            }
+            text.splice(ev.pos..end, ev.inserted.chars());
+            // The kind is re-derived on replay; only the editor's own signal is kept.
+            let source = match ev.kind {
+                EditKind::Typed | EditKind::Deleted | EditKind::LikelyPasted => EditSource::User,
+                EditKind::Pasted | EditKind::OwnPaste => EditSource::Paste,
+                EditKind::Completion => EditSource::Completion,
+                EditKind::Command => EditSource::Command,
+                EditKind::Undo => EditSource::Undo,
+                EditKind::Redo => EditSource::Redo,
+            };
+            events.push(EditEvent { t_ms: ev.t_ms, source, pos: ev.pos, removed: ev.removed, inserted: ev.inserted });
+        }
+        // New edits continue after the last stored one instead of starting again at 0.
+        let last_ms = events.last().map_or(0, |e| e.t_ms);
+        let clock = Instant::now()
+            .checked_sub(Duration::from_millis(last_ms + 1_000))
+            .unwrap_or_else(Instant::now);
+        let n = events.len();
+        Ok((
+            doc.title,
+            Self {
+                started_unix_ms: doc.started_unix_ms,
+                initial: doc.initial_text,
+                events,
+                clock,
+                action_start: n,
+                relabels: 0,
+            },
+        ))
+    }
+
+    pub fn to_value(&self, title: &str) -> serde_json::Value {
         let mut replay = Replay::default();
         replay.seek(self, self.events.len());
         let events: Vec<_> = self
@@ -239,7 +312,7 @@ impl Recording {
             })
             .collect();
         let [typed, pasted, likely, tool, initial] = Self::origin_counts(&replay).map(|(_, n)| n);
-        let doc = serde_json::json!({
+        serde_json::json!({
             "format": "emu8086-code-history",
             "version": 1,
             "title": title,
@@ -254,8 +327,7 @@ impl Recording {
                 "editor_command": tool,
                 "initial": initial,
             },
-        });
-        serde_json::to_string_pretty(&doc).unwrap_or_default()
+        })
     }
 }
 

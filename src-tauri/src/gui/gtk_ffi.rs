@@ -411,6 +411,7 @@ extern "C" {
     pub fn gtk_file_chooser_set_current_name(chooser: *mut c_void, name: *const c_char);
     pub fn gtk_file_chooser_set_do_overwrite_confirmation(chooser: *mut c_void, confirm: gboolean);
     pub fn gtk_dialog_run(dialog: *mut c_void) -> c_int;
+    pub fn gtk_dialog_add_button(dialog: *mut c_void, text: *const c_char, response_id: c_int) -> *mut GtkWidget;
     pub fn gtk_message_dialog_new(
         parent: *mut GtkWindow,
         flags: c_int,
@@ -452,6 +453,22 @@ pub unsafe fn show_error_dialog(parent: *mut GtkWindow, title: &str, message: &s
     gtk_window_set_title(dlg, ttl.as_ptr());
     gtk_dialog_run(dlg);
     gtk_widget_destroy(dlg);
+}
+
+/// Modal question with custom buttons `(label, response)`. Returns the response, or -1 when the
+/// dialog was closed without a choice.
+pub unsafe fn ask_dialog(parent: *mut GtkWindow, title: &str, message: &str, buttons: &[(&str, c_int)]) -> c_int {
+    let fmt = cstr("%s");
+    let msg = cstr(message);
+    // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_QUESTION = 2, GTK_BUTTONS_NONE = 0
+    let dlg = gtk_message_dialog_new(parent, 1, 2, 0, fmt.as_ptr(), msg.as_ptr());
+    gtk_window_set_title(dlg, cstr(title).as_ptr());
+    for (label, id) in buttons {
+        gtk_dialog_add_button(dlg, cstr(label).as_ptr(), *id);
+    }
+    let r = gtk_dialog_run(dlg);
+    gtk_widget_destroy(dlg);
+    if buttons.iter().any(|(_, id)| *id == r) { r } else { -1 }
 }
 
 #[link(name = "gdk-3")]

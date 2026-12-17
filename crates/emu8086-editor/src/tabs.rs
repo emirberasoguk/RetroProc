@@ -100,7 +100,7 @@ impl EditorTab {
 
 #[derive(Debug)]
 pub struct TabManager {
-    next_id: usize,
+    pub(crate) next_id: usize,
     pub tabs: Vec<EditorTab>,
     pub active_idx: usize,
 }

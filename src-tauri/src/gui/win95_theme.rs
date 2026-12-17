@@ -463,6 +463,15 @@ impl Win95Window {
                 ),
                 std::ptr::null_mut(),
             );
+            connect_signal(
+                win,
+                "delete-event",
+                std::mem::transmute::<
+                    unsafe extern "C" fn(*mut GtkWidget, *mut c_void, gpointer) -> gboolean,
+                    GCallback,
+                >(on_main_delete),
+                std::ptr::null_mut(),
+            );
         } else {
             connect_signal(
                 win,
@@ -578,7 +587,7 @@ unsafe extern "C" fn on_maximize_clicked(_btn: *mut GtkWidget, data: gpointer) {
 unsafe extern "C" fn on_close_clicked(_btn: *mut GtkWidget, data: gpointer) {
     let st = &*(data as *const Win95CtrlState);
     if st.is_main {
-        gtk_main_quit();
+        crate::gui::session::request_quit();
     } else {
         st.is_minimized.set(false);
         gtk_widget_hide(st.window);
@@ -616,6 +625,12 @@ unsafe extern "C" fn on_titlebar_press(
 
 unsafe extern "C" fn on_main_destroy(_w: *mut GtkWidget, _data: gpointer) {
     gtk_main_quit();
+}
+
+/// Closing the main window asks about unsaved tabs first; it quits only when the user agrees.
+unsafe extern "C" fn on_main_delete(_w: *mut GtkWidget, _ev: *mut c_void, _data: gpointer) -> gboolean {
+    crate::gui::session::request_quit();
+    GTRUE
 }
 
 unsafe extern "C" fn on_subwindow_delete(

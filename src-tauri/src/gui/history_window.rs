@@ -4,6 +4,7 @@ use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
 use emu8086_editor::{EditKind, EditorTab, Origin, Recording, Replay, TabManager};
+use std::rc::Rc;
 use std::time::Instant;
 
 const SPEEDS: [(&str, f64); 5] = [("1x", 1.0), ("2x", 2.0), ("4x", 4.0), ("8x", 8.0), ("16x", 16.0)];
@@ -32,6 +33,8 @@ pub struct HistoryWindow {
     full: Replay,
     timeline: String,
     rows: Vec<Row>,
+    /// A history opened from a JSON file, shown instead of a tab until Live is turned back on.
+    loaded: Option<(String, Rc<Recording>)>,
 }
 
 /// Consecutive events `start..end` shown as one timeline line.
@@ -184,11 +187,12 @@ impl HistoryWindow {
         let live_cb = gtk_check_button_new_with_label(cstr("Live").as_ptr());
         gtk_widget_set_tooltip_text(live_cb, cstr("Follow the code as it is being written").as_ptr());
         let export_btn = new_button("Export JSON...");
+        let open_btn = new_button("Open JSON...");
         for w in [play_btn, speed_combo] {
             gtk_box_pack_start(bar, w, GFALSE, GFALSE, 1);
         }
         gtk_box_pack_start(bar, slider, GTRUE, GTRUE, 2);
-        for w in [time_lbl, live_cb, export_btn] {
+        for w in [time_lbl, live_cb, open_btn, export_btn] {
             gtk_box_pack_start(bar, w, GFALSE, GFALSE, 2);
         }
         gtk_box_pack_start(win.content_box, bar, GFALSE, GFALSE, 0);
@@ -225,6 +229,7 @@ impl HistoryWindow {
         connect(live_cb, "toggled", on_live_toggled);
         connect(slider, "value-changed", on_slider);
         connect(export_btn, "clicked", on_export);
+        connect(open_btn, "clicked", on_open_json);
         connect_signal(
             gtk_text_view_get_buffer(timeline_tv),
             "mark-set",
@@ -254,6 +259,7 @@ impl HistoryWindow {
             full: Replay::default(),
             timeline: String::new(),
             rows: Vec::new(),
+            loaded: None,
         }
     }
 
@@ -269,18 +275,38 @@ impl HistoryWindow {
         tabs.tabs.iter().find(|t| t.id == self.tab_id).unwrap_or_else(|| tabs.active())
     }
 
+    /// Title and recording on screen: the opened file, or the tab.
+    fn source<'a>(&'a self, tabs: &'a TabManager) -> (&'a str, &'a Recording) {
+        match &self.loaded {
+            Some((title, rec)) => (title, rec),
+            None => {
+                let tab = self.tab(tabs);
+                (&tab.title, &tab.recording)
+            }
+        }
+    }
+
     /// Redraws everything. Does nothing while the window is closed.
     pub unsafe fn refresh(&mut self, tabs: &TabManager) {
         if !self.win.is_visible() {
             return;
         }
-        // Live view follows the active tab; a replay stays on its tab until that tab is closed.
-        let tab = if self.live { tabs.active() } else { self.tab(tabs) };
-        if tab.id != self.tab_id {
-            self.tab_id = tab.id;
-            self.playing = false;
+        if self.live {
+            self.loaded = None;
         }
-        let rec = &tab.recording;
+        let loaded = self.loaded.clone();
+        let (title, rec) = match &loaded {
+            Some((title, rec)) => (format!("{title} (opened from file)"), &**rec),
+            None => {
+                // Live view follows the active tab; a replay stays on its tab until that tab is closed.
+                let tab = if self.live { tabs.active() } else { self.tab(tabs) };
+                if tab.id != self.tab_id {
+                    self.tab_id = tab.id;
+                    self.playing = false;
+                }
+                (tab.title.clone(), &tab.recording)
+            }
+        };
         let times = rec.playback_times();
         let total = times.last().copied().unwrap_or(0) as f64;
         if self.live || self.play_ms >= total {
@@ -310,7 +336,7 @@ impl HistoryWindow {
             self.summary_lbl,
             &format!(
                 "{}  |  Current code: typed {}%, pasted {}%, likely pasted {}%, editor command {}%, there at the start {}%",
-                tab.title, typed, pasted, likely, tool, initial
+                title, typed, pasted, likely, tool, initial
             ),
         );
     }
@@ -384,7 +410,7 @@ unsafe extern "C" fn on_play(_w: *mut GtkWidget, _data: gpointer) {
         if h.playing {
             h.playing = false;
         } else {
-            let times = h.tab(&app.main_win.tabs).recording.playback_times();
+            let times = h.source(&app.main_win.tabs).1.playback_times();
             let Some(&total) = times.last() else {
                 return;
             };
@@ -432,7 +458,7 @@ unsafe extern "C" fn on_live_toggled(_w: *mut GtkWidget, _data: gpointer) {
 unsafe extern "C" fn on_slider(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
         let h = &mut app.history_win;
-        let times = h.tab(&app.main_win.tabs).recording.playback_times();
+        let times = h.source(&app.main_win.tabs).1.playback_times();
         let total = times.last().copied().unwrap_or(0) as f64;
         h.live = false;
         h.play_ms = gtk_range_get_value(h.slider) / SLIDER_MAX * total;
@@ -452,7 +478,7 @@ unsafe extern "C" fn on_timeline_mark_set(
     let line = gtk_text_iter_get_line(iter).max(0) as usize;
     with_app_mut(|app| {
         let h = &mut app.history_win;
-        let times = h.tab(&app.main_win.tabs).recording.playback_times();
+        let times = h.source(&app.main_win.tabs).1.playback_times();
         // Line 0 is the opening text, before any event.
         let target = line.checked_sub(1).and_then(|r| h.rows.get(r)).map(|r| times[r.start] as f64);
         h.live = false;
@@ -465,8 +491,8 @@ unsafe extern "C" fn on_export(_w: *mut GtkWidget, _data: gpointer) {
     let mut export: Option<(*mut GtkWidget, String, String)> = None;
     with_app(|app| {
         let h = &app.history_win;
-        let tab = h.tab(&app.main_win.tabs);
-        export = Some((h.win.window, tab.title.clone(), tab.recording.to_json(&tab.title)));
+        let (title, rec) = h.source(&app.main_win.tabs);
+        export = Some((h.win.window, title.to_string(), rec.to_json(title)));
     });
     let Some((parent, title, json)) = export else {
         return;
@@ -500,6 +526,48 @@ unsafe extern "C" fn on_export(_w: *mut GtkWidget, _data: gpointer) {
             }),
             Err(e) => show_error_dialog(parent, "Export Error", &e.to_string()),
         }
+    }
+}
+
+unsafe extern "C" fn on_open_json(_w: *mut GtkWidget, _data: gpointer) {
+    let mut parent = std::ptr::null_mut();
+    with_app(|app| parent = app.history_win.win.window);
+    let dlg = gtk_file_chooser_dialog_new(
+        cstr("Open Code History").as_ptr(),
+        parent,
+        GTK_FILE_CHOOSER_ACTION_OPEN,
+        cstr("Cancel").as_ptr(),
+        GTK_RESPONSE_CANCEL,
+        cstr("Open").as_ptr(),
+        GTK_RESPONSE_ACCEPT,
+        std::ptr::null::<libc::c_char>(),
+    );
+    let mut chosen: Option<String> = None;
+    if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+        let p = gtk_file_chooser_get_filename(dlg);
+        if !p.is_null() {
+            chosen = Some(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+            g_free(p as gpointer);
+        }
+    }
+    gtk_widget_destroy(dlg);
+    let Some(path) = chosen else {
+        return;
+    };
+    let loaded = std::fs::read_to_string(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|json| Recording::from_json(&json));
+    match loaded {
+        Ok((title, rec)) => with_app_mut(|app| {
+            let h = &mut app.history_win;
+            let title = if title.is_empty() { path.clone() } else { title };
+            h.loaded = Some((title, Rc::new(rec)));
+            h.live = false;
+            h.playing = false;
+            h.play_ms = 0.0;
+            h.refresh(&app.main_win.tabs);
+        }),
+        Err(e) => show_error_dialog(parent, "Open Code History", &format!("{path}: {e}")),
     }
 }
 

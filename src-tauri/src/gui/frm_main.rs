@@ -98,6 +98,8 @@ pub struct MainWindow {
     pub zoom_css_provider: *mut GtkCssProvider,
     pub tabs: TabManager,
     pub settings: EditorSettings,
+    /// Code history of files, keyed by path, kept across restarts.
+    pub saved_histories: std::collections::BTreeMap<String, serde_json::Value>,
     pub commands: CommandRegistry,
     pub keymap: KeyTrie,
     pub editor_syncing: bool,
@@ -582,6 +584,7 @@ impl MainWindow {
             zoom_css_provider,
             tabs: TabManager::with_initial("hello.asm", DEFAULT_SOURCE),
             settings: EditorSettings::default(),
+            saved_histories: Default::default(),
             commands: CommandRegistry::default_ide_registry(),
             keymap: KeyTrie::default_ide_keymap(),
             editor_syncing: false,
@@ -644,7 +647,8 @@ impl MainWindow {
             ("New BIN (.bin)", 102),
             ("New Boot Sector", 103),
             ("Open .asm... (Ctrl+O)", 1),
-            ("Save .asm... (Ctrl+S)", 2),
+            ("Save (Ctrl+S)", 2),
+            ("Save As...", 33),
             ("Export to HTML...", 30),
             ("Print...", 31),
             ("Set Output Directory...", 32),
@@ -1169,7 +1173,7 @@ unsafe extern "C" fn on_main_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
     handle_main_cmd(data as usize);
 }
 
-fn read_asm_file(path: &str) -> Result<String, String> {
+pub(crate) fn read_asm_file(path: &str) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
     match String::from_utf8(bytes) {
         Ok(s) => Ok(s),
@@ -1222,7 +1226,17 @@ unsafe fn open_file_in_tab(app: &mut crate::gui::NativeGuiApp, path: &str, conte
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(path);
-    app.main_win.tabs.open_or_focus(path, title, content);
+    let id = app.main_win.tabs.open_or_focus(path, title, content);
+    if let Some(tab) = app.main_win.tabs.tabs.iter_mut().find(|t| t.id == id && t.recording.events.is_empty()) {
+        if let Some(rec) = app
+            .main_win
+            .saved_histories
+            .get(path)
+            .and_then(|v| emu8086_editor::session::matching_recording(v, content))
+        {
+            tab.recording = rec;
+        }
+    }
     load_active_tab_into_view(app);
     lsp_notify_open(app);
 }
@@ -1306,6 +1320,75 @@ unsafe extern "C" fn on_new_template_pick(_w: *mut GtkWidget, data: gpointer) {
     }
 }
 
+/// Saves tab `idx`: straight to its file, or through Save As when it has none or `save_as` is set.
+/// Returns false when the user cancelled or the write failed.
+pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
+    let mut info: Option<(*mut GtkWindow, Option<String>, String, String)> = None;
+    with_app(|app| {
+        if let Some(tab) = app.main_win.tabs.tabs.get(idx) {
+            info = Some((app.main_win.win.window, tab.path.clone(), tab.title.clone(), tab.text()));
+        }
+    });
+    let Some((parent, path, title, src)) = info else {
+        return false;
+    };
+    let path = match path.filter(|_| !save_as) {
+        Some(p) => p,
+        None => {
+            let dlg = gtk_file_chooser_dialog_new(
+                cstr("Save Assembly File").as_ptr(),
+                parent,
+                GTK_FILE_CHOOSER_ACTION_SAVE,
+                cstr("Cancel").as_ptr(),
+                GTK_RESPONSE_CANCEL,
+                cstr("Save").as_ptr(),
+                GTK_RESPONSE_ACCEPT,
+                std::ptr::null::<libc::c_char>(),
+            );
+            gtk_file_chooser_set_current_name(dlg, cstr(&title).as_ptr());
+            gtk_file_chooser_set_do_overwrite_confirmation(dlg, GTRUE);
+            let mut chosen: Option<String> = None;
+            if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
+                let p = gtk_file_chooser_get_filename(dlg);
+                if !p.is_null() {
+                    chosen = Some(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
+                    g_free(p as gpointer);
+                }
+            }
+            gtk_widget_destroy(dlg);
+            match chosen {
+                Some(p) => p,
+                None => return false,
+            }
+        }
+    };
+    if let Err(e) = std::fs::write(&path, &src) {
+        show_error_dialog(parent, "Save File Error", &e.to_string());
+        return false;
+    }
+    with_app_mut(|app| {
+        if idx == app.main_win.tabs.active_idx {
+            app.current_file = Some(path.clone());
+        }
+        app.config.push_recent(&path);
+        let _ = app.config.save();
+        app.main_win.rebuild_recent_menu(&app.config.recent_files);
+        let title = std::path::Path::new(&path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(String::from);
+        if let Some(tab) = app.main_win.tabs.tabs.get_mut(idx) {
+            tab.mark_saved(Some(path.clone()), title);
+        }
+        app.main_win.rebuild_tab_bar();
+        if idx == app.main_win.tabs.active_idx {
+            lsp_notify_open(app);
+        }
+        set_label_text(app.main_win.status_lbl, &format!("Saved: {}", path));
+    });
+    true
+}
+
 unsafe fn handle_main_cmd(cmd: usize) {
     if cmd == 1 {
         let mut parent = std::ptr::null_mut();
@@ -1344,51 +1427,14 @@ unsafe fn handle_main_cmd(cmd: usize) {
         }
         return;
     }
-    if cmd == 2 {
-        let mut parent = std::ptr::null_mut();
-        let mut src = String::new();
-        with_app(|app| {
-            parent = app.main_win.win.window;
-            src = get_text_view_text(app.main_win.editor_tv);
-        });
-        let dlg = gtk_file_chooser_dialog_new(
-            cstr("Save Assembly File").as_ptr(),
-            parent,
-            GTK_FILE_CHOOSER_ACTION_SAVE,
-            cstr("Cancel").as_ptr(),
-            GTK_RESPONSE_CANCEL,
-            cstr("Save").as_ptr(),
-            GTK_RESPONSE_ACCEPT,
-            std::ptr::null::<libc::c_char>(),
-        );
-        let mut chosen: Option<String> = None;
-        if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
-            let p = gtk_file_chooser_get_filename(dlg);
-            if !p.is_null() {
-                chosen = Some(std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned());
-                g_free(p as gpointer);
-            }
-        }
-        gtk_widget_destroy(dlg);
-        if let Some(path) = chosen {
-            match std::fs::write(&path, &src) {
-                Ok(()) => with_app_mut(|app| {
-                    app.current_file = Some(path.clone());
-                    app.config.push_recent(&path);
-                    let _ = app.config.save();
-                    app.main_win.rebuild_recent_menu(&app.config.recent_files);
-                    let title = std::path::Path::new(&path)
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .map(String::from);
-                    app.main_win.tabs.active_mut().mark_saved(Some(path.clone()), title);
-                    app.main_win.rebuild_tab_bar();
-                    lsp_notify_open(app);
-                    set_label_text(app.main_win.status_lbl, &format!("Saved: {}", path));
-                }),
-                Err(e) => show_error_dialog(parent, "Save File Error", &e.to_string()),
-            }
-        }
+    if cmd == 2 || cmd == 33 {
+        let mut idx = 0;
+        with_app(|app| idx = app.main_win.tabs.active_idx);
+        save_tab(idx, cmd == 33);
+        return;
+    }
+    if cmd == 99 {
+        crate::gui::session::request_quit();
         return;
     }
     with_app_mut(|app| match cmd {
@@ -1571,7 +1617,6 @@ unsafe fn handle_main_cmd(cmd: usize) {
         10 => app.tools.about_win.present(),
         11 => app.help_win.win.present(),
         20 => app.screen_win.win.present(),
-        99 => gtk_main_quit(),
         _ => {}
     });
 }
@@ -2326,10 +2371,35 @@ unsafe extern "C" fn on_tab_switch_clicked(_w: *mut GtkWidget, data: gpointer) {
 }
 
 unsafe extern "C" fn on_tab_close_clicked(_w: *mut GtkWidget, _data: gpointer) {
+    let mut dirty: Option<(usize, String, *mut GtkWindow)> = None;
+    let mut idx = 0;
     with_app_mut(|app| {
         app.main_win.last_tab_click = None;
         app.main_win.editing_tab_idx = None;
-        let idx = app.main_win.tabs.active_idx;
+        idx = app.main_win.tabs.active_idx;
+        let tab = app.main_win.tabs.active();
+        if tab.is_dirty() && app.main_win.tabs.tabs.len() > 1 {
+            dirty = Some((idx, tab.title.clone(), app.main_win.win.window));
+        }
+    });
+    if let Some((idx, title, parent)) = dirty {
+        match crate::gui::session::ask_save_one(parent, &title) {
+            crate::gui::session::SAVE => {
+                if !save_tab(idx, false) {
+                    return;
+                }
+            }
+            crate::gui::session::DISCARD => {}
+            _ => return,
+        }
+    }
+    with_app_mut(|app| {
+        // A saved file keeps its code history for the next time it is opened.
+        if let Some(tab) = app.main_win.tabs.tabs.get(idx).filter(|t| !t.is_dirty()) {
+            if let Some(path) = &tab.path {
+                app.main_win.saved_histories.insert(path.clone(), tab.recording.to_value(&tab.title));
+            }
+        }
         if app.main_win.tabs.close_tab(idx) {
             load_active_tab_into_view(app);
         }
