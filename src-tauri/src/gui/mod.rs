@@ -10,6 +10,7 @@ pub mod frm_main;
 pub mod frm_screen;
 pub mod gtk_ffi;
 pub mod help_window;
+pub mod history_window;
 pub mod tool_windows;
 pub mod vars_model;
 pub mod win95_theme;
@@ -24,6 +25,7 @@ use crate::gui::frm_main::MainWindow;
 use crate::gui::frm_screen::ScreenWindow;
 use crate::gui::gtk_ffi::*;
 use crate::gui::help_window::HelpWindow;
+use crate::gui::history_window::HistoryWindow;
 use crate::gui::tool_windows::ToolWindows;
 use crate::gui::win95_theme::{install_win95_theme, Win95Window};
 use crate::types::{AssemblerResult, CpuStatus};
@@ -77,6 +79,7 @@ pub struct NativeGuiApp {
     pub aux: AuxWindows,
     pub tools: ToolWindows,
     pub help_win: HelpWindow,
+    pub history_win: HistoryWindow,
     pub dev_wins: DeviceWindows,
 }
 
@@ -89,6 +92,7 @@ impl NativeGuiApp {
         let aux = AuxWindows::new(on_window_state_changed);
         let tools = ToolWindows::new(on_window_state_changed);
         let help_win = HelpWindow::new(on_window_state_changed);
+        let history_win = HistoryWindow::new(on_window_state_changed);
         let dev_wins = DeviceWindows::new(on_window_state_changed);
 
         let mut cpu = Cpu8086::new();
@@ -115,6 +119,7 @@ impl NativeGuiApp {
             aux,
             tools,
             help_win,
+            history_win,
             dev_wins,
         }
     }
@@ -125,6 +130,7 @@ impl NativeGuiApp {
             &self.emu_win.win,
             &self.screen_win.win,
             &self.help_win.win,
+            &self.history_win.win,
             &self.aux.flags_win,
             &self.aux.flag_analyzer_win,
             &self.aux.alu_win,

@@ -6,6 +6,7 @@
 //! - Directives & File Templates
 //! - Memory Map & Virtual Device I/O Ports
 
+use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_open};
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
@@ -988,7 +989,10 @@ unsafe extern "C" fn on_help_load_example(_w: *mut GtkWidget, _data: gpointer) {
                 .and_then(|&idx| HELP_TOPICS[idx].example.map(|e| (HELP_TOPICS[idx].title, e)))
         };
         if let Some((title, code)) = ex_opt {
-            app.main_win.set_editor_source(code, app.config.syntax_highlighting);
+            app.current_file = None;
+            app.main_win.tabs.new_tab("help_example.asm", None, code);
+            load_active_tab_into_view(app);
+            lsp_notify_open(app);
             set_label_text(
                 app.main_win.status_lbl,
                 &format!("Loaded Help example: {}", title),

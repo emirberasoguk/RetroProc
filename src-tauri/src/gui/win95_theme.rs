@@ -262,6 +262,15 @@ checkbutton check:checked {
     border: 1px solid #C02020;
 }
 
+.hist-pasted, .hist-likely, .hist-initial, .hist-tool {
+    border: 1px solid #808080;
+    padding: 0px 5px;
+}
+.hist-pasted { background-color: #FFB98A; }
+.hist-likely { background-color: #FFF08A; }
+.hist-initial { background-color: #DCDCDC; }
+.hist-tool { background-color: #CFE4FF; }
+
 combobox {
     -GtkComboBox-appears-as-list: true;
 }

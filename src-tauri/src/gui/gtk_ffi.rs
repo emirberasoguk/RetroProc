@@ -408,6 +408,8 @@ extern "C" {
         ...
     ) -> *mut GtkWidget;
     pub fn gtk_file_chooser_get_filename(chooser: *mut c_void) -> *mut c_char;
+    pub fn gtk_file_chooser_set_current_name(chooser: *mut c_void, name: *const c_char);
+    pub fn gtk_file_chooser_set_do_overwrite_confirmation(chooser: *mut c_void, confirm: gboolean);
     pub fn gtk_dialog_run(dialog: *mut c_void) -> c_int;
     pub fn gtk_message_dialog_new(
         parent: *mut GtkWindow,

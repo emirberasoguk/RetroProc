@@ -101,6 +101,7 @@ impl CommandRegistry {
             ("view.toggleWrap", "View: Toggle Word Wrap", "View", "Alt+Z"),
             ("view.commandPalette", "View: Command Palette", "View", "Ctrl+Shift+P"),
             ("view.outline", "View: Symbol Outline", "View", "Ctrl+Shift+O"),
+            ("view.codeHistory", "View: Code History", "View", "F4"),
             ("lsp.completion", "LSP: Trigger Completion", "LSP", "Ctrl+Space"),
             ("lsp.gotoDefinition", "LSP: Go to Definition", "LSP", "F12"),
             ("lsp.rename", "LSP: Rename Symbol", "LSP", "F2"),
@@ -220,6 +221,7 @@ impl KeyTrie {
         km.bind(&k("z", false, false, true), "view.toggleWrap", WhenExpr::Always);
         km.bind(&k("p", true, true, false), "view.commandPalette", WhenExpr::Always);
         km.bind(&k("o", true, true, false), "view.outline", WhenExpr::Always);
+        km.bind(&k("f4", false, false, false), "view.codeHistory", WhenExpr::Always);
         km.bind(&k("space", true, false, false), "lsp.completion", WhenExpr::Always);
         km.bind(&k("f12", false, false, false), "lsp.gotoDefinition", WhenExpr::Always);
         km.bind(&k("f2", false, false, false), "lsp.rename", WhenExpr::Always);

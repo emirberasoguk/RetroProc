@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 
-use crate::{History, Selection, Transaction};
+use crate::{EditSource, History, Recording, Selection, Transaction};
 
 #[derive(Debug, Clone)]
 pub struct EditorTab {
@@ -12,6 +12,7 @@ pub struct EditorTab {
     pub doc: Rope,
     pub selection: Selection,
     pub history: History,
+    pub recording: Recording,
     pub saved_revision: usize,
 }
 
@@ -24,6 +25,7 @@ impl EditorTab {
             doc: Rope::from_str(text),
             selection: Selection::default(),
             history: History::default(),
+            recording: Recording::new(text),
             saved_revision: 0,
         }
     }
@@ -54,6 +56,13 @@ impl EditorTab {
         let before = self.doc.clone();
         let sel_before = self.selection.clone();
         tx.apply(&mut self.doc);
+        // Grouped edits come from the keyboard/mouse; the rest are editor commands.
+        let (cursor, source) = if grouped {
+            (Some(cursor_after), EditSource::User)
+        } else {
+            (None, EditSource::Command)
+        };
+        self.recording.record(&before.to_string(), new_text, cursor, source);
         let mut sel_after = Selection::point(cursor_after);
         sel_after.clamp(self.doc.len_chars());
         if grouped {
@@ -73,13 +82,17 @@ impl EditorTab {
     }
 
     pub fn undo(&mut self) -> Option<Selection> {
+        let before = self.text();
         let sel = self.history.undo(&mut self.doc)?;
+        self.recording.record(&before, &self.doc.to_string(), None, EditSource::Undo);
         self.selection = sel.clone();
         Some(sel)
     }
 
     pub fn redo(&mut self) -> Option<Selection> {
+        let before = self.text();
         let sel = self.history.redo(&mut self.doc)?;
+        self.recording.record(&before, &self.doc.to_string(), None, EditSource::Redo);
         self.selection = sel.clone();
         Some(sel)
     }

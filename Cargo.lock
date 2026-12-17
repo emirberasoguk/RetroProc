@@ -34,7 +34,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "emu8086-dap"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "emu8086-native",
  "serde",
@@ -43,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "emu8086-editor"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "regex",
  "ropey",
@@ -53,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "emu8086-lsp"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "emu8086-native",
  "lsp-server",
@@ -64,7 +64,7 @@ dependencies = [
 
 [[package]]
 name = "emu8086-native"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "emu8086-editor",
  "libc",

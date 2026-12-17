@@ -9,7 +9,7 @@ use crate::gui::{with_app, with_app_mut};
 use emu8086_editor::commands::KeyResolveResult;
 use emu8086_editor::ops as ed_ops;
 use emu8086_editor::{
-    CommandRegistry, EditorSettings, KeyStroke, KeyTrie, LspClient, TabManager, WhenContext,
+    CommandRegistry, EditSource, EditorSettings, KeyStroke, KeyTrie, LspClient, TabManager, WhenContext,
 };
 
 pub const DEFAULT_SOURCE: &str = r#"name "hello"
@@ -179,6 +179,21 @@ impl MainWindow {
                 id as gpointer,
             );
         }
+        gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 3);
+        let btn_hist = new_button("History");
+        gtk_widget_set_tooltip_text(
+            btn_hist,
+            cstr("Code History: replay how this code was written, with pastes marked (F4)").as_ptr(),
+        );
+        gtk_box_pack_start(tb, btn_hist, GFALSE, GFALSE, 1);
+        connect_signal(
+            btn_hist,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_main_toolbar,
+            ),
+            78usize as gpointer,
+        );
         gtk_box_pack_start(win.content_box, tb, GFALSE, GFALSE, 0);
 
         // 2b. Editor Tab Bar
@@ -234,6 +249,23 @@ impl MainWindow {
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkTextBuffer, gpointer), GCallback>(
                 on_editor_buffer_changed,
             ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            editor_buf,
+            "begin-user-action",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkTextBuffer, gpointer), GCallback>(
+                on_editor_begin_user_action,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            editor_buf,
+            "paste-done",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkTextBuffer, *mut libc::c_void, gpointer),
+                GCallback,
+            >(on_editor_paste_done),
             std::ptr::null_mut(),
         );
         connect_signal(
@@ -714,6 +746,7 @@ impl MainWindow {
                     ("Toggle Word Wrap (Alt+Z)", 75),
                     ("Command Palette (Ctrl+Shift+P)", 76),
                     ("Symbol Outline (Ctrl+Shift+O)", 77),
+                    ("Code History (F4)", 78),
                 ],
             ),
             (
@@ -1159,7 +1192,7 @@ fn read_asm_file(path: &str) -> Result<String, String> {
     }
 }
 
-unsafe fn lsp_notify_open(app: &mut crate::gui::NativeGuiApp) {
+pub(crate) unsafe fn lsp_notify_open(app: &mut crate::gui::NativeGuiApp) {
     let uri = app.main_win.active_doc_uri();
     let text = app.main_win.tabs.active().text();
     if let Some(ref mut client) = app.main_win.lsp_client {
@@ -1177,8 +1210,9 @@ unsafe fn lsp_notify_change(app: &mut crate::gui::NativeGuiApp) {
     }
 }
 
-unsafe fn load_active_tab_into_view(app: &mut crate::gui::NativeGuiApp) {
+pub(crate) unsafe fn load_active_tab_into_view(app: &mut crate::gui::NativeGuiApp) {
     app.main_win.sync_tab_to_view();
+    app.history_win.refresh(&app.main_win.tabs);
     run_live_editor_check_app(app);
     app.main_win.update_editor_status();
 }
@@ -1472,6 +1506,7 @@ unsafe fn handle_main_cmd(cmd: usize) {
         75 => { let _ = execute_editor_command(app, "view.toggleWrap"); }
         76 => { let _ = execute_editor_command(app, "view.commandPalette"); }
         77 => { let _ = execute_editor_command(app, "view.outline"); }
+        78 => { let _ = execute_editor_command(app, "view.codeHistory"); }
         50 => app.compile_with_fasm(true),
         51 => {
             let dlg = gtk_file_chooser_dialog_new(
@@ -1919,11 +1954,30 @@ unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gp
             if let Some(ref mut client) = app.main_win.lsp_client {
                 let _ = client.did_change_full(&uri, ver, &src);
             }
+            app.history_win.refresh(&app.main_win.tabs);
             schedule_scroll_editor_cursor_into_view();
         }
         app.main_win.update_editor_status();
     });
     run_live_editor_check(buf);
+}
+
+/// Programmatic edits also start a user action, but they run while the app is borrowed, so
+/// `with_app_mut` skips them and only real keyboard/mouse input arrives here.
+unsafe extern "C" fn on_editor_begin_user_action(_buf: *mut GtkTextBuffer, _data: gpointer) {
+    with_app_mut(|app| app.main_win.tabs.active_mut().recording.begin_action());
+}
+
+/// Emitted for Ctrl+V, the context menu and middle-click, after the text was inserted.
+unsafe extern "C" fn on_editor_paste_done(
+    _buf: *mut GtkTextBuffer,
+    _clipboard: *mut libc::c_void,
+    _data: gpointer,
+) {
+    with_app_mut(|app| {
+        app.main_win.tabs.active_mut().recording.relabel_action(EditSource::Paste);
+        app.history_win.refresh(&app.main_win.tabs);
+    });
 }
 
 unsafe fn perform_find_next(app: &mut crate::gui::NativeGuiApp) {
@@ -2392,7 +2446,13 @@ unsafe extern "C" fn on_completion_pick(_w: *mut GtkWidget, data: gpointer) {
             let mut it = GtkTextIter::default();
             gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
             let c = cstr(&item);
+            gtk_text_buffer_begin_user_action(buf);
             gtk_text_buffer_insert(buf, &mut it, c.as_ptr(), -1);
+            gtk_text_buffer_end_user_action(buf);
+            with_app_mut(|app| {
+                app.main_win.tabs.active_mut().recording.relabel_action(EditSource::Completion);
+                app.history_win.refresh(&app.main_win.tabs);
+            });
         }
         gtk_widget_grab_focus(editor_tv);
     }
@@ -2566,6 +2626,7 @@ unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &st
             app.main_win.palette_win.present();
             gtk_widget_grab_focus(app.main_win.palette_entry);
         }
+        "view.codeHistory" => app.history_win.open(&app.main_win.tabs),
         "tab.new" => {
             let n = app.main_win.tabs.tabs.len() + 1;
             app.main_win
@@ -2659,6 +2720,7 @@ fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
         0xFFBE => "f1",
         0xFFBF => "f2",
         0xFFC0 => "f3",
+        0xFFC1 => "f4",
         0xFFC2 => "f5",
         0xFFC9 => "f12",
         0xFF52 => "up",

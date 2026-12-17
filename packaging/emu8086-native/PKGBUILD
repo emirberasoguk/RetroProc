@@ -1,5 +1,5 @@
 pkgname=emu8086-native
-pkgver=0.1.8
+pkgver=0.1.9
 pkgrel=1
 pkgdesc="Cross-Platform Bit-for-Bit emu8086 v4.08 Microprocessor Assembler & Emulator (Native GTK3/Cairo Win95 GUI + LSP)"
 arch=('x86_64' 'aarch64')
