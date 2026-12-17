@@ -74,6 +74,8 @@ pub struct NativeGuiApp {
     pub step_delay_ms: u32,
     pub run_timer_id: Option<u32>,
     pub highlight_timer_id: Option<u32>,
+    /// Source line marked as executing in the main editor (1-based).
+    pub editor_exec_line: std::cell::Cell<Option<usize>>,
 
     pub main_win: MainWindow,
     pub emu_win: EmulationWindow,
@@ -115,6 +117,7 @@ impl NativeGuiApp {
             step_delay_ms: 0,
             run_timer_id: None,
             highlight_timer_id: None,
+            editor_exec_line: std::cell::Cell::new(None),
             main_win,
             emu_win,
             screen_win,
@@ -462,6 +465,40 @@ impl NativeGuiApp {
             let id = g_timeout_add(1000, on_clear_highlights_tick, std::ptr::null_mut());
             self.highlight_timer_id = Some(id);
         }
+        self.sync_editor_exec_line();
+    }
+
+    /// Marks the instruction at CS:IP in the main editor while the emulator window is open,
+    /// as long as the editor still holds the exact source that was compiled.
+    pub unsafe fn sync_editor_exec_line(&self) {
+        let line = if gtk_widget_get_visible(self.emu_win.win.window) != 0
+            && self.main_win.tabs.active().text() == self.last_source
+        {
+            self.last_asm.as_ref().filter(|r| r.ok).and_then(|r| {
+                let phys = crate::types::phys_addr(self.cpu.regs.cs, self.cpu.regs.ip) as u32;
+                r.addr_to_line.get(&phys).copied()
+            })
+        } else {
+            None
+        };
+        let tv = self.main_win.editor_tv;
+        let buf = gtk_text_view_get_buffer(tv);
+        let tag = cstr("exec_line");
+        let mut s = GtkTextIter::default();
+        let mut e = GtkTextIter::default();
+        gtk_text_buffer_get_start_iter(buf, &mut s);
+        gtk_text_buffer_get_end_iter(buf, &mut e);
+        gtk_text_buffer_remove_tag_by_name(buf, tag.as_ptr(), &s, &e);
+        if let Some(ln) = line {
+            gtk_text_buffer_get_iter_at_line(buf, &mut s, (ln - 1) as libc::c_int);
+            gtk_text_buffer_get_iter_at_line(buf, &mut e, (ln - 1) as libc::c_int);
+            gtk_text_iter_forward_to_line_end(&mut e);
+            gtk_text_buffer_apply_tag_by_name(buf, tag.as_ptr(), &s, &e);
+            if self.editor_exec_line.get() != Some(ln) {
+                gtk_text_view_scroll_to_iter(tv, &mut s, 0.1, GFALSE, 0.0, 0.0);
+            }
+        }
+        self.editor_exec_line.set(line);
     }
 }
 
@@ -480,6 +517,7 @@ fn on_window_state_changed() {
             if let Ok(borrow) = cell.try_borrow() {
                 if let Some(app) = borrow.as_ref() {
                     app.refresh_taskbar();
+                    app.sync_editor_exec_line();
                 }
             }
         });
