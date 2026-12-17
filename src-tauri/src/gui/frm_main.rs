@@ -216,6 +216,7 @@ impl MainWindow {
         gtk_text_view_set_right_margin(editor_tv, 4);
         let editor_buf = gtk_text_view_get_buffer(editor_tv);
         init_syntax_tags(editor_buf);
+        init_bracket_tags(editor_buf);
         set_text_view_text(editor_tv, DEFAULT_SOURCE);
         apply_syntax_highlighting(editor_buf);
         let vadj = gtk_scrolled_window_get_vadjustment(sw_ed);
@@ -1698,6 +1699,72 @@ unsafe fn init_syntax_tags(buf: *mut GtkTextBuffer) {
     );
 }
 
+unsafe fn init_bracket_tags(buf: *mut GtkTextBuffer) {
+    let bg = cstr("background");
+    let wt = cstr("weight");
+    for (name, color) in [("brk", "#C0D8FF"), ("brk_bad", "#FFB0B0")] {
+        let cname = cstr(name);
+        let ccol = cstr(color);
+        gtk_text_buffer_create_tag(
+            buf,
+            cname.as_ptr(),
+            bg.as_ptr(),
+            ccol.as_ptr(),
+            wt.as_ptr(),
+            700 as libc::c_int,
+            std::ptr::null::<libc::c_char>(),
+        );
+    }
+}
+
+/// Highlights the bracket next to the cursor and its match (light red when unmatched).
+/// Uses its own tags, so call it after syntax highlighting has been re-applied.
+unsafe fn update_bracket_highlight(buf: *mut GtkTextBuffer) {
+    let (mut s, mut e) = (GtkTextIter::default(), GtkTextIter::default());
+    gtk_text_buffer_get_start_iter(buf, &mut s);
+    gtk_text_buffer_get_end_iter(buf, &mut e);
+    for name in ["brk", "brk_bad"] {
+        let c = cstr(name);
+        gtk_text_buffer_remove_tag_by_name(buf, c.as_ptr(), &s, &e);
+    }
+    let mark = gtk_text_buffer_get_insert(buf);
+    if mark.is_null() {
+        return;
+    }
+    let mut it = GtkTextIter::default();
+    gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
+    let off = gtk_text_iter_get_offset(&it).max(0) as usize;
+    let p = gtk_text_buffer_get_text(buf, &s, &e, GFALSE);
+    if p.is_null() {
+        return;
+    }
+    let src = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+    g_free(p as gpointer);
+    let chars: Vec<char> = src.chars().collect();
+    let is_br = |i: usize| chars.get(i).map_or(false, |c| "()[]{}".contains(*c));
+    let pos = if is_br(off) {
+        off
+    } else if off > 0 && is_br(off - 1) {
+        off - 1
+    } else {
+        return;
+    };
+    let apply = |tag: &str, p: usize| {
+        let (mut a, mut b) = (GtkTextIter::default(), GtkTextIter::default());
+        gtk_text_buffer_get_iter_at_offset(buf, &mut a, p as libc::c_int);
+        gtk_text_buffer_get_iter_at_offset(buf, &mut b, p as libc::c_int + 1);
+        let c = cstr(tag);
+        gtk_text_buffer_apply_tag_by_name(buf, c.as_ptr(), &a, &b);
+    };
+    match ed_ops::find_matching_bracket(&src, pos) {
+        Some(m) => {
+            apply("brk", pos);
+            apply("brk", m);
+        }
+        None => apply("brk_bad", pos),
+    }
+}
+
 unsafe fn init_gutter_tags(buf: *mut GtkTextBuffer) {
     let cname = cstr("err_line");
     let c_fg = cstr("foreground");
@@ -1928,6 +1995,7 @@ pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiAp
         }
         set_text_view_text(app.main_win.output_tv, &diag);
     }
+    update_bracket_highlight(buf);
 }
 
 unsafe fn run_live_editor_check(_buf: *mut GtkTextBuffer) {
@@ -2580,6 +2648,32 @@ unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &st
             load_active_tab_into_view(app);
             lsp_notify_change(app);
         }
+        "edit.indentLines" | "edit.outdentLines" => {
+            let (mut a, mut b) = (GtkTextIter::default(), GtkTextIter::default());
+            let (mut s0, mut e0) = (off, off);
+            if gtk_text_buffer_get_selection_bounds(buf, &mut a, &mut b) != 0 {
+                s0 = gtk_text_iter_get_offset(&a).max(0) as usize;
+                e0 = gtk_text_iter_get_offset(&b).max(0) as usize;
+            }
+            let st = &app.main_win.settings;
+            let Some((updated, ns, ne)) = ed_ops::block_indent(
+                &src,
+                s0,
+                e0,
+                st.tab_size,
+                st.use_spaces,
+                cmd_id == "edit.outdentLines",
+            ) else {
+                return false;
+            };
+            app.main_win.tabs.active_mut().apply_text_replace(&updated, ns, false);
+            load_active_tab_into_view(app);
+            let (mut i1, mut i2) = (GtkTextIter::default(), GtkTextIter::default());
+            gtk_text_buffer_get_iter_at_offset(buf, &mut i1, ns as libc::c_int);
+            gtk_text_buffer_get_iter_at_offset(buf, &mut i2, ne as libc::c_int);
+            gtk_text_buffer_select_range(buf, &i2, &i1);
+            lsp_notify_change(app);
+        }
         "edit.find" => {
             app.main_win.find_win.present();
             gtk_widget_grab_focus(app.main_win.find_entry);
@@ -2714,7 +2808,7 @@ unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &st
 
 fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
     let ctrl = (st & (1 << 2)) != 0 || crate::platform::is_primary_mod(st);
-    let shift = (st & (1 << 0)) != 0;
+    let shift = (st & (1 << 0)) != 0 || kv == 0xFE20;
     let alt = (st & (1 << 3)) != 0;
     let name = match kv {
         0xFFBE => "f1",
@@ -2797,6 +2891,7 @@ unsafe extern "C" fn on_editor_mark_set(
     if cur_line != prev_line {
         run_live_editor_check(buf);
     }
+    update_bracket_highlight(buf);
     schedule_scroll_editor_cursor_into_view();
 }
 

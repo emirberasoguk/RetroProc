@@ -159,14 +159,10 @@ impl ToolWindows {
         set_entry_text(conv_sdec, "65");
         set_entry_text(conv_oct, "101");
         set_entry_text(conv_ascii, "A");
-        let btn_sync_hex = new_button("Apply Hex");
-        let btn_sync_dec = new_button("Apply Dec");
         gtk_grid_attach(cg, new_label("Hex (16-bit):"), 0, 0, 1, 1);
-        gtk_grid_attach(cg, conv_hex, 1, 0, 1, 1);
-        gtk_grid_attach(cg, btn_sync_hex, 2, 0, 1, 1);
+        gtk_grid_attach(cg, conv_hex, 1, 0, 2, 1);
         gtk_grid_attach(cg, new_label("Unsigned Dec:"), 0, 1, 1, 1);
-        gtk_grid_attach(cg, conv_dec, 1, 1, 1, 1);
-        gtk_grid_attach(cg, btn_sync_dec, 2, 1, 1, 1);
+        gtk_grid_attach(cg, conv_dec, 1, 1, 2, 1);
         gtk_grid_attach(cg, new_label("Signed Dec:"), 0, 2, 1, 1);
         gtk_grid_attach(cg, conv_sdec, 1, 2, 2, 1);
         gtk_grid_attach(cg, new_label("Octal:"), 0, 3, 1, 1);
@@ -180,6 +176,7 @@ impl ToolWindows {
         for b in (0..16).rev() {
             let cb = gtk_check_button_new_with_label(cstr(&format!("{}", b)).as_ptr());
             conv_bits[b] = cb;
+            gtk_toggle_button_set_active(cb, if (0x41u16 & (1 << b)) != 0 { GTRUE } else { GFALSE });
             gtk_box_pack_start(bits_row, cb, GFALSE, GFALSE, 0);
             connect_signal(
                 cb,
@@ -192,22 +189,19 @@ impl ToolWindows {
         }
         gtk_box_pack_start(convertor.content_box, bits_row, GFALSE, GFALSE, 4);
 
-        connect_signal(
-            btn_sync_hex,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_conv_hex_apply,
-            ),
-            std::ptr::null_mut(),
-        );
-        connect_signal(
-            btn_sync_dec,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_conv_dec_apply,
-            ),
-            std::ptr::null_mut(),
-        );
+        for (i, e) in [conv_hex, conv_dec, conv_sdec, conv_oct, conv_ascii]
+            .into_iter()
+            .enumerate()
+        {
+            connect_signal(
+                e,
+                "changed",
+                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                    on_conv_entry_changed,
+                ),
+                i as gpointer,
+            );
+        }
 
         // 3. ASCII Codes (256 CP437 chars)
         let ascii_win = Win95Window::new(
@@ -434,18 +428,25 @@ impl ToolWindows {
     }
 
     pub unsafe fn set_convertor_value(&mut self, val: u16) {
+        self.set_convertor_value_from(val, usize::MAX);
+    }
+
+    /// Updates every field except `skip` (index 0..5 = hex, dec, sdec, oct,
+    /// ascii) so the field being typed in is left untouched.
+    pub unsafe fn set_convertor_value_from(&mut self, val: u16, skip: usize) {
         self.conv_updating = true;
-        set_entry_text(self.conv_hex, &format!("{:04X}", val));
-        set_entry_text(self.conv_dec, &format!("{}", val));
-        set_entry_text(self.conv_sdec, &format!("{}", val as i16));
-        set_entry_text(self.conv_oct, &format!("{:o}", val));
-        let lo = (val & 0xFF) as u8;
-        let ch = if (0x20..=0x7E).contains(&lo) {
-            format!("{}", lo as char)
-        } else {
-            format!("0x{:02X}", lo)
-        };
-        set_entry_text(self.conv_ascii, &ch);
+        let fields = [
+            (self.conv_hex, format!("{:04X}", val)),
+            (self.conv_dec, format!("{}", val)),
+            (self.conv_sdec, format!("{}", val as i16)),
+            (self.conv_oct, format!("{:o}", val)),
+            (self.conv_ascii, format_ascii(val)),
+        ];
+        for (i, (w, t)) in fields.iter().enumerate() {
+            if i != skip {
+                set_entry_text(*w, t);
+            }
+        }
         for b in 0..16 {
             gtk_toggle_button_set_active(
                 self.conv_bits[b],
@@ -724,21 +725,22 @@ unsafe extern "C" fn on_eval_clear(_w: *mut GtkWidget, _data: gpointer) {
     });
 }
 
-unsafe extern "C" fn on_conv_hex_apply(_w: *mut GtkWidget, _data: gpointer) {
+unsafe extern "C" fn on_conv_entry_changed(_w: *mut GtkWidget, data: gpointer) {
+    let idx = data as usize;
     with_app_mut(|app| {
-        let s = get_entry_text(app.tools.conv_hex);
-        let t = s.trim().trim_start_matches("0x").trim_end_matches('h');
-        if let Ok(v) = u16::from_str_radix(t, 16) {
-            app.tools.set_convertor_value(v);
+        if app.tools.conv_updating {
+            return;
         }
-    });
-}
-
-unsafe extern "C" fn on_conv_dec_apply(_w: *mut GtkWidget, _data: gpointer) {
-    with_app_mut(|app| {
-        let s = get_entry_text(app.tools.conv_dec);
-        if let Ok(v) = s.trim().parse::<u16>() {
-            app.tools.set_convertor_value(v);
+        let w = [
+            app.tools.conv_hex,
+            app.tools.conv_dec,
+            app.tools.conv_sdec,
+            app.tools.conv_oct,
+            app.tools.conv_ascii,
+        ][idx];
+        let text = get_entry_text(w);
+        if let Some(v) = parse_convertor_field(idx, &text) {
+            app.tools.set_convertor_value_from(v, idx);
         }
     });
 }
@@ -842,5 +844,81 @@ mod tests {
         assert_eq!(eval_expr("(1 << 4) | 0x0F"), Ok(0x1F));
         assert!(eval_expr("10 / 0").is_err());
         assert!(eval_expr("(1 + 2").is_err());
+    }
+}
+
+/// ASCII field text for a value: the low byte, or both bytes when both are printable.
+fn format_ascii(val: u16) -> String {
+    let printable = |b: u8| (0x20..=0x7E).contains(&b);
+    let (hi, lo) = ((val >> 8) as u8, (val & 0xFF) as u8);
+    if hi != 0 && printable(hi) && printable(lo) {
+        format!("{}{}", hi as char, lo as char)
+    } else if printable(lo) {
+        format!("{}", lo as char)
+    } else {
+        format!("0x{:02X}", lo)
+    }
+}
+
+/// Parses one convertor field (0 hex, 1 unsigned dec, 2 signed dec, 3 octal,
+/// 4 ascii) into a 16-bit value. `None` for empty/partial/invalid input.
+fn parse_convertor_field(idx: usize, text: &str) -> Option<u16> {
+    let t = text.trim();
+    match idx {
+        0 => {
+            let t = t.trim_start_matches("0x").trim_start_matches("0X");
+            let t = t.trim_end_matches(['h', 'H']);
+            u16::from_str_radix(t, 16).ok()
+        }
+        1 => t.parse::<u16>().ok(),
+        2 => t.parse::<i16>().ok().map(|v| v as u16),
+        3 => u16::from_str_radix(t, 8).ok(),
+        4 => {
+            // Not trimmed: a space is a valid character.
+            let mut it = text.chars();
+            let a = it.next()?;
+            let b = it.next();
+            if it.next().is_some() || (a as u32) > 0xFF {
+                return None;
+            }
+            match b {
+                None => Some(a as u16),
+                Some(b) if (b as u32) <= 0xFF => Some(((a as u16) << 8) | b as u16),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod convertor_tests {
+    use super::*;
+
+    #[test]
+    fn parses_each_field() {
+        assert_eq!(parse_convertor_field(0, "41"), Some(0x41));
+        assert_eq!(parse_convertor_field(0, "0xFFFFh"), Some(0xFFFF));
+        assert_eq!(parse_convertor_field(0, "1Fh"), Some(0x1F));
+        assert_eq!(parse_convertor_field(0, ""), None);
+        assert_eq!(parse_convertor_field(1, "65535"), Some(65535));
+        assert_eq!(parse_convertor_field(1, "65536"), None);
+        assert_eq!(parse_convertor_field(2, "-1"), Some(0xFFFF));
+        assert_eq!(parse_convertor_field(2, "-32768"), Some(0x8000));
+        assert_eq!(parse_convertor_field(2, "32768"), None);
+        assert_eq!(parse_convertor_field(2, "-"), None);
+        assert_eq!(parse_convertor_field(3, "177777"), Some(0xFFFF));
+        assert_eq!(parse_convertor_field(3, "8"), None);
+        assert_eq!(parse_convertor_field(4, "A"), Some(0x41));
+        assert_eq!(parse_convertor_field(4, "AB"), Some(0x4142));
+        assert_eq!(parse_convertor_field(4, "ABC"), None);
+        assert_eq!(parse_convertor_field(4, ""), None);
+    }
+
+    #[test]
+    fn formats_ascii() {
+        assert_eq!(format_ascii(0x41), "A");
+        assert_eq!(format_ascii(0x4142), "AB");
+        assert_eq!(format_ascii(0x0001), "0x01");
     }
 }
