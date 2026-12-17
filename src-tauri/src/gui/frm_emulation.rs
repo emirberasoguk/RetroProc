@@ -638,14 +638,14 @@ impl EmulationWindow {
 
         set_label_text(self.btn_run_lbl, if running { "Stop" } else { "Run" });
 
-        let st_str = match cpu.status {
+        let st_str = crate::i18n::t(match cpu.status {
             CpuStatus::Ready => "Ready",
             CpuStatus::Running => "Running",
             CpuStatus::Paused => "Paused",
             CpuStatus::WaitingKey => "Waiting for Key",
             CpuStatus::Halted => "Halted",
             CpuStatus::Error => "Error",
-        };
+        });
         let err_suffix = if cpu.status == CpuStatus::Error {
             cpu.error_message
                 .as_deref()
@@ -1319,12 +1319,12 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
             let mut parent = std::ptr::null_mut();
             with_app(|app| parent = app.emu_win.win.window);
             let dlg = gtk_file_chooser_dialog_new(
-                cstr("Save Emulator State (.e86state)").as_ptr(),
+                cstr_t("Save Emulator State (.e86state)").as_ptr(),
                 parent,
                 GTK_FILE_CHOOSER_ACTION_SAVE,
-                cstr("Cancel").as_ptr(),
+                cstr_t("Cancel").as_ptr(),
                 GTK_RESPONSE_CANCEL,
-                cstr("Save").as_ptr(),
+                cstr_t("Save").as_ptr(),
                 GTK_RESPONSE_ACCEPT,
                 std::ptr::null::<libc::c_char>(),
             );
@@ -1358,12 +1358,12 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
             let mut parent = std::ptr::null_mut();
             with_app(|app| parent = app.emu_win.win.window);
             let dlg = gtk_file_chooser_dialog_new(
-                cstr("Load Emulator State (.e86state)").as_ptr(),
+                cstr_t("Load Emulator State (.e86state)").as_ptr(),
                 parent,
                 GTK_FILE_CHOOSER_ACTION_OPEN,
-                cstr("Cancel").as_ptr(),
+                cstr_t("Cancel").as_ptr(),
                 GTK_RESPONSE_CANCEL,
-                cstr("Load").as_ptr(),
+                cstr_t("Load").as_ptr(),
                 GTK_RESPONSE_ACCEPT,
                 std::ptr::null::<libc::c_char>(),
             );
@@ -1399,12 +1399,12 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
             let mut parent = std::ptr::null_mut();
             with_app(|app| parent = app.emu_win.win.window);
             let dlg = gtk_file_chooser_dialog_new(
-                cstr("Write .bin / Boot Sector to Virtual Floppy (C:0 H:0 S:1)").as_ptr(),
+                cstr_t("Write .bin / Boot Sector to Virtual Floppy (C:0 H:0 S:1)").as_ptr(),
                 parent,
                 GTK_FILE_CHOOSER_ACTION_OPEN,
-                cstr("Cancel").as_ptr(),
+                cstr_t("Cancel").as_ptr(),
                 GTK_RESPONSE_CANCEL,
-                cstr("Write to FLOPPY_0").as_ptr(),
+                cstr_t("Write to FLOPPY_0").as_ptr(),
                 GTK_RESPONSE_ACCEPT,
                 std::ptr::null::<libc::c_char>(),
             );

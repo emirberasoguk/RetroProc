@@ -40,6 +40,7 @@ pub struct ToolWindows {
     pub opt_output_entry: *mut GtkWidget,
     pub opt_fasm_entry: *mut GtkWidget,
     pub opt_projects_entry: *mut GtkWidget,
+    pub opt_lang_combo: *mut GtkWidget,
     pub opt_status_lbl: *mut GtkWidget,
     pub about_win: Win95Window,
 }
@@ -305,6 +306,15 @@ impl ToolWindows {
         gtk_grid_attach(og, new_label("Projects folder:"), 0, 2, 1, 1);
         gtk_grid_attach(og, opt_projects_entry, 1, 2, 1, 1);
         gtk_grid_attach(og, btn_projects_browse, 2, 2, 1, 1);
+        let opt_lang_combo = gtk_combo_box_text_new();
+        gtk_combo_box_text_append_text(opt_lang_combo, cstr("English").as_ptr());
+        gtk_combo_box_text_append_text(opt_lang_combo, cstr("Türkçe").as_ptr());
+        gtk_combo_box_set_active(
+            opt_lang_combo,
+            if crate::i18n::resolve_from_env(&init_cfg.language) == crate::i18n::Lang::Tr { 1 } else { 0 },
+        );
+        gtk_grid_attach(og, new_label("Language / Dil:"), 0, 3, 1, 1);
+        gtk_grid_attach(og, opt_lang_combo, 1, 3, 1, 1);
         gtk_box_pack_start(opt_box, og, GFALSE, GFALSE, 4);
 
         let btn_save_opt = new_button("Save Options");
@@ -388,6 +398,7 @@ impl ToolWindows {
             opt_output_entry,
             opt_fasm_entry,
             opt_projects_entry,
+            opt_lang_combo,
             opt_status_lbl,
             about_win,
         };
@@ -488,11 +499,41 @@ unsafe extern "C" fn on_save_options_clicked(_w: *mut GtkWidget, _data: gpointer
             let _ = std::fs::create_dir_all(&pd);
             app.config.projects_dir = pd;
         }
+        let chosen_lang = if gtk_combo_box_get_active(app.tools.opt_lang_combo) == 1 { "tr" } else { "en" };
+        let lang_changed = crate::i18n::code(crate::i18n::lang()) != chosen_lang;
+        if lang_changed {
+            app.config.language = chosen_lang.to_string();
+        }
         match app.config.save() {
+            Ok(()) if lang_changed => {
+                set_label_text(app.tools.opt_status_lbl, "Saved options to config.json");
+                notify_restart(app.tools.options_win.window);
+            }
             Ok(()) => set_label_text(app.tools.opt_status_lbl, "Saved options to config.json"),
             Err(e) => set_label_text(app.tools.opt_status_lbl, &format!("Error: {}", e)),
         }
     });
+}
+
+/// Tells the user (in both languages) that a language change needs a restart.
+pub(crate) unsafe fn notify_restart(parent: *mut GtkWindow) {
+    ask_dialog(
+        parent,
+        "Language / Dil",
+        "Restart the app to apply / Değişiklik için uygulamayı yeniden başlatın",
+        &[("OK", 0)],
+    );
+}
+
+/// Saves the chosen language ("en"/"tr") to the config; used by View > Language.
+pub(crate) unsafe fn set_language_choice(app: &mut crate::gui::NativeGuiApp, code: &str) {
+    if crate::i18n::code(crate::i18n::lang()) == code && app.config.language == code {
+        return;
+    }
+    app.config.language = code.to_string();
+    let _ = app.config.save();
+    gtk_combo_box_set_active(app.tools.opt_lang_combo, if code == "tr" { 1 } else { 0 });
+    notify_restart(app.main_win.win.window);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

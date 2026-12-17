@@ -309,9 +309,9 @@ impl MainWindow {
         let output_tv = gtk_text_view_new();
         gtk_text_view_set_monospace(output_tv, GTRUE);
         gtk_text_view_set_editable(output_tv, GFALSE);
-        let ready_msg = format!(
+        let ready_msg = crate::i18n::tf(
             "emu8086-native v{} Win95 IDE ready.\n",
-            env!("CARGO_PKG_VERSION")
+            &[env!("CARGO_PKG_VERSION")],
         );
         set_text_view_text(output_tv, &ready_msg);
         gtk_container_add(sw_out, output_tv);
@@ -548,7 +548,7 @@ impl MainWindow {
             );
         }
 
-        let lsp_client = LspClient::spawn_auto().ok();
+        let lsp_client = LspClient::spawn_auto_with_locale(Some(crate::i18n::code(crate::i18n::lang()))).ok();
         let mut mw = Self {
             win,
             new_tmpl_win,
@@ -785,6 +785,24 @@ impl MainWindow {
         for (title, items) in other {
             let root = new_menu_item(title);
             let sub = gtk_menu_new();
+            if title == "View" {
+                let lang_root = new_menu_item("Language / Dil");
+                let lang_sub = gtk_menu_new();
+                for (lbl, cmd) in [("English", 80usize), ("Türkçe", 81)] {
+                    let it = new_menu_item(lbl);
+                    gtk_menu_shell_append(lang_sub, it);
+                    connect_signal(
+                        it,
+                        "activate",
+                        std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                            on_main_menu_cmd,
+                        ),
+                        cmd as gpointer,
+                    );
+                }
+                gtk_menu_item_set_submenu(lang_root, lang_sub);
+                gtk_menu_shell_append(sub, lang_root);
+            }
             for (lbl, cmd) in items {
                 let it = new_menu_item(lbl);
                 gtk_menu_shell_append(sub, it);
@@ -1022,8 +1040,8 @@ impl MainWindow {
             off = gtk_text_iter_get_offset(&it).max(0) as usize;
         }
         let (ln, col) = ed_ops::line_col_from_char_offset(&src, off);
-        let wrap_s = if self.settings.word_wrap { "Wrap" } else { "NoWrap" };
-        let lsp_s = if self.lsp_client.is_some() { "LSP:Ready" } else { "LSP:Local" };
+        let wrap_s = crate::i18n::t(if self.settings.word_wrap { "Wrap" } else { "NoWrap" });
+        let lsp_s = crate::i18n::t(if self.lsp_client.is_some() { "LSP:Ready" } else { "LSP:Local" });
         set_label_text(
             self.status_lbl,
             &format!(
@@ -1337,12 +1355,12 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
         Some(p) => p,
         None => {
             let dlg = gtk_file_chooser_dialog_new(
-                cstr("Save Assembly File").as_ptr(),
+                cstr_t("Save Assembly File").as_ptr(),
                 parent,
                 GTK_FILE_CHOOSER_ACTION_SAVE,
-                cstr("Cancel").as_ptr(),
+                cstr_t("Cancel").as_ptr(),
                 GTK_RESPONSE_CANCEL,
-                cstr("Save").as_ptr(),
+                cstr_t("Save").as_ptr(),
                 GTK_RESPONSE_ACCEPT,
                 std::ptr::null::<libc::c_char>(),
             );
@@ -1396,12 +1414,12 @@ unsafe fn handle_main_cmd(cmd: usize) {
         let mut parent = std::ptr::null_mut();
         with_app(|app| parent = app.main_win.win.window);
         let dlg = gtk_file_chooser_dialog_new(
-            cstr("Open Assembly File").as_ptr(),
+            cstr_t("Open Assembly File").as_ptr(),
             parent,
             GTK_FILE_CHOOSER_ACTION_OPEN,
-            cstr("Cancel").as_ptr(),
+            cstr_t("Cancel").as_ptr(),
             GTK_RESPONSE_CANCEL,
-            cstr("Open").as_ptr(),
+            cstr_t("Open").as_ptr(),
             GTK_RESPONSE_ACCEPT,
             std::ptr::null::<libc::c_char>(),
         );
@@ -1466,12 +1484,12 @@ unsafe fn handle_main_cmd(cmd: usize) {
         }
         30 => {
             let dlg = gtk_file_chooser_dialog_new(
-                cstr("Export Syntax-Highlighted HTML").as_ptr(),
+                cstr_t("Export Syntax-Highlighted HTML").as_ptr(),
                 app.main_win.win.window,
                 GTK_FILE_CHOOSER_ACTION_SAVE,
-                cstr("Cancel").as_ptr(),
+                cstr_t("Cancel").as_ptr(),
                 GTK_RESPONSE_CANCEL,
-                cstr("Export").as_ptr(),
+                cstr_t("Export").as_ptr(),
                 GTK_RESPONSE_ACCEPT,
                 std::ptr::null::<libc::c_char>(),
             );
@@ -1504,12 +1522,12 @@ unsafe fn handle_main_cmd(cmd: usize) {
         31 => run_print_source(app.main_win.win.window, app.main_win.editor_tv),
         32 => {
             let dlg = gtk_file_chooser_dialog_new(
-                cstr("Select Output Directory").as_ptr(),
+                cstr_t("Select Output Directory").as_ptr(),
                 app.main_win.win.window,
                 GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
-                cstr("Cancel").as_ptr(),
+                cstr_t("Cancel").as_ptr(),
                 GTK_RESPONSE_CANCEL,
-                cstr("Select").as_ptr(),
+                cstr_t("Select").as_ptr(),
                 GTK_RESPONSE_ACCEPT,
                 std::ptr::null::<libc::c_char>(),
             );
@@ -1556,15 +1574,16 @@ unsafe fn handle_main_cmd(cmd: usize) {
         76 => { let _ = execute_editor_command(app, "view.commandPalette"); }
         77 => { let _ = execute_editor_command(app, "view.outline"); }
         78 => { let _ = execute_editor_command(app, "view.codeHistory"); }
+        80 | 81 => crate::gui::tool_windows::set_language_choice(app, if cmd == 81 { "tr" } else { "en" }),
         50 => app.compile_with_fasm(true),
         51 => {
             let dlg = gtk_file_chooser_dialog_new(
-                cstr("Assemble All .asm Files in Directory").as_ptr(),
+                cstr_t("Assemble All .asm Files in Directory").as_ptr(),
                 app.main_win.win.window,
                 GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
-                cstr("Cancel").as_ptr(),
+                cstr_t("Cancel").as_ptr(),
                 GTK_RESPONSE_CANCEL,
-                cstr("Assemble All").as_ptr(),
+                cstr_t("Assemble All").as_ptr(),
                 GTK_RESPONSE_ACCEPT,
                 std::ptr::null::<libc::c_char>(),
             );
@@ -1591,7 +1610,7 @@ unsafe fn handle_main_cmd(cmd: usize) {
                                     detail
                                 ));
                             }
-                            set_text_view_text(app.main_win.output_tv, &txt);
+                            set_output_text(app.main_win.output_tv, &txt);
                             set_label_text(
                                 app.main_win.status_lbl,
                                 &format!("Batch: {}/{} compiled", ok_cnt, report.len()),
@@ -2051,7 +2070,7 @@ pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiAp
                 err.line, err.severity, err.message
             ));
         }
-        set_text_view_text(app.main_win.output_tv, &diag);
+        set_output_text(app.main_win.output_tv, &diag);
     }
     app.sync_editor_exec_line();
     update_bracket_highlight(buf);
@@ -2328,11 +2347,22 @@ unsafe fn rebuild_palette_list(app: &mut crate::gui::NativeGuiApp) {
             }
         }
     } else {
-        for meta in app.main_win.commands.fuzzy_search(&q) {
+        let mut found = app.main_win.commands.fuzzy_search(&q);
+        if crate::i18n::is_tr() && !q.is_empty() {
+            // Also match the Turkish titles shown in the palette.
+            for meta in app.main_win.commands.list() {
+                let tr_title = crate::i18n::t(&meta.title).to_lowercase();
+                if tr_title.contains(&q) && !found.iter().any(|m| m.id == meta.id) {
+                    found.push(meta);
+                }
+            }
+        }
+        for meta in found {
+            let title = crate::i18n::t(&meta.title);
             let lbl = if meta.shortcut_label.is_empty() {
-                meta.title.clone()
+                title.to_string()
             } else {
-                format!("{}   [{}]", meta.title, meta.shortcut_label)
+                format!("{}   [{}]", title, meta.shortcut_label)
             };
             app.main_win
                 .palette_items

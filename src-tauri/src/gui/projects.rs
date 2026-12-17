@@ -54,12 +54,12 @@ pub unsafe extern "C" fn on_browse_clicked(w: *mut GtkWidget, entry: gpointer) {
     let entry = entry as *mut GtkWidget;
     let parent = gtk_widget_get_toplevel(w);
     let dlg = gtk_file_chooser_dialog_new(
-        cstr("Select Projects Folder").as_ptr(),
+        cstr_t("Select Projects Folder").as_ptr(),
         parent,
         GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
-        cstr("Cancel").as_ptr(),
+        cstr_t("Cancel").as_ptr(),
         GTK_RESPONSE_CANCEL,
-        cstr("Select").as_ptr(),
+        cstr_t("Select").as_ptr(),
         GTK_RESPONSE_ACCEPT,
         std::ptr::null::<c_char>(),
     );

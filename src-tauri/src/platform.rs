@@ -15,6 +15,8 @@ pub struct AppConfig {
     pub cli_args: String,
     pub fasm_path: String,
     pub projects_dir: String,
+    /// UI language: "en", "tr" or empty (follow the system locale).
+    pub language: String,
 }
 
 impl Default for AppConfig {
@@ -27,6 +29,7 @@ impl Default for AppConfig {
             cli_args: String::new(),
             fasm_path: String::new(),
             projects_dir: String::new(),
+            language: String::new(),
         }
     }
 }
@@ -326,6 +329,14 @@ pub fn effective_output_dir(cfg: &AppConfig, source_path: Option<&Path>) -> Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_config_without_language_loads() {
+        let cfg: AppConfig = serde_json::from_str(r#"{"output_dir":"/x","recent_files":[]}"#).unwrap();
+        assert_eq!(cfg.language, "");
+        let cfg: AppConfig = serde_json::from_str(r#"{"language":"tr"}"#).unwrap();
+        assert_eq!(cfg.language, "tr");
+    }
 
     #[test]
     fn old_config_without_projects_dir_loads() {

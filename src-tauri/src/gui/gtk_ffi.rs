@@ -163,7 +163,8 @@ extern "C" {
     pub fn gtk_main_iteration_do(blocking: gboolean) -> gboolean;
 
     pub fn gtk_window_new(win_type: c_int) -> *mut GtkWidget;
-    pub fn gtk_window_set_title(window: *mut GtkWindow, title: *const c_char);
+    #[link_name = "gtk_window_set_title"]
+    pub fn gtk_window_set_title_raw(window: *mut GtkWindow, title: *const c_char);
     pub fn gtk_window_set_default_size(window: *mut GtkWindow, width: c_int, height: c_int);
     pub fn gtk_window_resize(window: *mut GtkWindow, width: c_int, height: c_int);
     pub fn gtk_window_move(window: *mut GtkWindow, x: c_int, y: c_int);
@@ -194,7 +195,8 @@ extern "C" {
     pub fn gtk_widget_queue_draw(widget: *mut GtkWidget);
     pub fn gtk_widget_draw(widget: *mut GtkWidget, cr: *mut cairo_t);
     pub fn gtk_widget_set_sensitive(widget: *mut GtkWidget, sensitive: gboolean);
-    pub fn gtk_widget_set_tooltip_text(widget: *mut GtkWidget, text: *const c_char);
+    #[link_name = "gtk_widget_set_tooltip_text"]
+    pub fn gtk_widget_set_tooltip_text_raw(widget: *mut GtkWidget, text: *const c_char);
     pub fn gtk_widget_add_events(widget: *mut GtkWidget, events: c_int);
     pub fn gtk_widget_set_can_focus(widget: *mut GtkWidget, can_focus: gboolean);
     pub fn gtk_widget_grab_focus(widget: *mut GtkWidget);
@@ -260,7 +262,8 @@ extern "C" {
     pub fn gtk_grid_set_column_spacing(grid: *mut GtkGrid, spacing: c_uint);
 
     pub fn gtk_event_box_new() -> *mut GtkWidget;
-    pub fn gtk_frame_new(label: *const c_char) -> *mut GtkWidget;
+    #[link_name = "gtk_frame_new"]
+    pub fn gtk_frame_new_raw(label: *const c_char) -> *mut GtkWidget;
     pub fn gtk_separator_new(orientation: c_int) -> *mut GtkWidget;
     pub fn gtk_drawing_area_new() -> *mut GtkWidget;
 
@@ -275,21 +278,27 @@ extern "C" {
     pub fn gtk_adjustment_get_value(adj: *mut c_void) -> c_double;
     pub fn gtk_adjustment_get_page_size(adj: *mut c_void) -> c_double;
 
-    pub fn gtk_label_new(str_val: *const c_char) -> *mut GtkWidget;
-    pub fn gtk_label_set_text(label: *mut GtkLabel, str_val: *const c_char);
+    #[link_name = "gtk_label_new"]
+    pub fn gtk_label_new_raw(str_val: *const c_char) -> *mut GtkWidget;
+    #[link_name = "gtk_label_set_text"]
+    pub fn gtk_label_set_text_raw(label: *mut GtkLabel, str_val: *const c_char);
     pub fn gtk_label_set_xalign(label: *mut GtkLabel, xalign: f32);
     pub fn gtk_label_set_selectable(label: *mut GtkLabel, setting: gboolean);
 
     pub fn gtk_button_new() -> *mut GtkWidget;
-    pub fn gtk_button_new_with_label(label: *const c_char) -> *mut GtkWidget;
-    pub fn gtk_button_set_label(button: *mut GtkButton, label: *const c_char);
+    #[link_name = "gtk_button_new_with_label"]
+    pub fn gtk_button_new_with_label_raw(label: *const c_char) -> *mut GtkWidget;
+    #[link_name = "gtk_button_set_label"]
+    pub fn gtk_button_set_label_raw(button: *mut GtkButton, label: *const c_char);
 
-    pub fn gtk_check_button_new_with_label(label: *const c_char) -> *mut GtkWidget;
+    #[link_name = "gtk_check_button_new_with_label"]
+    pub fn gtk_check_button_new_with_label_raw(label: *const c_char) -> *mut GtkWidget;
     pub fn gtk_toggle_button_get_active(btn: *mut GtkToggleButton) -> gboolean;
     pub fn gtk_toggle_button_set_active(btn: *mut GtkToggleButton, active: gboolean);
 
     pub fn gtk_combo_box_text_new() -> *mut GtkWidget;
-    pub fn gtk_combo_box_text_append_text(combo: *mut GtkWidget, text: *const c_char);
+    #[link_name = "gtk_combo_box_text_append_text"]
+    pub fn gtk_combo_box_text_append_text_raw(combo: *mut GtkWidget, text: *const c_char);
     pub fn gtk_combo_box_get_active(combo: *mut GtkWidget) -> c_int;
     pub fn gtk_combo_box_set_active(combo: *mut GtkWidget, index_: c_int);
 
@@ -298,7 +307,8 @@ extern "C" {
     pub fn gtk_entry_get_text(entry: *mut GtkEntry) -> *const c_char;
     pub fn gtk_entry_set_width_chars(entry: *mut GtkEntry, n_chars: c_int);
     pub fn gtk_entry_set_max_length(entry: *mut GtkEntry, max: c_int);
-    pub fn gtk_entry_set_placeholder_text(entry: *mut GtkEntry, text: *const c_char);
+    #[link_name = "gtk_entry_set_placeholder_text"]
+    pub fn gtk_entry_set_placeholder_text_raw(entry: *mut GtkEntry, text: *const c_char);
     pub fn gtk_editable_set_editable(editable: *mut c_void, is_editable: gboolean);
     pub fn gtk_editable_select_region(editable: *mut c_void, start_pos: c_int, end_pos: c_int);
 
@@ -405,7 +415,8 @@ extern "C" {
 
     pub fn gtk_menu_bar_new() -> *mut GtkWidget;
     pub fn gtk_menu_new() -> *mut GtkWidget;
-    pub fn gtk_menu_item_new_with_label(label: *const c_char) -> *mut GtkWidget;
+    #[link_name = "gtk_menu_item_new_with_label"]
+    pub fn gtk_menu_item_new_with_label_raw(label: *const c_char) -> *mut GtkWidget;
     pub fn gtk_separator_menu_item_new() -> *mut GtkWidget;
     pub fn gtk_menu_item_set_submenu(item: *mut GtkMenuItem, submenu: *mut GtkWidget);
     pub fn gtk_menu_shell_append(shell: *mut GtkMenuShell, child: *mut GtkWidget);
@@ -431,7 +442,8 @@ extern "C" {
     pub fn gtk_file_chooser_set_current_name(chooser: *mut c_void, name: *const c_char);
     pub fn gtk_file_chooser_set_do_overwrite_confirmation(chooser: *mut c_void, confirm: gboolean);
     pub fn gtk_dialog_run(dialog: *mut c_void) -> c_int;
-    pub fn gtk_dialog_add_button(dialog: *mut c_void, text: *const c_char, response_id: c_int) -> *mut GtkWidget;
+    #[link_name = "gtk_dialog_add_button"]
+    pub fn gtk_dialog_add_button_raw(dialog: *mut c_void, text: *const c_char, response_id: c_int) -> *mut GtkWidget;
     pub fn gtk_message_dialog_new(
         parent: *mut GtkWindow,
         flags: c_int,
@@ -455,7 +467,7 @@ extern "C" {
 
 pub unsafe fn show_info_dialog(parent: *mut GtkWindow, title: &str, message: &str) {
     let fmt = cstr("%s");
-    let msg = cstr(message);
+    let msg = cstr(&crate::i18n::t_dyn(message));
     let ttl = cstr(title);
     // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_INFO = 0, GTK_BUTTONS_OK = 1
     let dlg = gtk_message_dialog_new(parent, 1, 0, 1, fmt.as_ptr(), msg.as_ptr());
@@ -466,7 +478,7 @@ pub unsafe fn show_info_dialog(parent: *mut GtkWindow, title: &str, message: &st
 
 pub unsafe fn show_error_dialog(parent: *mut GtkWindow, title: &str, message: &str) {
     let fmt = cstr("%s");
-    let msg = cstr(message);
+    let msg = cstr(&crate::i18n::t_dyn(message));
     let ttl = cstr(title);
     // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_ERROR = 3, GTK_BUTTONS_OK = 1
     let dlg = gtk_message_dialog_new(parent, 1, 3, 1, fmt.as_ptr(), msg.as_ptr());
@@ -479,7 +491,7 @@ pub unsafe fn show_error_dialog(parent: *mut GtkWindow, title: &str, message: &s
 /// dialog was closed without a choice.
 pub unsafe fn ask_dialog(parent: *mut GtkWindow, title: &str, message: &str, buttons: &[(&str, c_int)]) -> c_int {
     let fmt = cstr("%s");
-    let msg = cstr(message);
+    let msg = cstr(&crate::i18n::t_dyn(message));
     // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_QUESTION = 2, GTK_BUTTONS_NONE = 0
     let dlg = gtk_message_dialog_new(parent, 1, 2, 0, fmt.as_ptr(), msg.as_ptr());
     gtk_window_set_title(dlg, cstr(title).as_ptr());
@@ -777,4 +789,93 @@ pub unsafe fn flush_gtk_events() {
         }
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
+}
+
+// ---- i18n: translating wrappers; the raw FFI symbols are renamed `*_raw`. ----
+
+unsafe fn i18n_c(p: *const c_char, dynamic: bool) -> Option<CString> {
+    if p.is_null() || !crate::i18n::is_tr() {
+        return None;
+    }
+    let s = CStr::from_ptr(p).to_string_lossy();
+    let r = if dynamic { crate::i18n::t_dyn(&s) } else { crate::i18n::t(&s) };
+    match r {
+        std::borrow::Cow::Owned(o) => Some(cstr(&o)),
+        std::borrow::Cow::Borrowed(b) if b != s.as_ref() => Some(cstr(b)),
+        _ => None,
+    }
+}
+
+pub unsafe fn gtk_frame_new(label: *const c_char) -> *mut GtkWidget {
+    let tc = i18n_c(label, false);
+    gtk_frame_new_raw(tc.as_ref().map_or(label, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_label_set_text(label: *mut GtkLabel, str_val: *const c_char) {
+    let tc = i18n_c(str_val, true);
+    gtk_label_set_text_raw(label, tc.as_ref().map_or(str_val, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_label_new(str_val: *const c_char) -> *mut GtkWidget {
+    let tc = i18n_c(str_val, true);
+    gtk_label_new_raw(tc.as_ref().map_or(str_val, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_menu_item_new_with_label(label: *const c_char) -> *mut GtkWidget {
+    let tc = i18n_c(label, false);
+    gtk_menu_item_new_with_label_raw(tc.as_ref().map_or(label, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_button_new_with_label(label: *const c_char) -> *mut GtkWidget {
+    let tc = i18n_c(label, false);
+    gtk_button_new_with_label_raw(tc.as_ref().map_or(label, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_button_set_label(button: *mut GtkButton, label: *const c_char) {
+    let tc = i18n_c(label, false);
+    gtk_button_set_label_raw(button, tc.as_ref().map_or(label, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_check_button_new_with_label(label: *const c_char) -> *mut GtkWidget {
+    let tc = i18n_c(label, false);
+    gtk_check_button_new_with_label_raw(tc.as_ref().map_or(label, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_widget_set_tooltip_text(widget: *mut GtkWidget, text: *const c_char) {
+    let tc = i18n_c(text, true);
+    gtk_widget_set_tooltip_text_raw(widget, tc.as_ref().map_or(text, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_window_set_title(window: *mut GtkWindow, title: *const c_char) {
+    let tc = i18n_c(title, true);
+    gtk_window_set_title_raw(window, tc.as_ref().map_or(title, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_entry_set_placeholder_text(entry: *mut GtkEntry, text: *const c_char) {
+    let tc = i18n_c(text, false);
+    gtk_entry_set_placeholder_text_raw(entry, tc.as_ref().map_or(text, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_combo_box_text_append_text(combo: *mut GtkWidget, text: *const c_char) {
+    let tc = i18n_c(text, false);
+    gtk_combo_box_text_append_text_raw(combo, tc.as_ref().map_or(text, |c| c.as_ptr()))
+}
+
+pub unsafe fn gtk_dialog_add_button(dialog: *mut c_void, text: *const c_char, response_id: c_int) -> *mut GtkWidget {
+    let tc = i18n_c(text, false);
+    gtk_dialog_add_button_raw(dialog, tc.as_ref().map_or(text, |c| c.as_ptr()), response_id)
+}
+
+/// `cstr` of the translated string (for variadic FFI calls such as file chooser dialogs).
+pub fn cstr_t(s: &str) -> CString {
+    cstr(&crate::i18n::t(s))
+}
+
+/// Sets compiler-output text, translating each line that matches a known message.
+pub unsafe fn set_output_text(tv: *mut GtkWidget, text: &str) {
+    if !crate::i18n::is_tr() {
+        return set_text_view_text(tv, text);
+    }
+    let translated: Vec<String> = text.split('\n').map(|l| crate::i18n::t_dyn(l).into_owned()).collect();
+    set_text_view_text(tv, &translated.join("\n"));
 }

@@ -8,6 +8,8 @@
 
 Bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, CPU emulator, virtual hardware devices, LSP server, and MCP toolkit. This `main` branch holds the native Rust GTK3/Cairo Win95 desktop application.
 
+The interface and the built-in help are available in Turkish and English; choose the language in Options or View > Language (a restart applies it).
+
 ### Branches
 
 | Branch | UI / Stack | Contents |
@@ -197,6 +199,8 @@ python3 emu8086-mcp/tests/test_engine.py
 ## Türkçe
 
 Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları, LSP sunucusu ve MCP araç takımı. Bu `main` dalı GTK3/Cairo Win95 masaüstü uygulamasını içerir.
+
+Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenekler'den veya Görünüm > Dil menüsünden seçilir (değişiklik yeniden başlatınca uygulanır).
 
 ### Dallar
 
