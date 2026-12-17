@@ -1,0 +1,186 @@
+//! Minimal i18n: English source strings are the keys, `TABLE` (in `i18n_tr.rs`)
+//! maps them to Turkish. Unknown strings fall back to English, so dynamic text
+//! is never lost. `{}` in a key is a placeholder; see `t_dyn`.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::OnceLock;
+
+pub use crate::i18n_tr::TABLE;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    Tr,
+}
+
+static LANG: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_lang(l: Lang) {
+    LANG.store(if l == Lang::Tr { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn lang() -> Lang {
+    if LANG.load(Ordering::Relaxed) == 1 {
+        Lang::Tr
+    } else {
+        Lang::En
+    }
+}
+
+pub fn is_tr() -> bool {
+    lang() == Lang::Tr
+}
+
+/// Resolve the language from the saved config value ("en"/"tr"/"") and the
+/// three locale environment values (LC_ALL, LC_MESSAGES, LANG, in that order).
+pub fn resolve(config_value: &str, env_values: &[Option<String>]) -> Lang {
+    match config_value.trim().to_ascii_lowercase().as_str() {
+        "tr" => return Lang::Tr,
+        "en" => return Lang::En,
+        _ => {}
+    }
+    for v in env_values.iter().flatten() {
+        if v.is_empty() {
+            continue;
+        }
+        return if v.to_ascii_lowercase().starts_with("tr") { Lang::Tr } else { Lang::En };
+    }
+    Lang::En
+}
+
+pub fn resolve_from_env(config_value: &str) -> Lang {
+    let env: Vec<Option<String>> = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .map(|k| std::env::var(k).ok())
+        .collect();
+    resolve(config_value, &env)
+}
+
+pub fn code(l: Lang) -> &'static str {
+    if l == Lang::Tr { "tr" } else { "en" }
+}
+
+fn exact() -> &'static HashMap<&'static str, &'static str> {
+    static M: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    M.get_or_init(|| TABLE.iter().filter(|(k, _)| !k.contains("{}")).copied().collect())
+}
+
+fn patterns() -> &'static Vec<(&'static str, &'static str)> {
+    static P: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    P.get_or_init(|| TABLE.iter().filter(|(k, _)| k.contains("{}")).copied().collect())
+}
+
+/// Translate a fixed English string. Returns the input when no translation exists.
+pub fn t(s: &str) -> Cow<'_, str> {
+    if lang() == Lang::Tr {
+        if let Some(v) = exact().get(s) {
+            return Cow::Borrowed(v);
+        }
+    }
+    Cow::Borrowed(s)
+}
+
+/// Like `t`, but also matches already-formatted text against `{}` patterns
+/// (e.g. key "Saved: {}" matches "Saved: a.asm" and yields "Kaydedildi: a.asm").
+pub fn t_dyn(s: &str) -> Cow<'_, str> {
+    if lang() != Lang::Tr {
+        return Cow::Borrowed(s);
+    }
+    if let Some(v) = exact().get(s) {
+        return Cow::Borrowed(v);
+    }
+    for (key, val) in patterns() {
+        if let Some(caps) = match_pattern(key, s) {
+            let mut out = String::new();
+            let mut it = caps.into_iter();
+            let mut rest = *val;
+            while let Some(i) = rest.find("{}") {
+                out.push_str(&rest[..i]);
+                out.push_str(it.next().unwrap_or(""));
+                rest = &rest[i + 2..];
+            }
+            out.push_str(rest);
+            return Cow::Owned(out);
+        }
+    }
+    Cow::Borrowed(s)
+}
+
+/// Match `text` against `pat` where each `{}` captures any text. Returns captures.
+fn match_pattern<'a>(pat: &str, text: &'a str) -> Option<Vec<&'a str>> {
+    let parts: Vec<&str> = pat.split("{}").collect();
+    let first = parts[0];
+    let last = parts[parts.len() - 1];
+    if !text.starts_with(first) {
+        return None;
+    }
+    let mut pos = first.len();
+    let mut caps = Vec::new();
+    for part in &parts[1..parts.len() - 1] {
+        let off = text[pos..].find(part)?;
+        caps.push(&text[pos..pos + off]);
+        pos += off + part.len();
+    }
+    if text.len() < pos + last.len() || !text[pos..].ends_with(last) {
+        return None;
+    }
+    caps.push(&text[pos..text.len() - last.len()]);
+    Some(caps)
+}
+
+/// Translate `key` and fill each `{}` with the given arguments in order.
+pub fn tf(key: &str, args: &[&str]) -> String {
+    let s = t(key);
+    let mut out = String::new();
+    let mut it = args.iter();
+    let mut rest: &str = &s;
+    while let Some(i) = rest.find("{}") {
+        out.push_str(&rest[..i]);
+        out.push_str(it.next().copied().unwrap_or(""));
+        rest = &rest[i + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(v: &[&str]) -> Vec<Option<String>> {
+        v.iter().map(|s| if s.is_empty() { None } else { Some(s.to_string()) }).collect()
+    }
+
+    #[test]
+    fn language_resolution() {
+        assert_eq!(resolve("tr", &env(&["en_US.UTF-8"])), Lang::Tr);
+        assert_eq!(resolve("en", &env(&["tr_TR.UTF-8"])), Lang::En);
+        assert_eq!(resolve("", &env(&["", "", "tr_TR.UTF-8"])), Lang::Tr);
+        assert_eq!(resolve("", &env(&["de_DE.UTF-8", "", "tr_TR.UTF-8"])), Lang::En);
+        assert_eq!(resolve("", &env(&["", "", ""])), Lang::En);
+        assert_eq!(resolve("xx", &env(&["tr_TR"])), Lang::Tr);
+    }
+
+    #[test]
+    fn every_key_has_a_real_translation() {
+        let mut seen = std::collections::HashSet::new();
+        for (en, tr) in TABLE {
+            assert!(!en.is_empty() && !tr.is_empty(), "empty entry for {en:?}");
+            assert!(seen.insert(*en), "duplicate key {en:?}");
+            assert_eq!(
+                en.matches("{}").count(),
+                tr.matches("{}").count(),
+                "placeholder count mismatch for {en:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pattern_matching() {
+        assert_eq!(match_pattern("Saved: {}", "Saved: a.asm"), Some(vec!["a.asm"]));
+        assert_eq!(match_pattern("Ln {}, Col {}", "Ln 3, Col 4"), Some(vec!["3", "4"]));
+        assert_eq!(match_pattern("Saved: {}", "Opened: x"), None);
+    }
+}

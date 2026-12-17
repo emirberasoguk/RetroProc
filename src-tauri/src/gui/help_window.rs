@@ -12,6 +12,8 @@ use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
 use std::cell::RefCell;
 
+use crate::gui::help_tr::HELP_TOPICS_TR;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HelpCategory {
     All,
@@ -571,21 +573,54 @@ Use IN / OUT instructions to control built-in virtual hardware
     },
 ];
 
+/// Title of topic `i` in the current language.
+pub fn topic_title(i: usize) -> &'static str {
+    if crate::i18n::is_tr() {
+        if let Some(t) = HELP_TOPICS_TR.get(i) {
+            return t.title;
+        }
+    }
+    HELP_TOPICS[i].title
+}
+
+/// Body of topic `i` in the current language.
+pub fn topic_body(i: usize) -> &'static str {
+    if crate::i18n::is_tr() {
+        if let Some(t) = HELP_TOPICS_TR.get(i) {
+            return t.body;
+        }
+    }
+    HELP_TOPICS[i].body
+}
+
+/// Runnable example of topic `i` (comments translated in Turkish when available).
+pub fn topic_example(i: usize) -> Option<&'static str> {
+    if crate::i18n::is_tr() {
+        if let Some(Some(ex)) = HELP_TOPICS_TR.get(i).map(|t| t.example) {
+            return Some(ex);
+        }
+    }
+    HELP_TOPICS[i].example
+}
+
 pub fn filter_help_topics(category: HelpCategory, query: &str) -> Vec<usize> {
     let q = query.trim().to_ascii_lowercase();
     HELP_TOPICS
         .iter()
         .enumerate()
-        .filter(|(_, t)| {
+        .filter(|(idx, t)| {
+            let idx = *idx;
             if category != HelpCategory::All && t.category != category {
                 return false;
             }
             if q.is_empty() {
                 return true;
             }
-            t.title.to_ascii_lowercase().contains(&q)
-                || t.keywords.to_ascii_lowercase().contains(&q)
-                || t.body.to_ascii_lowercase().contains(&q)
+            t.keywords.to_ascii_lowercase().contains(&q)
+                || t.title.to_lowercase().contains(&q)
+                || t.body.to_lowercase().contains(&q)
+                || topic_title(idx).to_lowercase().contains(&q)
+                || topic_body(idx).to_lowercase().contains(&q)
         })
         .map(|(idx, _)| idx)
         .collect()
@@ -784,9 +819,9 @@ impl HelpWindow {
         let count = list.len();
         if let Some(&topic_idx) = list.get(sel) {
             let topic = &HELP_TOPICS[topic_idx];
-            let mut full = String::from(topic.body);
-            if let Some(ex) = topic.example {
-                full.push_str("\n\n## Runnable Example\n");
+            let mut full = String::from(topic_body(topic_idx));
+            if let Some(ex) = topic_example(topic_idx) {
+                full.push_str(&crate::i18n::t("\n\n## Runnable Example\n"));
                 for line in ex.lines() {
                     full.push_str("  ");
                     full.push_str(line);
@@ -797,22 +832,24 @@ impl HelpWindow {
             style_help_doc(gtk_text_view_get_buffer(self.doc_tv), &full);
             gtk_widget_set_sensitive(
                 self.btn_load_ex,
-                if topic.example.is_some() { GTRUE } else { GFALSE },
+                if topic_example(topic_idx).is_some() { GTRUE } else { GFALSE },
             );
             set_label_text(
                 self.status_lbl,
-                &format!(
+                &crate::i18n::tf(
                     "Showing {} ({}/{}) | Category: {}",
-                    topic.title,
-                    sel + 1,
-                    count,
-                    topic.category.tag()
+                    &[
+                        topic_title(topic_idx),
+                        &(sel + 1).to_string(),
+                        &count.to_string(),
+                        topic.category.tag(),
+                    ],
                 ),
             );
         } else {
             set_text_view_text(
                 self.doc_tv,
-                "No matching help topics found. Try clearing the search filter.",
+                &crate::i18n::t("No matching help topics found. Try clearing the search filter."),
             );
             gtk_widget_set_sensitive(self.btn_load_ex, GFALSE);
             set_label_text(self.status_lbl, "0 matching topics");
@@ -957,7 +994,7 @@ unsafe extern "C" fn on_help_list_draw(
                 cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
             }
             cairo_move_to(cr, 44.0, y + 15.0);
-            cairo_show_text(cr, cstr(topic.title).as_ptr());
+            cairo_show_text(cr, cstr(topic_title(topic_idx)).as_ptr());
         }
     });
     GFALSE
@@ -986,7 +1023,7 @@ unsafe extern "C" fn on_help_load_example(_w: *mut GtkWidget, _data: gpointer) {
             let list = app.help_win.filtered.borrow();
             let sel = *app.help_win.selected.borrow();
             list.get(sel)
-                .and_then(|&idx| HELP_TOPICS[idx].example.map(|e| (HELP_TOPICS[idx].title, e)))
+                .and_then(|&idx| topic_example(idx).map(|e| (topic_title(idx), e)))
         };
         if let Some((title, code)) = ex_opt {
             app.current_file = None;

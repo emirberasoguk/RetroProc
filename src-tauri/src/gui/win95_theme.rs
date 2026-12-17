@@ -324,6 +324,7 @@ impl Win95Window {
         on_state_change: Option<fn()>,
     ) -> Self {
         let win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+        let title = crate::i18n::t_dyn(title);
         let os_title = if is_main {
             format!("{} v{}", title, env!("CARGO_PKG_VERSION"))
         } else {
@@ -358,7 +359,7 @@ impl Win95Window {
         );
         gtk_box_pack_start(title_bar, icon_da, GFALSE, GFALSE, 2);
 
-        let title_lbl = new_label(title);
+        let title_lbl = new_label(&title);
         add_class(title_lbl, "win95-title-label");
         gtk_label_set_xalign(title_lbl, 0.0);
         gtk_box_pack_start(title_bar, title_lbl, GTRUE, GTRUE, 2);

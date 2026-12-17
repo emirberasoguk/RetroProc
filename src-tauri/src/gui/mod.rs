@@ -9,6 +9,7 @@ pub mod frm_emulation;
 pub mod frm_main;
 pub mod frm_screen;
 pub mod gtk_ffi;
+pub mod help_tr;
 pub mod help_window;
 pub mod projects;
 pub mod session;
@@ -90,6 +91,7 @@ pub struct NativeGuiApp {
 impl NativeGuiApp {
     pub unsafe fn new() -> Self {
         let config = crate::platform::AppConfig::load();
+        crate::i18n::set_lang(crate::i18n::resolve_from_env(&config.language));
         let main_win = MainWindow::new(on_window_state_changed);
         let emu_win = EmulationWindow::new(on_window_state_changed, &config.cli_args);
         let screen_win = ScreenWindow::new(on_window_state_changed);
@@ -238,7 +240,7 @@ impl NativeGuiApp {
             self.aux.sync_vars(self.last_asm.as_ref(), &self.cpu);
         }
 
-        set_text_view_text(self.main_win.output_tv, &out);
+        set_output_text(self.main_win.output_tv, &out);
         self.refresh_all();
     }
 
@@ -251,7 +253,7 @@ impl NativeGuiApp {
             let msg = "FASM executable not found.\n\
                 Install `fasm` (Linux/Windows) or `fasmg` (macOS/Linux/Windows) and ensure it is in PATH,\n\
                 or set its path under Tools -> Options -> FASM Binary.\n";
-            set_text_view_text(self.main_win.output_tv, msg);
+            set_output_text(self.main_win.output_tv, msg);
             set_label_text(self.main_win.status_lbl, "FASM binary not found (see output)");
             return;
         };
@@ -261,7 +263,7 @@ impl NativeGuiApp {
         let out_path = tmp.join("emu8086_fasm_output.bin");
         let _ = std::fs::remove_file(&out_path);
         if let Err(e) = std::fs::write(&src_path, &src) {
-            set_text_view_text(self.main_win.output_tv, &format!("Write temp ASM failed: {}\n", e));
+            set_output_text(self.main_win.output_tv, &format!("Write temp ASM failed: {}\n", e));
             return;
         }
 
@@ -290,7 +292,7 @@ impl NativeGuiApp {
         let bytes = match std::fs::read(&out_path) {
             Ok(b) => b,
             Err(e) => {
-                set_text_view_text(self.main_win.output_tv, &format!("Read FASM output failed: {}\n", e));
+                set_output_text(self.main_win.output_tv, &format!("Read FASM output failed: {}\n", e));
                 return;
             }
         };
@@ -398,7 +400,7 @@ impl NativeGuiApp {
         }
         if res.status == CpuStatus::Error {
             if let Some(ref err) = res.error {
-                set_text_view_text(self.main_win.output_tv, err);
+                set_output_text(self.main_win.output_tv, err);
                 set_label_text(self.main_win.status_lbl, "Runtime Error (see dialog/output)");
                 g_timeout_add(1, on_show_runtime_error_dialog, std::ptr::null_mut());
             }
@@ -429,7 +431,7 @@ impl NativeGuiApp {
             self.resume_after_key = res.status == CpuStatus::WaitingKey;
             if res.status == CpuStatus::Error {
                 if let Some(ref err) = res.error {
-                    set_text_view_text(self.main_win.output_tv, err);
+                    set_output_text(self.main_win.output_tv, err);
                     set_label_text(self.main_win.status_lbl, "Runtime Error (see dialog/output)");
                     g_timeout_add(1, on_show_runtime_error_dialog, std::ptr::null_mut());
                 }
@@ -552,7 +554,7 @@ unsafe extern "C" fn on_run_tick(_data: gpointer) -> gboolean {
         }
         if res.status == CpuStatus::Error {
             if let Some(err) = res.error.clone() {
-                set_text_view_text(app.main_win.output_tv, &err);
+                set_output_text(app.main_win.output_tv, &err);
                 set_label_text(app.main_win.status_lbl, "Runtime Error (see dialog/output)");
                 runtime_err = Some((app.emu_win.win.window, err));
             }

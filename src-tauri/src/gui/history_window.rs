@@ -113,7 +113,7 @@ fn row_text(rec: &Recording, row: &Row) -> String {
     let events = &rec.events[row.start..row.end];
     let added: usize = events.iter().map(|e| e.inserted.chars().count()).sum();
     let removed: usize = events.iter().map(|e| e.removed.chars().count()).sum();
-    let mut out = format!("{:>7}  {:<13} +{} -{}", clock(events[0].t_ms), kind_label(row.kind), added, removed);
+    let mut out = format!("{:>7}  {:<13} +{} -{}", clock(events[0].t_ms), crate::i18n::t(kind_label(row.kind)), added, removed);
     if kind_tag(row.kind).is_some() {
         let text: String = events.iter().map(|e| e.inserted.as_str()).collect();
         let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
@@ -368,9 +368,9 @@ impl HistoryWindow {
     unsafe fn draw_timeline(&mut self, rec: &Recording) {
         self.rows = build_rows(rec, &self.full.kinds);
         let mut text = if rec.initial.is_empty() {
-            format!("{:>7}  Empty file", clock(0))
+            format!("{:>7}  {}", clock(0), crate::i18n::t("Empty file"))
         } else {
-            format!("{:>7}  Opened with {} lines", clock(0), rec.initial.lines().count())
+            format!("{:>7}  {}", clock(0), crate::i18n::tf("Opened with {} lines", &[&rec.initial.lines().count().to_string()]))
         };
         for row in &self.rows {
             text.push('\n');
@@ -498,12 +498,12 @@ unsafe extern "C" fn on_export(_w: *mut GtkWidget, _data: gpointer) {
         return;
     };
     let dlg = gtk_file_chooser_dialog_new(
-        cstr("Export Code History").as_ptr(),
+        cstr_t("Export Code History").as_ptr(),
         parent,
         GTK_FILE_CHOOSER_ACTION_SAVE,
-        cstr("Cancel").as_ptr(),
+        cstr_t("Cancel").as_ptr(),
         GTK_RESPONSE_CANCEL,
-        cstr("Export").as_ptr(),
+        cstr_t("Export").as_ptr(),
         GTK_RESPONSE_ACCEPT,
         std::ptr::null::<libc::c_char>(),
     );
@@ -533,12 +533,12 @@ unsafe extern "C" fn on_open_json(_w: *mut GtkWidget, _data: gpointer) {
     let mut parent = std::ptr::null_mut();
     with_app(|app| parent = app.history_win.win.window);
     let dlg = gtk_file_chooser_dialog_new(
-        cstr("Open Code History").as_ptr(),
+        cstr_t("Open Code History").as_ptr(),
         parent,
         GTK_FILE_CHOOSER_ACTION_OPEN,
-        cstr("Cancel").as_ptr(),
+        cstr_t("Cancel").as_ptr(),
         GTK_RESPONSE_CANCEL,
-        cstr("Open").as_ptr(),
+        cstr_t("Open").as_ptr(),
         GTK_RESPONSE_ACCEPT,
         std::ptr::null::<libc::c_char>(),
     );

@@ -4,5 +4,7 @@ pub mod cpu;
 pub mod devices;
 #[cfg(feature = "gtk-gui")]
 pub mod gui;
+pub mod i18n;
+pub mod i18n_tr;
 pub mod platform;
 pub mod types;

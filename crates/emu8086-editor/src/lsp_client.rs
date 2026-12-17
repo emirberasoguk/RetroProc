@@ -64,12 +64,25 @@ impl LspClient {
     }
 
     pub fn spawn_auto() -> Result<Self, String> {
+        Self::spawn_auto_with_locale(None)
+    }
+
+    /// Like `spawn_auto`, passing `--locale <en|tr>` to the server when given.
+    pub fn spawn_auto_with_locale(locale: Option<&str>) -> Result<Self, String> {
         let bin = Self::find_binary().ok_or_else(|| "emu8086-lsp not found".to_string())?;
-        Self::spawn(&bin)
+        Self::spawn_with_args(&bin, locale)
     }
 
     pub fn spawn(bin_path: &Path) -> Result<Self, String> {
-        let mut child = Command::new(bin_path)
+        Self::spawn_with_args(bin_path, None)
+    }
+
+    fn spawn_with_args(bin_path: &Path, locale: Option<&str>) -> Result<Self, String> {
+        let mut cmd = Command::new(bin_path);
+        if let Some(l) = locale {
+            cmd.arg("--locale").arg(l);
+        }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
