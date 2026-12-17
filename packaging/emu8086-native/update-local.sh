@@ -72,7 +72,7 @@ fi
 tar -xzf "${TMP_DIR}/${TARBALL}" -C "$TMP_DIR"
 mkdir -p "$BIN_DIR"
 
-for bin in emu8086-native emu8086-lsp; do
+for bin in emu8086-native emu8086-lsp emu8086-dap; do
   if [ -f "${TMP_DIR}/${bin}" ]; then
     install -m 755 "${TMP_DIR}/${bin}" "${BIN_DIR}/${bin}.tmp.$$"
     mv -f "${BIN_DIR}/${bin}.tmp.$$" "${BIN_DIR}/${bin}"

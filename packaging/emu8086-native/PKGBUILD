@@ -1,19 +1,20 @@
 pkgname=emu8086-native
 pkgver=0.1.9
 pkgrel=1
-pkgdesc="Cross-Platform Bit-for-Bit emu8086 v4.08 Microprocessor Assembler & Emulator (Native GTK3/Cairo Win95 GUI + LSP)"
+pkgdesc="Cross-Platform Bit-for-Bit emu8086 v4.08 Microprocessor Assembler & Emulator (Native GTK3/Cairo Win95 GUI + LSP + DAP)"
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('gtk3' 'cairo' 'glib2')
 makedepends=('cargo' 'pkgconf')
 
 build() {
-  cargo build --release --locked -p emu8086-native -p emu8086-lsp
+  cargo build --release --locked -p emu8086-native -p emu8086-lsp -p emu8086-dap
 }
 
 package() {
   install -Dm755 target/release/emu8086-native "$pkgdir/usr/bin/emu8086-native"
   install -Dm755 target/release/emu8086-lsp "$pkgdir/usr/bin/emu8086-lsp"
+  install -Dm755 target/release/emu8086-dap "$pkgdir/usr/bin/emu8086-dap"
   install -Dm644 packaging/emu8086-native/emu8086-native.desktop "$pkgdir/usr/share/applications/emu8086-native.desktop"
   install -Dm644 packaging/emu8086-native/emu8086-native.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/emu8086-native.svg"
 }

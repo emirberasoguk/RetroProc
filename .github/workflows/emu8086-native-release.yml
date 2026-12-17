@@ -24,16 +24,16 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deb,cargo-generate-rpm
-      - name: Run Rust core & LSP tests
-        run: cargo test -p emu8086-native -p emu8086-lsp
+      - name: Run workspace tests
+        run: cargo test --workspace
       - name: Build release binaries
-        run: RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp
+        run: RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
       - name: Package .deb, .rpm, and .tar.gz
         run: |
           mkdir -p dist
           cargo deb -p emu8086-native --no-build --output dist/emu8086-native-linux-x86_64.deb
           cargo generate-rpm -p src-tauri -o dist/emu8086-native-linux-x86_64.rpm
-          tar -czf dist/emu8086-native-linux-x86_64.tar.gz -C target/release emu8086-native emu8086-lsp
+          tar -czf dist/emu8086-native-linux-x86_64.tar.gz -C target/release emu8086-native emu8086-lsp emu8086-dap
           cp packaging/emu8086-native/install-linux.sh dist/install-linux.sh
           chmod +x dist/install-linux.sh
       - uses: actions/upload-artifact@v4
@@ -60,12 +60,13 @@ jobs:
             mingw-w64-ucrt-x86_64-adwaita-icon-theme
       - name: Build Windows GTK3 binaries (UCRT64)
         run: |
-          RUSTFLAGS="--remap-path-prefix=$(pwd -W)=/src --remap-path-prefix=$(pwd)=/src" cargo build --release -p emu8086-native -p emu8086-lsp
+          RUSTFLAGS="--remap-path-prefix=$(pwd -W)=/src --remap-path-prefix=$(pwd)=/src" cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
       - name: Bundle GTK3 DLLs, schemas, pixbuf loaders & icons
         run: |
           mkdir -p dist/win-bundle/bin dist/win-bundle/share/glib-2.0 dist/win-bundle/lib dist/win-bundle/share/icons dist/win-bundle/etc/gtk-3.0
           cp target/release/emu8086-native.exe dist/win-bundle/bin/
           cp target/release/emu8086-lsp.exe dist/win-bundle/bin/
+          cp target/release/emu8086-dap.exe dist/win-bundle/bin/
           ldd target/release/emu8086-native.exe | awk '/\/ucrt64\/bin\// {print $3}' | sort -u | xargs -I{} cp -v "{}" dist/win-bundle/bin/
           cp -r /ucrt64/share/glib-2.0/schemas dist/win-bundle/share/glib-2.0/
           cp -r /ucrt64/lib/gdk-pixbuf-2.0 dist/win-bundle/lib/
@@ -98,7 +99,7 @@ jobs:
         run: |
           BREW_PREFIX="$(brew --prefix)"
           export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig"
-          RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp
+          RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
       - name: Bundle .app (with dylibs, GTK3 schemas, gdk-pixbuf loaders & icons) and create .dmg
         run: |
           BREW_PREFIX="$(brew --prefix)"
@@ -106,6 +107,7 @@ jobs:
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/share/glib-2.0" "$APP/Contents/Resources/share/icons" "$APP/Contents/Resources/lib/gdk-pixbuf-2.0/loaders"
           cp target/release/emu8086-native "$APP/Contents/MacOS/emu8086-native-bin"
           cp target/release/emu8086-lsp "$APP/Contents/MacOS/emu8086-lsp"
+          cp target/release/emu8086-dap "$APP/Contents/MacOS/emu8086-dap"
           cp packaging/emu8086-native/macos-launcher.sh "$APP/Contents/MacOS/emu8086-native"
           chmod +x "$APP/Contents/MacOS/emu8086-native"
           cp packaging/emu8086-native/Info.plist "$APP/Contents/Info.plist"

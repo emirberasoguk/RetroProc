@@ -24,7 +24,7 @@ Bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, 
 | `src-tauri/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 multi-window app and CLI) | Active core. |
 | `crates/emu8086-lsp/` | Pure-Rust 8086 language server (LSP 3.17) | Active component. |
 | `crates/emu8086-editor/` | UI-independent editor core: undo tree, tabs, commands, code history, LSP client | Active component. |
-| `crates/emu8086-dap/` | Debug Adapter Protocol server for Neovim and other DAP clients | Build from source; not in release packages yet. |
+| `crates/emu8086-dap/` | Debug Adapter Protocol server for Neovim and other DAP clients | Included in every release package. |
 | `emu8086-mcp/` | Python MCP server, course/assignment linter, and `emu8086.exe` oracle tools | Active toolkit. |
 | `specs/` | Reverse-engineering specifications for `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT`, and VB6 forms; feature plans (`plan_*.md`) | Reference docs. |
 | `docs/` | Neovim LSP + DAP configuration | Setup example. |
@@ -58,7 +58,7 @@ History is kept per tab, in memory. It is gone when the tab or the app closes un
 
 ### Installation (by OS and Distribution)
 
-Prebuilt installers and archives are published on [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest). Every package includes both **`emu8086-native`** (GTK3/Cairo Win95 GUI + CLI) and **`emu8086-lsp`**.
+Prebuilt installers and archives are published on [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest). Every package includes **`emu8086-native`** (GTK3/Cairo Win95 GUI + CLI), **`emu8086-lsp`** and **`emu8086-dap`** (debug adapter).
 
 #### Windows 10 / 11 (x86_64)
 
@@ -132,6 +132,7 @@ Or use the generic `.tar.gz` archive below after installing `sudo pacman -S gtk3
    tar -xzf emu8086-native-linux-x86_64.tar.gz
    install -Dm755 emu8086-native ~/.local/bin/emu8086-native
    install -Dm755 emu8086-lsp ~/.local/bin/emu8086-lsp
+   install -Dm755 emu8086-dap ~/.local/bin/emu8086-dap
    ```
 3. Optionally install the desktop launcher and icon:
    ```bash
@@ -162,14 +163,14 @@ sha256sum -c SHA256SUMS-native.txt --ignore-missing
 # Arch/CachyOS:  sudo pacman -S gtk3 cairo pkgconf
 
 cargo test --workspace
-cargo build --release -p emu8086-native -p emu8086-lsp
+cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
 ./target/release/emu8086-native
 ```
 
 #### Windows (MSYS2 UCRT64)
 ```bash
 pacman -S mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc
-cargo build --release -p emu8086-native -p emu8086-lsp
+cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
 ./target/release/emu8086-native.exe
 ```
 
@@ -177,7 +178,7 @@ cargo build --release -p emu8086-native -p emu8086-lsp
 ```bash
 brew install gtk+3 pkg-config
 export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
-cargo build --release -p emu8086-native -p emu8086-lsp
+cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
 ./target/release/emu8086-native
 ```
 
@@ -211,7 +212,7 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU 
 | `src-tauri/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
 | `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP 3.17) | Aktif bileşen. |
 | `crates/emu8086-editor/` | Arayüzden bağımsız editör çekirdeği: undo ağacı, sekmeler, komutlar, kod geçmişi, LSP istemcisi | Aktif bileşen. |
-| `crates/emu8086-dap/` | Neovim ve diğer DAP istemcileri için hata ayıklama (DAP) sunucusu | Kaynaktan derlenir; sürüm paketlerinde henüz yok. |
+| `crates/emu8086-dap/` | Neovim ve diğer DAP istemcileri için hata ayıklama (DAP) sunucusu | Tüm sürüm paketlerine dahildir. |
 | `emu8086-mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı. |
 | `specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri; özellik planları (`plan_*.md`) | Referans dokümantasyon. |
 | `docs/` | Neovim LSP + DAP yapılandırması | Kurulum örneği. |
@@ -245,7 +246,7 @@ Geçmiş sekme başına bellekte tutulur; dışa aktarılmazsa sekme veya uygula
 
 ### Kurulum (İşletim Sistemi ve Dağıtıma Göre)
 
-Tüm hazır kurulum paketleri [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest) sayfasında yayınlanır. Paketlerin tamamı hem **`emu8086-native`** (GTK3/Cairo Win95 arayüzü + CLI) hem de **`emu8086-lsp`** içerir.
+Tüm hazır kurulum paketleri [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest) sayfasında yayınlanır. Paketlerin tamamı **`emu8086-native`** (GTK3/Cairo Win95 arayüzü + CLI), **`emu8086-lsp`** ve **`emu8086-dap`** (hata ayıklama sunucusu) içerir.
 
 #### Windows 10 / 11 (x86_64)
 
@@ -319,6 +320,7 @@ Ya da derlemeden kurmak isterseniz aşağıdaki genel `.tar.gz` yöntemini kulla
    tar -xzf emu8086-native-linux-x86_64.tar.gz
    install -Dm755 emu8086-native ~/.local/bin/emu8086-native
    install -Dm755 emu8086-lsp ~/.local/bin/emu8086-lsp
+   install -Dm755 emu8086-dap ~/.local/bin/emu8086-dap
    ```
 3. İsteğe bağlı olarak uygulama menüsü kısayolunu ekleyin:
    ```bash
@@ -349,14 +351,14 @@ sha256sum -c SHA256SUMS-native.txt --ignore-missing
 # Arch/CachyOS:  sudo pacman -S gtk3 cairo pkgconf
 
 cargo test --workspace
-cargo build --release -p emu8086-native -p emu8086-lsp
+cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
 ./target/release/emu8086-native
 ```
 
 #### Windows (MSYS2 UCRT64)
 ```bash
 pacman -S mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc
-cargo build --release -p emu8086-native -p emu8086-lsp
+cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
 ./target/release/emu8086-native.exe
 ```
 
@@ -364,7 +366,7 @@ cargo build --release -p emu8086-native -p emu8086-lsp
 ```bash
 brew install gtk+3 pkg-config
 export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
-cargo build --release -p emu8086-native -p emu8086-lsp
+cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
 ./target/release/emu8086-native
 ```
 

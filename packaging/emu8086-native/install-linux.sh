@@ -59,13 +59,14 @@ elif command -v pacman >/dev/null 2>&1; then
   tar -xzf "$TGZ" -C "$TMP_DIR"
   need_sudo install -Dm755 "$TMP_DIR/emu8086-native" /usr/local/bin/emu8086-native
   need_sudo install -Dm755 "$TMP_DIR/emu8086-lsp" /usr/local/bin/emu8086-lsp
+  need_sudo install -Dm755 "$TMP_DIR/emu8086-dap" /usr/local/bin/emu8086-dap
 else
   echo "[emu8086-native] Generic Linux tarball install -> ~/.local/bin"
   mkdir -p "$HOME/.local/bin"
   TGZ="$TMP_DIR/emu8086-native.tar.gz"
   curl -fsSL "$(dl_url emu8086-native-linux-x86_64.tar.gz)" -o "$TGZ"
   tar -xzf "$TGZ" -C "$HOME/.local/bin"
-  chmod +x "$HOME/.local/bin/emu8086-native" "$HOME/.local/bin/emu8086-lsp"
+  chmod +x "$HOME/.local/bin/emu8086-native" "$HOME/.local/bin/emu8086-lsp" "$HOME/.local/bin/emu8086-dap"
   echo "Ensure ~/.local/bin is in PATH."
 fi
 
