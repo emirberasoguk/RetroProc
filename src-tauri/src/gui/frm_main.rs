@@ -1683,6 +1683,17 @@ unsafe fn init_syntax_tags(buf: *mut GtkTextBuffer) {
             std::ptr::null::<libc::c_char>(),
         );
     }
+    // Currently executing line while the emulator runs (same yellow as the Source window)
+    let cname = cstr("exec_line");
+    let c_pbg = cstr("paragraph-background");
+    let c_pbg_val = cstr("#FFFF94");
+    gtk_text_buffer_create_tag(
+        buf,
+        cname.as_ptr(),
+        c_pbg.as_ptr(),
+        c_pbg_val.as_ptr(),
+        std::ptr::null::<libc::c_char>(),
+    );
     let cname = cstr("err");
     let c_ul = cstr("underline");
     let c_bg = cstr("background");
@@ -1928,6 +1939,7 @@ pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiAp
         }
         set_text_view_text(app.main_win.output_tv, &diag);
     }
+    app.sync_editor_exec_line();
 }
 
 unsafe fn run_live_editor_check(_buf: *mut GtkTextBuffer) {

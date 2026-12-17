@@ -29,6 +29,17 @@ pub type GdkScreen = c_void;
 pub type GdkWindow = c_void;
 pub type GObject = c_void;
 pub type cairo_t = c_void;
+
+#[repr(C)]
+#[derive(Default)]
+pub struct cairo_text_extents_t {
+    pub x_bearing: c_double,
+    pub y_bearing: c_double,
+    pub width: c_double,
+    pub height: c_double,
+    pub x_advance: c_double,
+    pub y_advance: c_double,
+}
 pub type cairo_surface_t = c_void;
 pub type gboolean = c_int;
 pub type gpointer = *mut c_void;
@@ -261,6 +272,8 @@ extern "C" {
     );
     pub fn gtk_scrolled_window_get_vadjustment(sw: *mut GtkScrolledWindow) -> *mut c_void;
     pub fn gtk_adjustment_set_value(adj: *mut c_void, value: c_double);
+    pub fn gtk_adjustment_get_value(adj: *mut c_void) -> c_double;
+    pub fn gtk_adjustment_get_page_size(adj: *mut c_void) -> c_double;
 
     pub fn gtk_label_new(str_val: *const c_char) -> *mut GtkWidget;
     pub fn gtk_label_set_text(label: *mut GtkLabel, str_val: *const c_char);
@@ -332,6 +345,13 @@ extern "C" {
         start: *const GtkTextIter,
         end: *const GtkTextIter,
     );
+    pub fn gtk_text_buffer_remove_tag_by_name(
+        buf: *mut GtkTextBuffer,
+        name: *const c_char,
+        start: *const GtkTextIter,
+        end: *const GtkTextIter,
+    );
+    pub fn gtk_text_iter_forward_to_line_end(iter: *mut GtkTextIter) -> gboolean;
     pub fn gtk_text_buffer_apply_tag_by_name(
         buf: *mut GtkTextBuffer,
         name: *const c_char,
@@ -561,6 +581,11 @@ extern "C" {
     );
     pub fn cairo_set_font_size(cr: *mut cairo_t, size: c_double);
     pub fn cairo_show_text(cr: *mut cairo_t, utf8: *const c_char);
+    pub fn cairo_text_extents(
+        cr: *mut cairo_t,
+        utf8: *const c_char,
+        extents: *mut cairo_text_extents_t,
+    );
     pub fn cairo_save(cr: *mut cairo_t);
     pub fn cairo_restore(cr: *mut cairo_t);
     pub fn cairo_translate(cr: *mut cairo_t, tx: c_double, ty: c_double);

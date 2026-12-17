@@ -101,6 +101,12 @@ pub struct AuxWindows {
     pub mem_mode_combo: *mut GtkWidget,
     pub mem_canvas: *mut GtkWidget,
     pub mem_prev_bytes: Vec<u8>,
+    /// Physical addresses written since the previous refresh (yellow until the highlight timer).
+    pub mem_changed: std::collections::HashSet<u32>,
+    pub mem_edit: Option<MemEdit>,
+    /// Glyph advance and visible row count measured by the last draw, for hit-testing clicks.
+    pub mem_char_w: std::cell::Cell<f64>,
+    pub mem_visible_rows: std::cell::Cell<usize>,
     pub mem_poke_addr: *mut GtkWidget,
     pub mem_poke_val: *mut GtkWidget,
 
@@ -621,7 +627,11 @@ impl AuxWindows {
         add_class(m_frame, "win95-sunken");
         let mem_canvas = gtk_drawing_area_new();
         gtk_widget_set_size_request(mem_canvas, 620, 300);
-        gtk_widget_add_events(mem_canvas, GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK);
+        gtk_widget_add_events(
+            mem_canvas,
+            GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK | GDK_KEY_PRESS_MASK,
+        );
+        gtk_widget_set_can_focus(mem_canvas, GTRUE);
         gtk_box_pack_start(m_frame, mem_canvas, GTRUE, GTRUE, 0);
         gtk_box_pack_start(mem_win.content_box, m_frame, GTRUE, GTRUE, 2);
 
@@ -647,6 +657,15 @@ impl AuxWindows {
                 unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
                 GCallback,
             >(on_mem_draw),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_canvas,
+            "key-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                GCallback,
+            >(on_mem_key),
             std::ptr::null_mut(),
         );
         connect_signal(
@@ -1113,6 +1132,10 @@ impl AuxWindows {
             mem_mode_combo,
             mem_canvas,
             mem_prev_bytes: Vec::new(),
+            mem_changed: std::collections::HashSet::new(),
+            mem_edit: None,
+            mem_char_w: std::cell::Cell::new(7.0),
+            mem_visible_rows: std::cell::Cell::new(0),
             mem_poke_addr,
             mem_poke_val,
             ext_win,
@@ -1446,7 +1469,18 @@ impl AuxWindows {
             self.refresh_ext_viewer(cpu);
         }
 
-        // Memory (Cairo Table/List)
+        // Memory (Cairo Table/List): diff RAM only while the window is shown
+        if gtk_widget_get_visible(self.mem_win.window) != 0 {
+            let changed = changed_addrs(&self.mem_prev_bytes, &cpu.ram);
+            self.mem_changed.clear();
+            if changed.len() <= MEM_HIGHLIGHT_MAX {
+                self.mem_changed.extend(changed);
+            }
+            self.mem_prev_bytes.clone_from(&cpu.ram);
+        } else {
+            self.mem_prev_bytes.clear();
+            self.mem_changed.clear();
+        }
         gtk_widget_queue_draw(self.mem_canvas);
 
         // Original source code redraw + auto-follow active line only when (CS, IP) changed
@@ -1461,8 +1495,15 @@ impl AuxWindows {
                 if let Some(&ln) = res.addr_to_line.get(&cur_phys) {
                     let adj = gtk_scrolled_window_get_vadjustment(self.orig_sw);
                     if !adj.is_null() {
-                        let target_y = ((ln.saturating_sub(4)) as f64) * 18.0;
-                        gtk_adjustment_set_value(adj, target_y);
+                        let line_top = (ln.saturating_sub(1) as f64) * 18.0;
+                        if let Some(v) = scroll_to_show_row(
+                            line_top,
+                            18.0,
+                            gtk_adjustment_get_value(adj),
+                            gtk_adjustment_get_page_size(adj),
+                        ) {
+                            gtk_adjustment_set_value(adj, v);
+                        }
                     }
                 }
             }
@@ -1506,7 +1547,9 @@ impl AuxWindows {
             dta_txt.push_str(&format!(" |{}|\n", asc));
         }
         set_text_view_text(self.dta_tv, &dta_txt);
-        diff_flags != 0 || self.vars_state.rows.iter().any(|r| r.changed)
+        diff_flags != 0
+            || self.vars_state.rows.iter().any(|r| r.changed)
+            || !self.mem_changed.is_empty()
     }
 
     pub unsafe fn clear_change_highlights(&mut self) {
@@ -1524,6 +1567,10 @@ impl AuxWindows {
         }
         if any_var {
             gtk_widget_queue_draw(self.vars_canvas);
+        }
+        if !self.mem_changed.is_empty() {
+            self.mem_changed.clear();
+            gtk_widget_queue_draw(self.mem_canvas);
         }
     }
 }
@@ -2353,6 +2400,95 @@ fn first_addr_for_line(asm: &AssemblerResult, line_1based: usize) -> Option<usiz
         .min()
 }
 
+/// Above this many changed bytes in one refresh (program load, reset) nothing is highlighted.
+const MEM_HIGHLIGHT_MAX: usize = 4096;
+const MEM_TEXT_X: f64 = 6.0;
+const MEM_HDR_H: f64 = 20.0;
+const MEM_ROW_H: f64 = 18.0;
+
+pub struct MemEdit {
+    pub seg: u16,
+    pub off: u16,
+    pub ascii: bool,
+    pub digits: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemField {
+    Hex,
+    Ascii,
+}
+
+/// Physical addresses whose byte differs between two RAM snapshots of equal size.
+pub fn changed_addrs(prev: &[u8], cur: &[u8]) -> Vec<u32> {
+    let mut out = Vec::new();
+    if prev.len() != cur.len() {
+        return out;
+    }
+    for (ci, (p, c)) in prev.chunks(256).zip(cur.chunks(256)).enumerate() {
+        if p == c {
+            continue;
+        }
+        for (i, (a, b)) in p.iter().zip(c).enumerate() {
+            if a != b {
+                out.push((ci * 256 + i) as u32);
+            }
+        }
+    }
+    out
+}
+
+/// First character column and width (in chars) of a byte cell in a drawn Memory row.
+/// Matches the format strings in `on_mem_draw`:
+/// table `SSSS:OOOO  XX XX .. XX   |ascii|`, list `SSSS:OOOO  XXh  DDD  'c'`.
+pub fn mem_cell_cols(is_list: bool, field: MemField, col: usize) -> (usize, usize) {
+    match (is_list, field) {
+        (false, MemField::Hex) => (11 + col * 3, 2),
+        (false, MemField::Ascii) => (62 + col, 1),
+        (true, MemField::Hex) => (11, 2),
+        (true, MemField::Ascii) => (22, 1),
+    }
+}
+
+/// Maps a click on the Memory canvas to (byte index within the view, field).
+pub fn mem_hit_test(
+    x: f64,
+    y: f64,
+    char_w: f64,
+    is_list: bool,
+    visible_rows: usize,
+) -> Option<(usize, MemField)> {
+    if y < MEM_HDR_H || x < MEM_TEXT_X || char_w <= 0.0 {
+        return None;
+    }
+    let row = ((y - MEM_HDR_H) / MEM_ROW_H) as usize;
+    if row >= visible_rows {
+        return None;
+    }
+    let c = ((x - MEM_TEXT_X) / char_w) as usize;
+    if is_list {
+        match c {
+            11..=13 => Some((row, MemField::Hex)),
+            21..=23 => Some((row, MemField::Ascii)),
+            _ => None,
+        }
+    } else if (11..59).contains(&c) {
+        Some((row * 16 + (c - 11) / 3, MemField::Hex))
+    } else if (62..78).contains(&c) {
+        Some((row * 16 + c - 62, MemField::Ascii))
+    } else {
+        None
+    }
+}
+
+/// New scroll value that brings a row into view (centred), or None if it is already visible.
+pub fn scroll_to_show_row(row_top: f64, row_h: f64, cur: f64, page: f64) -> Option<f64> {
+    if page <= 0.0 || (row_top >= cur && row_top + row_h <= cur + page) {
+        return None;
+    }
+    Some((row_top - (page - row_h) / 2.0).max(0.0))
+}
+
 unsafe extern "C" fn on_mem_draw(
     widget: *mut GtkWidget,
     cr: *mut cairo_t,
@@ -2364,7 +2500,7 @@ unsafe extern "C" fn on_mem_draw(
     cairo_rectangle(cr, 0.0, 0.0, w, h);
     cairo_fill(cr);
 
-    let hdr_h = 20.0;
+    let hdr_h = MEM_HDR_H;
     cairo_set_source_rgb(cr, 0.83, 0.82, 0.78);
     cairo_rectangle(cr, 0.0, 0.0, w, hdr_h);
     cairo_fill(cr);
@@ -2377,48 +2513,67 @@ unsafe extern "C" fn on_mem_draw(
         let seg = parse_hex_u16(&get_entry_text(app.aux.mem_seg_entry)).unwrap_or(0x0700);
         let off = parse_hex_u16(&get_entry_text(app.aux.mem_off_entry)).unwrap_or(0x0100);
         let is_list = gtk_combo_box_get_active(app.aux.mem_mode_combo) == 1;
-        let row_h = 18.0;
+        let row_h = MEM_ROW_H;
         let rows = ((h - hdr_h) / row_h) as usize;
+        let rows = if is_list { rows.min(32) } else { rows.min(24) };
+        app.aux.mem_visible_rows.set(rows);
+
+        cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
+        let mut ext = cairo_text_extents_t::default();
+        let probe = cstr("0000000000");
+        cairo_text_extents(cr, probe.as_ptr(), &mut ext);
+        let cw = if ext.x_advance > 0.0 { ext.x_advance / 10.0 } else { 7.0 };
+        app.aux.mem_char_w.set(cw);
+
         cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, true);
         cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
-
         if is_list {
-            cairo_text(cr, 6.0, 14.0, "SEG:OFF    HEX  DEC  ASCII");
-            cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
-            for r in 0..rows.min(32) {
-                let roff = off.wrapping_add(r as u16);
-                let b = app.cpu.read_mem8(seg, roff);
-                let y = hdr_h + (r as f64) * row_h;
-                if r % 2 == 1 {
-                    cairo_set_source_rgb(cr, 0.96, 0.96, 0.96);
-                    cairo_rectangle(cr, 0.0, y, w, row_h);
-                    cairo_fill(cr);
-                }
-                let ch = if (0x20..=0x7E).contains(&b) { b as char } else { '.' };
-                cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
-                cairo_text(
-                    cr,
-                    6.0,
-                    y + 13.0,
-                    &format!("{:04X}:{:04X}  {:02X}h  {:>3}  '{}'", seg, roff, b, b, ch),
-                );
-            }
+            cairo_text(cr, MEM_TEXT_X, 14.0, "SEG:OFF    HEX  DEC  ASCII");
         } else {
             cairo_text(
                 cr,
-                6.0,
+                MEM_TEXT_X,
                 14.0,
                 "SEG:OFF    00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F   ASCII",
             );
-            cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
-            for r in 0..rows.min(24) {
-                let roff = off.wrapping_add((r * 16) as u16);
-                let y = hdr_h + (r as f64) * row_h;
-                if r % 2 == 1 {
-                    cairo_set_source_rgb(cr, 0.96, 0.96, 0.96);
-                    cairo_rectangle(cr, 0.0, y, w, row_h);
-                    cairo_fill(cr);
+        }
+        cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
+
+        let cell_rect = |y: f64, field: MemField, col: usize| {
+            let (c0, n) = mem_cell_cols(is_list, field, col);
+            (MEM_TEXT_X + c0 as f64 * cw - 1.0, y + 1.0, n as f64 * cw + 2.0, row_h - 2.0)
+        };
+        let per_row = if is_list { 1 } else { 16 };
+        for r in 0..rows {
+            let roff = off.wrapping_add((r * per_row) as u16);
+            let y = hdr_h + (r as f64) * row_h;
+            if r % 2 == 1 {
+                cairo_set_source_rgb(cr, 0.96, 0.96, 0.96);
+                cairo_rectangle(cr, 0.0, y, w, row_h);
+                cairo_fill(cr);
+            }
+            // Changed-byte highlight, same colours as the changed registers/variables
+            for col in 0..per_row {
+                let boff = roff.wrapping_add(col as u16);
+                if !app.aux.mem_changed.contains(&(phys_addr(seg, boff) as u32)) {
+                    continue;
                 }
+                for field in [MemField::Hex, MemField::Ascii] {
+                    let (x0, y0, cwid, ch) = cell_rect(y, field, col);
+                    cairo_set_source_rgb(cr, 1.0, 0.95, 0.69);
+                    cairo_rectangle(cr, x0, y0, cwid, ch);
+                    cairo_fill(cr);
+                    cairo_set_source_rgb(cr, 0.75, 0.13, 0.13);
+                    cairo_set_line_width(cr, 1.0);
+                    cairo_rectangle(cr, x0 + 0.5, y0 + 0.5, cwid - 1.0, ch - 1.0);
+                    cairo_stroke(cr);
+                }
+            }
+            let line = if is_list {
+                let b = app.cpu.read_mem8(seg, roff);
+                let ch = if (0x20..=0x7E).contains(&b) { b as char } else { '.' };
+                format!("{:04X}:{:04X}  {:02X}h  {:>3}  '{}'", seg, roff, b, b, ch)
+            } else {
                 let mut hex_s = String::new();
                 let mut asc = String::new();
                 for col in 0..16u16 {
@@ -2426,13 +2581,35 @@ unsafe extern "C" fn on_mem_draw(
                     hex_s.push_str(&format!("{:02X} ", b));
                     asc.push(if (0x20..=0x7E).contains(&b) { b as char } else { '.' });
                 }
-                cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
-                cairo_text(
-                    cr,
-                    6.0,
-                    y + 13.0,
-                    &format!("{:04X}:{:04X}  {}  |{}|", seg, roff, hex_s, asc),
-                );
+                format!("{:04X}:{:04X}  {}  |{}|", seg, roff, hex_s, asc)
+            };
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+            cairo_text(cr, MEM_TEXT_X, y + 13.0, &line);
+
+            // In-cell editor: Win95 navy selection with the typed digits
+            if let Some(ed) = &app.aux.mem_edit {
+                if ed.seg != seg {
+                    continue;
+                }
+                let col = ed.off.wrapping_sub(roff) as usize;
+                if col >= per_row {
+                    continue;
+                }
+                let field = if ed.ascii { MemField::Ascii } else { MemField::Hex };
+                let (x0, y0, cwid, ch) = cell_rect(y, field, col);
+                cairo_set_source_rgb(cr, 0.0, 0.0, 0.5);
+                cairo_rectangle(cr, x0, y0, cwid, ch);
+                cairo_fill(cr);
+                let b = app.cpu.read_mem8(seg, ed.off);
+                let txt = if ed.ascii {
+                    (if (0x20..=0x7E).contains(&b) { b as char } else { '.' }).to_string()
+                } else if ed.digits.is_empty() {
+                    format!("{:02X}", b)
+                } else {
+                    format!("{}_", ed.digits)
+                };
+                cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+                cairo_text(cr, x0 + 1.0, y + 13.0, &txt);
             }
         }
     });
@@ -2481,33 +2658,130 @@ unsafe extern "C" fn on_mem_click(
     ev: *mut GdkEventButton,
     _data: gpointer,
 ) -> gboolean {
-    let y = (*ev).y;
-    if y < 20.0 {
-        return GTRUE;
-    }
-    let row = ((y - 20.0) / 18.0) as u16;
-    let h = gtk_widget_get_allocated_height(widget).max(280) as f64;
-    let rows = ((h - 20.0) / 18.0).max(0.0) as usize;
+    gtk_widget_grab_focus(widget);
     with_app_mut(|app| {
         let is_list = gtk_combo_box_get_active(app.aux.mem_mode_combo) == 1;
-        let visible_rows = if is_list { rows.min(32) } else { rows.min(24) };
-        if (row as usize) >= visible_rows {
+        let Some((idx, field)) = mem_hit_test(
+            (*ev).x,
+            (*ev).y,
+            app.aux.mem_char_w.get(),
+            is_list,
+            app.aux.mem_visible_rows.get(),
+        ) else {
+            if app.aux.mem_edit.take().is_some() {
+                gtk_widget_queue_draw(app.aux.mem_canvas);
+            }
             return;
-        }
+        };
         let seg = parse_hex_u16(&get_entry_text(app.aux.mem_seg_entry)).unwrap_or(0x0700);
         let off = parse_hex_u16(&get_entry_text(app.aux.mem_off_entry)).unwrap_or(0x0100);
-        let target_off = if is_list {
-            off.wrapping_add(row)
-        } else {
-            let col = (((*ev).x - 80.0).max(0.0) / 20.0).min(15.0) as u16;
-            off.wrapping_add(row * 16 + col)
-        };
+        let target_off = off.wrapping_add(idx as u16);
         let b = app.cpu.read_mem8(seg, target_off);
         set_entry_text(app.aux.mem_poke_addr, &format!("{:04X}:{:04X}", seg, target_off));
         set_entry_text(app.aux.mem_poke_val, &format!("{:02X}", b));
-        gtk_widget_grab_focus(app.aux.mem_poke_val);
+        app.aux.mem_edit = Some(MemEdit {
+            seg,
+            off: target_off,
+            ascii: field == MemField::Ascii,
+            digits: String::new(),
+        });
+        gtk_widget_queue_draw(app.aux.mem_canvas);
     });
     GTRUE
+}
+
+/// Moves the in-cell editor by `delta` bytes and scrolls the view one row when it leaves it.
+unsafe fn mem_edit_move(app: &mut crate::gui::NativeGuiApp, delta: i32) {
+    let Some(ed) = app.aux.mem_edit.as_mut() else {
+        return;
+    };
+    ed.digits.clear();
+    ed.off = ed.off.wrapping_add(delta as i16 as u16);
+    let new_off = ed.off;
+    let is_list = gtk_combo_box_get_active(app.aux.mem_mode_combo) == 1;
+    let per_row: u16 = if is_list { 1 } else { 16 };
+    let visible = (app.aux.mem_visible_rows.get().max(1) as u16) * per_row;
+    let view = parse_hex_u16(&get_entry_text(app.aux.mem_off_entry)).unwrap_or(0x0100);
+    if new_off.wrapping_sub(view) >= visible {
+        let new_view = if delta > 0 {
+            view.wrapping_add(per_row)
+        } else {
+            view.wrapping_sub(per_row)
+        };
+        set_entry_text(app.aux.mem_off_entry, &format!("{:04X}", new_view));
+    }
+    set_entry_text(
+        app.aux.mem_poke_addr,
+        &format!("{:04X}:{:04X}", app.aux.mem_edit.as_ref().unwrap().seg, new_off),
+    );
+    gtk_widget_queue_draw(app.aux.mem_canvas);
+}
+
+unsafe fn mem_edit_commit(app: &mut crate::gui::NativeGuiApp, val: u8) {
+    if let Some(ed) = app.aux.mem_edit.as_mut() {
+        ed.digits.clear();
+        let (seg, off) = (ed.seg, ed.off);
+        app.cpu.write_mem8(seg, off, val);
+        set_entry_text(app.aux.mem_poke_val, &format!("{:02X}", val));
+        app.refresh_all();
+    }
+}
+
+unsafe extern "C" fn on_mem_key(
+    _w: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    _data: gpointer,
+) -> gboolean {
+    let kv = (*ev).keyval;
+    let mut handled = false;
+    with_app_mut(|app| {
+        let Some(ed) = app.aux.mem_edit.as_mut() else {
+            return;
+        };
+        let is_list = gtk_combo_box_get_active(app.aux.mem_mode_combo) == 1;
+        let row = if is_list { 1 } else { 16 };
+        handled = true;
+        match kv {
+            0xFF1B => {
+                app.aux.mem_edit = None;
+                gtk_widget_queue_draw(app.aux.mem_canvas);
+            }
+            0xFF51 => mem_edit_move(app, -1),
+            0xFF53 => mem_edit_move(app, 1),
+            0xFF52 => mem_edit_move(app, -row),
+            0xFF54 => mem_edit_move(app, row),
+            0xFF08 => {
+                ed.digits.pop();
+                gtk_widget_queue_draw(app.aux.mem_canvas);
+            }
+            0xFF0D | 0xFF8D => {
+                if !ed.ascii && !ed.digits.is_empty() {
+                    let v = u8::from_str_radix(&ed.digits, 16).unwrap_or(0);
+                    mem_edit_commit(app, v);
+                }
+            }
+            0x20..=0x7E if ed.ascii => {
+                mem_edit_commit(app, kv as u8);
+                mem_edit_move(app, 1);
+            }
+            _ if !ed.ascii && char::from_u32(kv).is_some_and(|c| c.is_ascii_hexdigit()) => {
+                ed.digits.push((kv as u8 as char).to_ascii_uppercase());
+                if ed.digits.len() == 2 {
+                    let v = u8::from_str_radix(&ed.digits, 16).unwrap_or(0);
+                    mem_edit_commit(app, v);
+                    mem_edit_move(app, 1);
+                } else {
+                    gtk_widget_queue_draw(app.aux.mem_canvas);
+                }
+            }
+            _ => handled = false,
+        }
+    });
+    if handled {
+        GTRUE
+    } else {
+        GFALSE
+    }
 }
 
 unsafe extern "C" fn on_stack_scroll(
@@ -2782,4 +3056,54 @@ unsafe extern "C" fn on_orig_click(
         }
     });
     GTRUE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{changed_addrs, mem_cell_cols, mem_hit_test, scroll_to_show_row, MemField};
+
+    #[test]
+    fn changed_addrs_lists_only_differing_bytes() {
+        let prev = vec![0u8; 1024];
+        let mut cur = prev.clone();
+        cur[5] = 1;
+        cur[700] = 0xFF;
+        assert_eq!(changed_addrs(&prev, &cur), vec![5, 700]);
+        assert!(changed_addrs(&[], &cur).is_empty());
+        assert!(changed_addrs(&prev, &prev).is_empty());
+    }
+
+    #[test]
+    fn hit_test_matches_drawn_table_columns() {
+        let cw = 7.0;
+        let x_of = |chars: usize| 6.0 + chars as f64 * cw + 1.0;
+        for col in 0..16 {
+            let (c0, _) = mem_cell_cols(false, MemField::Hex, col);
+            assert_eq!(mem_hit_test(x_of(c0), 25.0, cw, false, 10), Some((col, MemField::Hex)));
+            assert_eq!(mem_hit_test(x_of(c0 + 1), 45.0, cw, false, 10), Some((16 + col, MemField::Hex)));
+            let (a0, _) = mem_cell_cols(false, MemField::Ascii, col);
+            assert_eq!(mem_hit_test(x_of(a0), 25.0, cw, false, 10), Some((col, MemField::Ascii)));
+        }
+        // SEG:OFF column, header and rows past the end are not cells
+        assert_eq!(mem_hit_test(x_of(3), 25.0, cw, false, 10), None);
+        assert_eq!(mem_hit_test(x_of(12), 10.0, cw, false, 10), None);
+        assert_eq!(mem_hit_test(x_of(12), 20.0 + 18.0 * 10.0, cw, false, 10), None);
+    }
+
+    #[test]
+    fn hit_test_matches_drawn_list_columns() {
+        let cw = 6.5;
+        let x_of = |chars: usize| 6.0 + chars as f64 * cw + 1.0;
+        assert_eq!(mem_hit_test(x_of(11), 20.0 + 18.0 * 3.0 + 2.0, cw, true, 8), Some((3, MemField::Hex)));
+        assert_eq!(mem_hit_test(x_of(22), 25.0, cw, true, 8), Some((0, MemField::Ascii)));
+        assert_eq!(mem_hit_test(x_of(17), 25.0, cw, true, 8), None);
+    }
+
+    #[test]
+    fn scroll_only_when_row_is_off_screen() {
+        assert_eq!(scroll_to_show_row(36.0, 18.0, 0.0, 300.0), None);
+        assert_eq!(scroll_to_show_row(900.0, 18.0, 0.0, 300.0), Some(900.0 - 141.0));
+        assert_eq!(scroll_to_show_row(18.0, 18.0, 500.0, 300.0), Some(0.0));
+        assert_eq!(scroll_to_show_row(18.0, 18.0, 0.0, 0.0), None);
+    }
 }
