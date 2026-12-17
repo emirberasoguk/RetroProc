@@ -92,6 +92,8 @@ impl CommandRegistry {
             ("edit.deleteLine", "Edit: Delete Line", "Edit", "Ctrl+Shift+K"),
             ("edit.joinLines", "Edit: Join Lines", "Edit", "Ctrl+J"),
             ("edit.toggleComment", "Edit: Toggle Line Comment", "Edit", "Ctrl+/"),
+            ("edit.indentLines", "Edit: Indent Selected Lines", "Edit", "Tab"),
+            ("edit.outdentLines", "Edit: Outdent Lines", "Edit", "Shift+Tab"),
             ("edit.find", "Edit: Find / Replace", "Edit", "Ctrl+F"),
             ("edit.findNext", "Edit: Find Next", "Edit", "F3"),
             ("edit.gotoLine", "Edit: Go to Line", "Edit", "Ctrl+G"),
@@ -209,6 +211,8 @@ impl KeyTrie {
         km.bind(&k("k", true, true, false), "edit.deleteLine", WhenExpr::Always);
         km.bind(&k("j", true, false, false), "edit.joinLines", WhenExpr::Always);
         km.bind(&k("/", true, false, false), "edit.toggleComment", WhenExpr::Always);
+        km.bind(&k("tab", false, false, false), "edit.indentLines", WhenExpr::Always);
+        km.bind(&k("tab", false, true, false), "edit.outdentLines", WhenExpr::Always);
         km.bind(&k("f", true, false, false), "edit.find", WhenExpr::Always);
         km.bind(&k("h", true, false, false), "edit.find", WhenExpr::Always);
         km.bind(&k("f3", false, false, false), "edit.findNext", WhenExpr::Always);

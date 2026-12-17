@@ -233,3 +233,104 @@ pub fn replace_all_matches(
     };
     Ok((out, count))
 }
+
+fn line_start_char_offset(text: &str, line_1based: usize) -> usize {
+    let mut off = 0usize;
+    for l in text.split('\n').take(line_1based.saturating_sub(1)) {
+        off += l.chars().count() + 1;
+    }
+    off
+}
+
+/// Block indent/outdent for the editor. `sel_start..sel_end` is the selection in chars.
+/// Returns the new text and the new selection (start, end), or `None` when the key should
+/// keep its normal behaviour (indent with no selection or a selection inside one line).
+pub fn block_indent(
+    text: &str,
+    sel_start: usize,
+    sel_end: usize,
+    tab_size: usize,
+    use_spaces: bool,
+    outdent: bool,
+) -> Option<(String, usize, usize)> {
+    let (l1, col1) = line_col_from_char_offset(text, sel_start);
+    // A selection that ends at column 0 of a line does not include that line.
+    let end_eff = if sel_end > sel_start && text.chars().nth(sel_end - 1) == Some('\n') {
+        sel_end - 1
+    } else {
+        sel_end
+    };
+    let (l2, _) = line_col_from_char_offset(text, end_eff);
+    if !outdent && l1 == l2 {
+        return None;
+    }
+    let new_text = if outdent {
+        outdent_lines(text, l1, l2, tab_size)
+    } else if use_spaces {
+        indent_lines(text, l1, l2, tab_size)
+    } else {
+        let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
+        for line in &mut lines[l1 - 1..l2] {
+            line.insert(0, '\t');
+        }
+        lines.join("\n")
+    };
+    if sel_start == sel_end {
+        // Outdent of the current line: keep the cursor in the same text position.
+        let old_len = text.split('\n').nth(l1 - 1).map_or(0, |l| l.chars().count());
+        let new_len = new_text.split('\n').nth(l1 - 1).map_or(0, |l| l.chars().count());
+        let col0 = (col1 - 1).saturating_sub(old_len - new_len);
+        let c = line_start_char_offset(&new_text, l1) + col0;
+        return Some((new_text, c, c));
+    }
+    let start = line_start_char_offset(&new_text, l1);
+    let end = line_start_char_offset(&new_text, l2)
+        + new_text.split('\n').nth(l2 - 1).map_or(0, |l| l.chars().count());
+    Some((new_text, start, end))
+}
+
+#[cfg(test)]
+mod block_indent_tests {
+    use super::*;
+
+    #[test]
+    fn indents_selected_lines_and_keeps_selection() {
+        let t = "a\nb\nc\nd";
+        let (n, s, e) = block_indent(t, 0, 5, 4, true, false).unwrap();
+        assert_eq!(n, "    a\n    b\n    c\nd");
+        assert_eq!((s, e), (0, 17));
+    }
+
+    #[test]
+    fn single_line_indent_is_normal_tab() {
+        assert!(block_indent("abc", 0, 2, 4, true, false).is_none());
+        assert!(block_indent("abc", 1, 1, 4, true, false).is_none());
+    }
+
+    #[test]
+    fn selection_ending_at_column_zero_excludes_that_line() {
+        let (n, _, _) = block_indent("a\nb\nc", 0, 4, 2, true, false).unwrap();
+        assert_eq!(n, "  a\n  b\nc");
+    }
+
+    #[test]
+    fn tabs_when_not_using_spaces() {
+        let (n, _, _) = block_indent("a\nb", 0, 3, 4, false, false).unwrap();
+        assert_eq!(n, "\ta\n\tb");
+    }
+
+    #[test]
+    fn outdent_cursor_line_moves_cursor() {
+        let (n, s, e) = block_indent("x\n    mov", 9, 9, 4, true, true).unwrap();
+        assert_eq!(n, "x\nmov");
+        assert_eq!((s, e), (5, 5));
+        let (n, s, _) = block_indent("mov", 2, 2, 4, true, true).unwrap();
+        assert_eq!((n.as_str(), s), ("mov", 2));
+    }
+
+    #[test]
+    fn outdent_block() {
+        let (n, _, _) = block_indent("  a\n\tb\nc", 0, 7, 4, true, true).unwrap();
+        assert_eq!(n, "a\nb\nc");
+    }
+}
