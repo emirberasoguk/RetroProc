@@ -113,6 +113,10 @@ pub const fn is_primary_mod(gdk_state: u32) -> bool {
 }
 
 pub fn config_dir() -> PathBuf {
+    // Separate settings for side-by-side test installs (see install-test.sh).
+    if let Some(p) = std::env::var_os("EMU8086_CONFIG_DIR").filter(|p| !p.is_empty()) {
+        return PathBuf::from(p);
+    }
     #[cfg(target_os = "windows")]
     {
         if let Some(p) = std::env::var_os("APPDATA") {
