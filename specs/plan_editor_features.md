@@ -1,25 +1,27 @@
 # `emu8086-native` Editör, IDE ve Kaynak Analizi Özellik Planı
 
-> **Durum:** Planlama (7 Aralık 2026). Kod değişikliği yok.
+> **Durum (18 Aralık 2026, v0.1.9 koduna göre denetlendi):** Editör çekirdeği, DAP sunucusu ve temel düzenleme araçları `main`'de. Kalanlar 4. ve 5. bölümde.
+> **İşaretler:** `[x]` yapıldı · `[~]` kısmen, eksiği satırda yazıyor · `[ ]` yapılmadı
 > **Kapsam:** `main` (GTK3/Cairo) editörünü VS Code / Neovim sınıfı bir deneyime taşımak; LSP/DAP entegrasyonu, 8086'ya özel editör zekası ve tersine mühendislik çalışma alanı.
 > **İlgili dokümanlar:** [`plan_vars_and_emulator_ux.md`](plan_vars_and_emulator_ux.md) (Vars/emülatör pencereleri), `re_*` (gerçek `emu8086.exe` oracle spesifikasyonları).
 
 ---
 
-## 1. Mevcut Durum (7 Aralık 2026)
+## 1. Mevcut Durum (v0.1.9, 18 Aralık 2026)
 
 | Alan | Bugünkü durum | Eksik / not |
 | :--- | :--- | :--- |
-| Editör bileşeni | `GtkTextView` + sağda ayrı satır numarası `GtkTextView` ([frm_main.rs](../src-tauri/src/gui/frm_main.rs)) | Çoklu imleç, blok seçim, folding, minimap, sekme/split yok. |
-| Undo/redo | `GtkTextBuffer`'ın yerleşik undo'su var; UI'a bağlı değil | `set_text_view_text` tüm buffer'ı sıfırladığı için replace-all ve dış müdahaleler geçmişi bozuyor. |
-| Bul/değiştir | `find_next_char_range` + `replace_all_text` ([editor_ops.rs](../src-tauri/src/gui/editor_ops.rs)); `Ctrl+F`, `F3`, `Ctrl+H` | Regex, kelime eşleşmesi, seçim içinde arama, önizleme, dosyada arama yok. |
-| Gezinme | `Ctrl+G` satıra git, satır numarası kenarı | Sembole git, tanıma git/referanslar, geri/ileri gezinme geçmişi yok. |
-| Görünüm | Win95 teması, syntax renkleri, sabit monospace font | Zoom, font boyutu, font ailesi, satır aralığı, kelime kaydırma, tema seçimi yok. |
-| İmleç | GTK'nın varsayılan yanıp sönen çubuğu | Animasyon, kalınlık, renk, smooth hareket ayarı yok. |
-| Klavye | F1 yardım, F3 bul, F5 derle+çalıştır, `Ctrl+F/G/S/O`, `Ctrl+/`, `Ctrl+W` ([on_editor_key_press](../src-tauri/src/gui/frm_main.rs)) | Merkezi command registry / keybinding editörü yok. |
-| LSP | `emu8086-lsp` ayrı binary: diagnostics, hover, completion, definition, references, rename, semantic tokens, inlay hints, folding, code actions ([server.rs](../crates/emu8086-lsp/src/server.rs)) | GUI bu sunucuya bağlı değil; editör içi tam entegrasyon yok. |
-| DAP | Yok | VS Code / Neovim'den debug edilemiyor. |
-| Oturum | Açık dosya ve imleç konumu kalıcı değil | Sekmeler, scroll, folding, breakpoint ve panel düzeni geri yüklenmiyor. |
+| Editör bileşeni | `GtkTextView` ve satır numarası kenarı ([frm_main.rs](../src-tauri/src/gui/frm_main.rs)); metin ve komut mantığı [`crates/emu8086-editor`](../crates/emu8086-editor/src/lib.rs) içinde | Split, folding yok. Çoklu imleç, blok seçim ve minimap `main` için kapsam dışı (bkz. §9). |
+| Sekmeler | Yeni, kapat, değiştir (`Ctrl+Tab`), yerinde yeniden adlandırma, değişiklik işareti (`*`) | Sürükleyip sıralama ve pin yok; kaydedilmemiş sekme kapanırken uyarı yok. |
+| Undo/redo | Sekme başına undo ağacı, 500 ms gruplama ([history.rs](../crates/emu8086-editor/src/history.rs)) | Geri alınacak adım yokken menü pasifleşmiyor. |
+| Kod geçmişi | `F4`: canlı izleme, oynatma, yapıştırma işaretleri, JSON çıktısı ([recording.rs](../crates/emu8086-editor/src/recording.rs)) | Yalnız bellekte; JSON uygulamada geri açılamıyor. |
+| Bul/değiştir | Regex, büyük/küçük harf, tam kelime ([ops.rs](../crates/emu8086-editor/src/ops.rs)) | Seçim içinde arama, önizleme, dosyalarda arama yok. |
+| Gezinme | `Ctrl+G`, `F12`, outline (`Ctrl+Shift+O`), komut paleti (`Ctrl+Shift+P`) | Referanslar, geri/ileri geçmişi, quick open yok. |
+| Görünüm | Zoom %50–300, kelime kaydırma (`Alt+Z`), sözdizimi renkleri | Font ailesi, satır aralığı ve tema seçimi yok; zoom ve kaydırma ayarı kalıcı değil. |
+| Klavye | Merkezi komut kaydı ve keymap ([commands.rs](../crates/emu8086-editor/src/commands.rs)) | Kısayol düzenleyici yok. |
+| LSP | `emu8086-lsp` süreci başlatılıyor: tamamlama, tanıma git, yeniden adlandırma ([lsp_client.rs](../crates/emu8086-editor/src/lsp_client.rs)) | Hover, referanslar, semantik renkler, inlay hints, code actions arayüze bağlı değil. |
+| DAP | `emu8086-dap` (stdio): launch, satır breakpoint'i, step/stepBack, variables, bellek, disassemble ([server.rs](../crates/emu8086-dap/src/server.rs)) | Sürüm paketlerinde yok; attach, TCP, step out, koşullu breakpoint yok. |
+| Oturum | Son açılan dosyalar, çıktı dizini ve FASM yolu kalıcı | Açık sekmeler, imleç, zoom ve breakpoint geri yüklenmiyor; çökme kurtarma yok. |
 
 ---
 
@@ -83,54 +85,54 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ### 4.1 Metin düzenleme çekirdeği
 
-- [ ] **P0 — Undo / Redo:** `Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z`; menü ve toolbar; undo tree (doğrusal yığın yerine dallanabilir); yazma grupları (500 ms duraklama veya imleç hareketiyle böl); seçim ve imleç konumunu geri yükle; replace-all ve LSP rename sonrası tek adımda geri al; 1.000+ adım; `canUndo/canRedo` ile menü pasifleştirme.
-- [ ] **P0 — Kes / kopyala / yapıştır:** sistem panosu, çok satırlı ve blok yapıştırma, yapıştırırken girinti uyarlama, büyük pano içeriğinde onay.
-- [ ] **P0 — Satır işlemleri:** satırı çoğalt (`Ctrl+Shift+D`), yukarı/aşağı taşı (`Alt+↑/↓`), satırı sil (`Ctrl+Shift+K`), satırı birleştir (`Ctrl+J`), satır başı/sonuna akıllı `Home/End`.
-- [ ] **P0 — Girinti:** `Tab`/`Shift+Tab`, soft/hard tab, sekme genişliği, otomatik girinti (label/proc/segment sonrası), yapıştırılan blokta girinti koruma.
-- [ ] **P0 — Yorum:** `Ctrl+/` ile satır yorumu, blok yorumu, seçimde toggle; mevcut `comment_lines` genişletilsin.
-- [ ] **P0 — Parantez/köşeli parantez:** eşleştirme vurgusu, otomatik kapatma, seçimi sarma (`(`, `[`, `'`, `"`), yanlış eşleşmede uyarı.
+- [x] **P0 — Undo / Redo:** `Ctrl+Z`, `Ctrl+Y`, `Ctrl+Shift+Z`; menü ve toolbar; undo tree (doğrusal yığın yerine dallanabilir); yazma grupları (500 ms duraklama veya imleç hareketiyle böl); seçim ve imleç konumunu geri yükle; replace-all ve LSP rename sonrası tek adımda geri al; 1.000+ adım; `canUndo/canRedo` ile menü pasifleştirme. — *Menü pasifleştirme hariç.*
+- [~] **P0 — Kes / kopyala / yapıştır:** sistem panosu, çok satırlı ve blok yapıştırma, yapıştırırken girinti uyarlama, büyük pano içeriğinde onay. — *Sistem panosu GTK ile çalışıyor; girinti uyarlama ve büyük içerik onayı yok.*
+- [x] **P0 — Satır işlemleri:** satırı çoğalt (`Ctrl+Shift+D`), yukarı/aşağı taşı (`Alt+↑/↓`), satırı sil (`Ctrl+Shift+K`), satırı birleştir (`Ctrl+J`), satır başı/sonuna akıllı `Home/End`. — *Akıllı `Home`/`End` hariç.*
+- [~] **P0 — Girinti:** `Tab`/`Shift+Tab`, soft/hard tab, sekme genişliği, otomatik girinti (label/proc/segment sonrası), yapıştırılan blokta girinti koruma. — *`indent_lines`/`outdent_lines` çekirdekte yazılı, tuşa bağlı değil; otomatik girinti yok.*
+- [~] **P0 — Yorum:** `Ctrl+/` ile satır yorumu, blok yorumu, seçimde toggle; mevcut `comment_lines` genişletilsin. — *`Ctrl+/` seçimde de çalışıyor; blok yorumu yok.*
+- [~] **P0 — Parantez/köşeli parantez:** eşleştirme vurgusu, otomatik kapatma, seçimi sarma (`(`, `[`, `'`, `"`), yanlış eşleşmede uyarı. — *`find_matching_bracket` çekirdekte yazılı, arayüze bağlı değil.*
 - [ ] **P1 — Çoklu imleç:** `Ctrl+Alt+↑/↓`, `Ctrl+D` ile sonraki eşleşmeyi seç, `Alt+tık` ile imleç ekle, tüm eşleşmeleri seç (`Ctrl+Shift+L`), imleç başına undo birleştirme. *(GTK3'te özel Cairo bileşeni veya rune/egui hedefi.)*
 - [ ] **P1 — Blok/kolon seçimi:** `Alt+sürükle`, `Shift+Alt+oklar`, dikdörtgen yapıştırma. *(Aynı UI kısıtı.)*
 - [ ] **P1 — Seçim zekası:** kelime → ifade → satır → blok büyüt/küçült (`Shift+Alt+→/←`), çift tıkla kelime, üç tıkla satır, `Ctrl+A` tümü.
 - [ ] **P1 — Metin dönüşümleri:** büyük/küçük harf (`Ctrl+Shift+U/L`), satırları sırala, tekrarları kaldır, ters çevir, trailing whitespace temizle, seçimde sayı/hex dönüştür.
 - [ ] **P1 — Satır sonları ve kodlama:** LF/CRLF dönüştür, UTF-8 / CP437 / Windows-1254 algıla ve dönüştür (Türkçe karakterli kaynaklar için), BOM göster.
-- [ ] **P0 — Kaydetme:** `Ctrl+S`, farklı kaydet, tümünü kaydet, atomik yazma (temp + rename), dış değişiklik algılama, çakışmada diff, otomatik yedek ve çökme kurtarma.
-- [ ] **P1 — Oturum:** açık sekmeler, imleç/scroll, folding, breakpoint, panel düzeni ve zoom seviyesi geri yüklensin; son kullanılan dosyalar/workspace listesi.
+- [~] **P0 — Kaydetme:** `Ctrl+S`, farklı kaydet, tümünü kaydet, atomik yazma (temp + rename), dış değişiklik algılama, çakışmada diff, otomatik yedek ve çökme kurtarma. — *`Ctrl+S` her seferinde konum soruyor; farklı/tümünü kaydet, kapanış uyarısı, dış değişiklik algılama ve yedek yok.*
+- [~] **P1 — Oturum:** açık sekmeler, imleç/scroll, folding, breakpoint, panel düzeni ve zoom seviyesi geri yüklensin; son kullanılan dosyalar/workspace listesi. — *Yalnız son kullanılan dosyalar kalıcı.*
 - [ ] **P1 — Pano geçmişi:** son N kopyalamayı gösteren küçük menü; hassas içerik için temizleme.
 - [ ] **P2 — Büyük dosya modu:** 10 MB üzeri dosyada syntax/undo kısıtlama, uyarı ve readonly seçeneği.
 
 ### 4.2 Görünüm, zoom, font ve animasyon
 
-- [ ] **P0 — Zoom in/out:** `Ctrl+=`, `Ctrl+-`, `Ctrl+0` (reset), `Ctrl+fare tekeri`; %50–300 aralığı; durum çubuğunda yüzde; ayar olarak kalıcı.
+- [~] **P0 — Zoom in/out:** `Ctrl+=`, `Ctrl+-`, `Ctrl+0` (reset), `Ctrl+fare tekeri`; %50–300 aralığı; durum çubuğunda yüzde; ayar olarak kalıcı. — *Kısayol kararı: `Ctrl++` / `Ctrl+-` / `Ctrl+0` ve `Ctrl+tekerlek`. Durum çubuğunda yüzde var; ayar kalıcı değil.*
 - [ ] **P0 — Font büyüt/küçült:** `Ctrl+Shift+=` / `Ctrl+Shift+-`; editör font boyutu zoom'dan bağımsız ayarlanabilsin; `Ctrl+0` ikisini de varsayılana döndürsün.
 - [ ] **P0 — Font ailesi:** platform monospace listesi + "CP437 görünümü" seçeneği; örnek metin önizlemesi; sistemde olmayan fontta fallback.
 - [ ] **P0 — Satır aralığı ve harf aralığı:** Pango attribute ile ayarlanabilir; Win95 yoğunluğu için varsayılan kompakt.
 - [ ] **P0 — İmleç animasyonları:** yanıp sönmede yumuşak açma/kapama (ani on/off yerine 120 ms fade), ok tuşlarında 100 ms kayma, seçimde yumuşak vurgu geçişi; imleç kalınlığı/rengi; "kapalı / sade / tam" ve blink hızı ayarı.
 - [ ] **P0 — İmleç stili:** çubuk / blok / alt çizgi; INSERT/OVERWRITE göstergesi; odak kaybında soluklaşma.
 - [ ] **P1 — Smooth scroll:** fare tekeri ve `PgUp/PgDn` için yumuşak kaydırma; "anında" seçeneği.
-- [ ] **P1 — Satır numaraları:** mutlak / göreli (Vim) / kapalı; aktif satır vurgusu; 80/100 sütun cetveli; girinti kılavuzları; boşluk karakterlerini göster.
-- [ ] **P1 — Kelime kaydırma:** `Alt+Z`; uzun `include`/string satırlarında; satır numarası hizası.
+- [~] **P1 — Satır numaraları:** mutlak / göreli (Vim) / kapalı; aktif satır vurgusu; 80/100 sütun cetveli; girinti kılavuzları; boşluk karakterlerini göster. — *Mutlak numara var; göreli, cetvel ve girinti kılavuzu yok.*
+- [x] **P1 — Kelime kaydırma:** `Alt+Z`; uzun `include`/string satırlarında; satır numarası hizası. — *Ayar kalıcı değil.*
 - [ ] **P1 — Minimap:** sağda küçük kod haritası, tıklayınca atlama, hata/breakpoint işaretleri; kapatılabilir. *(GTK3'te Cairo overlay; rune/egui'de daha doğal.)*
 - [ ] **P1 — Breadcrumbs:** `dosya > segment > proc > label` yolu; tıklayınca sembole git.
-- [ ] **P1 — Sekmeler:** çoklu dosya, sürükle-bırak sıralama, pin, "diğerlerini kapat", taşan sekmeler menüsü, değişiklik noktası, önizleme sekmesi.
+- [~] **P1 — Sekmeler:** çoklu dosya, sürükle-bırak sıralama, pin, "diğerlerini kapat", taşan sekmeler menüsü, değişiklik noktası, önizleme sekmesi. — *Çoklu dosya ve değişiklik işareti var; sıralama, pin, "diğerlerini kapat" yok.*
 - [ ] **P1 — Split view:** yatay/dikey bölme, aynı dosyanın iki görünümü, bağımsız scroll; `Ctrl+\`.
 - [ ] **P1 — Zen / tam ekran:** `F11`, tüm panelleri gizle, sadece editör; tek tuşla geri.
 - [ ] **P1 — Temalar:** Win95 açık, modern koyu, yüksek kontrast; token renkleri ayrı; sistem temasını izleme; font ve renk önizlemesi.
-- [ ] **P1 — Durum çubuğu:** satır:sütun, seçim karakteri, kodlama, satır sonu, zoom %, INS/OVR, dil, derleme durumu.
+- [~] **P1 — Durum çubuğu:** satır:sütun, seçim karakteri, kodlama, satır sonu, zoom %, INS/OVR, dil, derleme durumu. — *Satır:sütun, zoom, kaydırma ve LSP durumu var; kodlama, satır sonu ve INS/OVR yok.*
 - [ ] **P2 — Yüksek DPI / çoklu monitör:** ölçek değişiminde font ve animasyonların bozulmaması.
 - [ ] **P2 — Arka plan/odak modu:** "odak satırı" dışını hafif soldurma; hareket azaltma açıkken kapalı.
 
 ### 4.3 Arama, gezinme ve komutlar
 
-- [ ] **P0 — Bul/değiştir paneli:** regex, büyük/küçük harf, tam kelime, seçim içinde, tümünü değiştir önizlemesi, bulunan/toplam sayacı, sonuçlar arasında `Enter/Shift+Enter`, `Esc` ile kapanma.
+- [~] **P0 — Bul/değiştir paneli:** regex, büyük/küçük harf, tam kelime, seçim içinde, tümünü değiştir önizlemesi, bulunan/toplam sayacı, sonuçlar arasında `Enter/Shift+Enter`, `Esc` ile kapanma. — *Regex, harf duyarlılığı ve tam kelime var; seçim içinde arama ve önizleme yok.*
 - [ ] **P0 — Dosyada/workspace'te ara:** `Ctrl+Shift+F`; sonuç paneli, dosya/klasör filtresi, hariç tutma (`node_modules`, `target`), bulunan satıra atlama; büyük sonuçlarda sanallaştırma.
 - [ ] **P0 — Quick open:** `Ctrl+P`; fuzzy dosya adı, son açılanlar, `@` ile sembol, `:` ile satır.
-- [ ] **P0 — Command palette:** `Ctrl+Shift+P`; tüm komutlar, kısayol etiketi, `>` filtresi, "son kullanılanlar", Türkçe/İngilizce komut adları.
-- [ ] **P1 — Sembol gezinme:** `Ctrl+Shift+O` dosya sembolleri; `Ctrl+T` workspace sembolleri; segment/proc/label/macro/data ayrımı.
-- [ ] **P1 — Tanıma git / referanslar:** `F12`, `Ctrl+tık`, `Shift+F12`; peek önizleme; tanım bulunamazsa `emu8086.inc` ve include yollarında ara.
-- [ ] **P1 — Yeniden adlandır:** `F2`; tüm referansları tek undo adımında güncelle; çakışma/uyarı önizlemesi.
-- [ ] **P1 — Gezinme geçmişi:** `Alt+←/→`, son düzenleme konumuna dön (`Ctrl+Shift+Backspace`), sekme MRU (`Ctrl+Tab`).
-- [ ] **P1 — Outline paneli:** segment/proc/label/macro veri ağacı; tıklayınca git; hata/uyarı rozetleri; arama.
+- [x] **P0 — Command palette:** `Ctrl+Shift+P`; tüm komutlar, kısayol etiketi, `>` filtresi, "son kullanılanlar", Türkçe/İngilizce komut adları. — *Komut adları yalnız İngilizce.*
+- [~] **P1 — Sembol gezinme:** `Ctrl+Shift+O` dosya sembolleri; `Ctrl+T` workspace sembolleri; segment/proc/label/macro/data ayrımı. — *`Ctrl+Shift+O` var; workspace sembolleri yok.*
+- [~] **P1 — Tanıma git / referanslar:** `F12`, `Ctrl+tık`, `Shift+F12`; peek önizleme; tanım bulunamazsa `emu8086.inc` ve include yollarında ara. — *`F12` var; `Ctrl+tık`, referanslar ve peek yok.*
+- [~] **P1 — Yeniden adlandır:** `F2`; tüm referansları tek undo adımında güncelle; çakışma/uyarı önizlemesi. — *`F2` var; önizleme yok.*
+- [~] **P1 — Gezinme geçmişi:** `Alt+←/→`, son düzenleme konumuna dön (`Ctrl+Shift+Backspace`), sekme MRU (`Ctrl+Tab`). — *Yalnız `Ctrl+Tab` ile sekme değiştirme.*
+- [~] **P1 — Outline paneli:** segment/proc/label/macro veri ağacı; tıklayınca git; hata/uyarı rozetleri; arama. — *Aranabilir liste penceresi var; ağaç ve hata rozetleri yok.*
 - [ ] **P1 — Problems paneli:** hata/uyarı/bilgi filtreleri, dosya/satır, tıklayınca git; "error lens" satır sonunda özet.
 - [ ] **P1 — Yer imleri:** `Ctrl+F2` ekle/kaldır, `Shift+F2` sonraki, isimli yer imleri, oturumda kalıcı.
 - [ ] **P1 — Dosya gezgini / workspace:** klasör aç, ağaç, yeni dosya/klasör, yeniden adlandır/sil (onaylı), sürükle-bırak, dosya ikonları.
@@ -138,11 +140,11 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ### 4.4 Klavye, snippet ve üretkenlik
 
-- [ ] **P0 — Merkezi keymap:** tüm komutlar tek registry'de; platforma göre `Ctrl`/`Cmd`; çakışma uyarısı; JSON içe/dışa aktarma; varsayılana dön.
+- [~] **P0 — Merkezi keymap:** tüm komutlar tek registry'de; platforma göre `Ctrl`/`Cmd`; çakışma uyarısı; JSON içe/dışa aktarma; varsayılana dön. — *Registry var; JSON içe/dışa aktarma ve çakışma uyarısı yok.*
 - [ ] **P0 — Kısayol düzenleyici:** tuşa bas → komut ata; mevcut kısayolu göster; çakışanları kırmızı işaretle; platform/klavye düzeni (Türkçe Q/F) testi.
 - [ ] **P1 — Vim modu (opsiyonel):** normal/insert/visual, hareketler, operator+motion, register, mark, macro (`q`/`@`), `:` komutları, `/` arama, `ciw`/`di(` gibi surround; durum çubuğunda mod göstergesi; cheat sheet.
 - [ ] **P1 — Snippet'ler:** `.COM`/`.EXE` iskeleti, `mov/int 21h/ret` kısayolları, veri direktifleri (`db/dw/dd`), proc/macro, aygıt başlatma (`#start=LED_DISPLAY#`, `Traffic_Lights`, `Stepper_motor`, `Thermometer`), `emu8086.inc` prosedürleri; tab stop'ları; kullanıcı snippet JSON'u.
-- [ ] **P1 — Otomatik tamamlama:** LSP tabanlı; mnemonik, register, direktif, label, macro, include; doküman ve snippet ile; fuzzy sıralama; `Tab`/`Enter` kabul; güvenli olmayan öneriyi gösterme.
+- [~] **P1 — Otomatik tamamlama:** LSP tabanlı; mnemonik, register, direktif, label, macro, include; doküman ve snippet ile; fuzzy sıralama; `Tab`/`Enter` kabul; güvenli olmayan öneriyi gösterme. — *`Ctrl+Space` ayrı liste penceresi açıyor; yazarken açılma, klavyeyle kabul ve doküman yok.*
 - [ ] **P1 — Signature help / parameter hints:** `mov`, `int`, `lea`, makrolar için operand sırası ve tip ipucu.
 - [ ] **P1 — Hover dokümanı:** instruction açıklaması, etkilenen flag'ler, operand formları, cycle bilgisi, örnek; `F1` mevcut yardım penceresiyle birleşsin.
 - [ ] **P1 — Code actions (Alt+Enter):** eksik `HLT`/`RET` ekle, `emu8086.inc` include et, `ORG 100h` ekle, operand boyutu düzelt (`BYTE PTR`), tanımsız sembol oluştur, data direktifini dönüştür, hizala.
@@ -152,8 +154,8 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ### 4.5 8086'ya özel editör zekası
 
-- [ ] **P0 — Syntax highlighting:** mnemonic, 8/16-bit register, segment register, direktif, sayı (hex/bin/oct/dec), string/char, yorum, label, macro, include, operatör; tema uyumlu.
-- [ ] **P0 — Anlık derleme tanılaması:** yazarken 300–500 ms debounce ile assembler; satır/iç aralık hatası; gutter'da hata işareti; `Problems` paneli.
+- [x] **P0 — Syntax highlighting:** mnemonic, 8/16-bit register, segment register, direktif, sayı (hex/bin/oct/dec), string/char, yorum, label, macro, include, operatör; tema uyumlu.
+- [~] **P0 — Anlık derleme tanılaması:** yazarken 300–500 ms debounce ile assembler; satır/iç aralık hatası; gutter'da hata işareti; `Problems` paneli. — *Canlı denetim çıktı panelinde; gutter işareti ve Problems paneli yok.*
 - [ ] **P1 — Semantik vurgulama (LSP):** label/proc/macro/veri sembollerini türlerine göre ayır; tanımsız sembolü soluk göster.
 - [ ] **P1 — Inlay hints:** efektif adres (`DS:0200h`), anlık değerin ondalık/hex karşılığı, etkilenen flag'ler (CF/ZF/SF/OF/PF/AF), `INT 21h` fonksiyon adı, port adı, tahmini cycle; her ipucu türü ayrı açılıp kapanabilsin.
 - [ ] **P1 — Hover'da canlı değer:** debug sırasında register/bellek değerini göster; "bu değer nereden geldi?" için son yazan komut.
@@ -169,20 +171,20 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ### 4.6 LSP entegrasyonu (editör içi)
 
-- [ ] **P0 — LSP istemcisi:** `emu8086-lsp` sürecini başlat (veya kütüphane olarak göm), JSON-RPC stdio, incremental document sync, istek iptali, yeniden başlatma.
-- [ ] **P0 — Mevcut yetenekleri bağla:** diagnostics, hover, completion, definition, references, document symbols, rename + prepareRename, semantic tokens, inlay hints, folding, code actions.
+- [~] **P0 — LSP istemcisi:** `emu8086-lsp` sürecini başlat (veya kütüphane olarak göm), JSON-RPC stdio, incremental document sync, istek iptali, yeniden başlatma. — *Süreç ve stdio JSON-RPC var; senkron tam metinle, istek iptali yok.*
+- [~] **P0 — Mevcut yetenekleri bağla:** diagnostics, hover, completion, definition, references, document symbols, rename + prepareRename, semantic tokens, inlay hints, folding, code actions. — *Completion, definition ve rename bağlı; `hover` ve `cached_diagnostics` istemcide yazılı ama arayüz kullanmıyor.*
 - [ ] **P1 — Eksik LSP yetenekleri:** formatting/range formatting, workspace symbols, selection range, document highlights, code lens (Assemble/Run), executeCommand (`emu8086.assemble`, `emu8086.run`, `emu8086.debug`), didChangeConfiguration (locale, include yolları, dialect).
-- [ ] **P1 — Editör dışı kullanım:** Neovim `nvim-lspconfig` ve VS Code eklentisi için hazır config; LSP'yi bağımsız kullanma dokümantasyonu.
+- [~] **P1 — Editör dışı kullanım:** Neovim `nvim-lspconfig` ve VS Code eklentisi için hazır config; LSP'yi bağımsız kullanma dokümantasyonu. — *Neovim hazır ([LSP](../packaging/emu8086-lsp/nvim/emu8086_lsp.lua), [LSP + DAP](../docs/neovim-lsp-dap.lua)); VS Code eklentisi yok.*
 - [ ] **P1 — Performans:** debounce, istek iptali, artımlı parse, sembol önbelleği; büyük dosyada tamamlama gecikmesi < 100 ms.
 - [ ] **P2 — Çoklu workspace:** birden fazla klasör, include path çözümleme, dosya başına dialect (`.8086`, `.286`, `.model`).
 
 ### 4.7 DAP — Debug Adapter Protocol
 
-- [ ] **P0 — `emu8086-dap` sunucusu:** ayrı binary/crate; launch + attach; stdio ve TCP; VS Code `launch.json` ve Neovim `nvim-dap` ile uyum.
-- [ ] **P0 — Breakpoint'ler:** kaynak satırı, koşullu (`AX == 5`), hit count, logpoint; kalıcılık; gutter'dan ekleme/kaldırma; geçersiz breakpoint uyarısı.
-- [ ] **P0 — Adımlama:** continue, pause, step over (`F10`), step in (`F11`), step out (`Shift+F11`), restart (`Ctrl+Shift+F5`), stop (`Shift+F5`); step back varsa DAP `stepBack`.
-- [ ] **P0 — Durum görünümü:** threads, stackTrace, scopes (Registers, Flags, Segments, Stack), variables (register, memory), evaluate (`?AX`, `[DS:SI]`, `BYTE PTR [BX]`), setVariable.
-- [ ] **P0 — Bellek:** readMemory / writeMemory, disassemble isteği, loadedSources, source mapping (`.COM` 0x100, `.EXE` segmentleri).
+- [~] **P0 — `emu8086-dap` sunucusu:** ayrı binary/crate; launch + attach; stdio ve TCP; VS Code `launch.json` ve Neovim `nvim-dap` ile uyum. — *Launch ve stdio var; attach ve TCP yok, sürüm paketlerine girmiyor.*
+- [~] **P0 — Breakpoint'ler:** kaynak satırı, koşullu (`AX == 5`), hit count, logpoint; kalıcılık; gutter'dan ekleme/kaldırma; geçersiz breakpoint uyarısı. — *Kaynak satırı ve geçersiz satır bildirimi var; koşul, hit count ve logpoint yok.*
+- [~] **P0 — Adımlama:** continue, pause, step over (`F10`), step in (`F11`), step out (`Shift+F11`), restart (`Ctrl+Shift+F5`), stop (`Shift+F5`); step back varsa DAP `stepBack`. — *continue, next, stepIn, stepBack var; step out ve restart yok. `pause`, `continue` sürerken işlenemiyor.*
+- [~] **P0 — Durum görünümü:** threads, stackTrace, scopes (Registers, Flags, Segments, Stack), variables (register, memory), evaluate (`?AX`, `[DS:SI]`, `BYTE PTR [BX]`), setVariable. — *Registers, Segments ve Flags var; `evaluate` yalnız yazmaç adı tanıyor, Stack scope'u yok.*
+- [~] **P0 — Bellek:** readMemory / writeMemory, disassemble isteği, loadedSources, source mapping (`.COM` 0x100, `.EXE` segmentleri). — *readMemory, writeMemory ve disassemble var; loadedSources yok.*
 - [ ] **P1 — Özel istekler:** register/flag paketi, aygıt I/O durumu, trace kaydı, "assemble & reload", ekran/klavye olayları.
 - [ ] **P1 — Editör içi debug UI:** mevcut satır oku, satır içi register değerleri, değişen değer vurgusu, watch ifadeleri, breakpoint listesi, debug console.
 - [ ] **P1 — Oturum yönetimi:** tek oturum, başlatma yapılandırması (program, argümanlar, çalışma dizini, `.ini`), hata çıktısı, yeniden başlatmada durum temizliği.
@@ -204,8 +206,8 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ### 4.9 Ayarlar, oturum ve erişilebilirlik
 
-- [ ] **P0 — `settings.json`:** global + workspace (`.emu8086/settings.json`); şema ve otomatik tamamlama; ayar arama; varsayılana dön.
-- [ ] **P0 — Ayar UI'ı:** Görünüm (zoom, font, tema, animasyon), Editör (tab, wrap, undo, otomatik kaydet), Derleme (output dizini, FASM, uyarı seviyesi), Debug (breakpoint, trace), Dil (TR/EN).
+- [~] **P0 — `settings.json`:** global + workspace (`.emu8086/settings.json`); şema ve otomatik tamamlama; ayar arama; varsayılana dön. — *`EditorSettings` JSON'a çevrilebiliyor ama dosyadan yüklenmiyor, dosyaya yazılmıyor.*
+- [~] **P0 — Ayar UI'ı:** Görünüm (zoom, font, tema, animasyon), Editör (tab, wrap, undo, otomatik kaydet), Derleme (output dizini, FASM, uyarı seviyesi), Debug (breakpoint, trace), Dil (TR/EN). — *`Options` penceresi derleme ve aygıt ayarlarını içeriyor; editör, görünüm ve dil ayarı yok.*
 - [ ] **P0 — Oturum/kurtarma:** açık sekmeler, imleç/scroll, folding, breakpoint, panel düzeni, zoom/font; çökme sonrası kurtarma.
 - [ ] **P1 — Erişilebilirlik:** yüksek kontrast, ölçeklenebilir UI, odak halkası, klavye tuzakları yok, ekran okuyucu etiketleri, animasyon azaltma, renk körü dostu işaretler.
 - [ ] **P1 — i18n:** tüm komut/menü/ayar metinleri TR/EN; mevcut yardım locale'i ile uyum.
@@ -214,10 +216,10 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ### 4.10 Test ve kabul kriterleri
 
-- [ ] **P0 — Birim testleri:** buffer, undo/redo, komutlar, keymap, arama, snippet, oturum; saf çekirdek için hızlı testler.
-- [ ] **P0 — GUI smoke:** aç/ kaydet / bul-değiştir / zoom / font / undo-redo / sekme / çökme kurtarma; screenshot doğrulaması.
-- [ ] **P0 — LSP entegrasyonu:** initialize, didOpen/didChange, diagnostics, hover, completion, definition, rename, code action, inlay hint; mevcut `tests/lsp_integration.rs` genişletilsin.
-- [ ] **P0 — DAP entegrasyonu:** launch, breakpoint, step, stack, variables, evaluate, memory; VS Code ve Neovim istemcisiyle manuel doğrulama.
+- [~] **P0 — Birim testleri:** buffer, undo/redo, komutlar, keymap, arama, snippet, oturum; saf çekirdek için hızlı testler. — *Çekirdek testleri var; snippet ve oturum özelliği henüz yok.*
+- [~] **P0 — GUI smoke:** aç/ kaydet / bul-değiştir / zoom / font / undo-redo / sekme / çökme kurtarma; screenshot doğrulaması. — *Yalnız `--verify-screenshots`.*
+- [x] **P0 — LSP entegrasyonu:** initialize, didOpen/didChange, diagnostics, hover, completion, definition, rename, code action, inlay hint; mevcut `tests/lsp_integration.rs` genişletilsin.
+- [~] **P0 — DAP entegrasyonu:** launch, breakpoint, step, stack, variables, evaluate, memory; VS Code ve Neovim istemcisiyle manuel doğrulama. — *Otomatik test var; VS Code ile denenmedi.*
 - [ ] **P1 — Performans:** 10k/100k satır açma, yazma gecikmesi, scroll fps, bellek; regresyon eşiği.
 - [ ] **P1 — Klavye düzeni:** Türkçe Q/F, ABD, Almanya; `Ctrl+Alt`/AltGr çakışmaları; IME kompozisyonu.
 - [ ] **P1 — Platform:** Linux (X11/Wayland), macOS (Cmd), Windows; yüksek DPI; paketleme sonrası font ve kısayol testi.
@@ -228,31 +230,31 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 ## 5. Fazlı Yol Haritası
 
 ### Faz E0 — Çekirdek ve temel (1–2 hafta)
-- [ ] `crates/emu8086-editor` iskeleti: buffer, seçim, command registry, keymap, undo tree.
-- [ ] `settings.json` + keybindings altyapısı; mevcut komutları registry'ye taşı.
-- [ ] Editörde `set_text_view_text` yerine artımlı buffer güncellemeleri; undo'nun bozulmaması.
-- [ ] Testler ve benchmark iskeleti.
+- [x] `crates/emu8086-editor` iskeleti: buffer, seçim, command registry, keymap, undo tree.
+- [~] `settings.json` + keybindings altyapısı; mevcut komutları registry'ye taşı. — *Komutlar registry'de; ayar ve kısayol dosyası yok.*
+- [x] Editörde `set_text_view_text` yerine artımlı buffer güncellemeleri; undo'nun bozulmaması.
+- [~] Testler ve benchmark iskeleti. — *Testler var, benchmark yok.*
 
 ### Faz E1 — "Tam editör" hissi (2–3 hafta)
-- [ ] Undo/redo UI ve gruplama; kes/kopyala/yapıştır; satır işlemleri; girinti; yorum.
-- [ ] Zoom, font boyutu/ailesi, satır aralığı; imleç animasyonları; smooth scroll; durum çubuğu.
-- [ ] Gelişmiş bul/değiştir; go-to-line; sekmeler; oturum kaydetme/kurtarma.
+- [~] Undo/redo UI ve gruplama; kes/kopyala/yapıştır; satır işlemleri; girinti; yorum. — *Girinti kısayolları eksik.*
+- [~] Zoom, font boyutu/ailesi, satır aralığı; imleç animasyonları; smooth scroll; durum çubuğu. — *Zoom ve durum çubuğu tamam; font ailesi ve satır aralığı yok.*
+- [~] Gelişmiş bul/değiştir; go-to-line; sekmeler; oturum kaydetme/kurtarma. — *Oturum kaydetme/kurtarma yok.*
 - [ ] Ayarlar UI'ı ve kalıcılık.
 
 ### Faz E2 — Gezinme ve üretkenlik (2–3 hafta)
-- [ ] Command palette, quick open, dosya gezgini, outline, problems.
-- [ ] Sembol gezinme, tanıma git/referanslar, rename; gezinme geçmişi.
+- [~] Command palette, quick open, dosya gezgini, outline, problems. — *Palette ve outline var; quick open, gezgin ve problems yok.*
+- [~] Sembol gezinme, tanıma git/referanslar, rename; gezinme geçmişi. — *Referanslar ve gezinme geçmişi yok.*
 - [ ] Snippet'ler, keybinding editörü, Vim modu (opsiyonel).
 - [ ] Split view, breadcrumbs, minimap (UI kısıtına göre).
 
 ### Faz E3 — LSP istemcisi (1–2 hafta)
-- [ ] Mevcut LSP yeteneklerini editöre bağla.
+- [~] Mevcut LSP yeteneklerini editöre bağla. — *3 yetenek bağlı: completion, definition, rename.*
 - [ ] Formatting, workspace symbols, code lens, executeCommand, configuration.
-- [ ] Neovim/VS Code için hazır kullanım dokümantasyonu.
+- [~] Neovim/VS Code için hazır kullanım dokümantasyonu. — *VS Code yok.*
 - [ ] Performans ve hata toleransı.
 
 ### Faz E4 — Debug ve DAP (2–3 hafta)
-- [ ] `emu8086-dap` sunucusu; breakpoint, step, stack, variables, evaluate, memory.
+- [~] `emu8086-dap` sunucusu; breakpoint, step, stack, variables, evaluate, memory. — *Eksikler §4.7'de.*
 - [ ] Editör içi debug UI: satır oku, inline değerler, watch, debug console.
 - [ ] VS Code ve Neovim ile uçtan uca doğrulama.
 
@@ -273,7 +275,7 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 | İşlem | Kısayol | Not |
 | :--- | :--- | :--- |
 | Geri al / ileri al | `Ctrl+Z` / `Ctrl+Y`, `Ctrl+Shift+Z` | Menüde de görünür. |
-| Zoom in/out/reset | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | `Ctrl+fare` de çalışır. |
+| Zoom in/out/reset | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | `Ctrl+fare` de çalışır. `Ctrl+=` 15 Aralık'ta kaldırıldı. |
 | Font büyüt/küçült | `Ctrl+Shift+=` / `Ctrl+Shift+-` | Zoom'dan bağımsız. |
 | Bul / değiştir | `Ctrl+F` / `Ctrl+H` | `F3` sonraki. |
 | Dosyada ara | `Ctrl+Shift+F` | Workspace sonuç paneli. |
@@ -288,6 +290,7 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 | Tam ekran / zen | `F11` | Panelleri gizle. |
 | Sekme değiştir | `Ctrl+Tab` | MRU. |
 | Gezinme geri/ileri | `Alt+←` / `Alt+→` | Geçmiş. |
+| Kod geçmişi | `F4` | Oynatma ve JSON çıktısı. |
 | Derle & çalıştır | `F5` | Mevcut; debug oturumunda `F5` = continue olacak (karar aşağıda). |
 | Breakpoint | `F9` | Gutter'da da. |
 | Step over/in/out | `F10` / `F11` / `Shift+F11` | Debug oturumu. |

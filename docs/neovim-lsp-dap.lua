@@ -1,5 +1,6 @@
 -- Neovim 0.11+ / 0.12+ configuration for emu8086-lsp & emu8086-dap
--- Build binaries first: cargo build --release --workspace
+-- Build the binaries first: cargo build --release --workspace
+-- Then copy target/release/emu8086-lsp and target/release/emu8086-dap to a directory in PATH.
 
 vim.filetype.add({
   extension = {
@@ -10,7 +11,7 @@ vim.filetype.add({
 
 -- 1. LSP (emu8086-lsp)
 vim.lsp.config('emu8086_lsp', {
-  cmd = { '/home/emir/Projects/emu8086-replica/target/release/emu8086-lsp', '--locale', 'tr' },
+  cmd = { 'emu8086-lsp', '--locale', 'tr' },
   filetypes = { 'asm8086' },
   root_markers = { '.git', 'emu8086.inc' },
 })
@@ -21,7 +22,7 @@ local ok, dap = pcall(require, 'dap')
 if ok then
   dap.adapters.emu8086 = {
     type = 'executable',
-    command = '/home/emir/Projects/emu8086-replica/target/release/emu8086-dap',
+    command = 'emu8086-dap',
   }
   dap.configurations.asm8086 = {
     {

@@ -23,8 +23,11 @@ Bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, 
 | :--- | :--- | :--- |
 | `src-tauri/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 multi-window app and CLI) | Active core. |
 | `crates/emu8086-lsp/` | Pure-Rust 8086 language server (LSP 3.17) | Active component. |
+| `crates/emu8086-editor/` | UI-independent editor core: undo tree, tabs, commands, code history, LSP client | Active component. |
+| `crates/emu8086-dap/` | Debug Adapter Protocol server for Neovim and other DAP clients | Build from source; not in release packages yet. |
 | `emu8086-mcp/` | Python MCP server, course/assignment linter, and `emu8086.exe` oracle tools | Active toolkit. |
-| `specs/` | Reverse-engineering specifications for `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT`, and VB6 forms | Reference docs. |
+| `specs/` | Reverse-engineering specifications for `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT`, and VB6 forms; feature plans (`plan_*.md`) | Reference docs. |
+| `docs/` | Neovim LSP + DAP configuration | Setup example. |
 | `screenshots/` | Native GTK3/Win95 window verification screenshots | Visual reference. |
 | `assets/`, `packaging/` | Linux/Windows/macOS GTK3 and LSP packaging files | Active distribution configs. |
 
@@ -32,13 +35,26 @@ Bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, 
 
 - **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `emu8086-native` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
 - **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
-- **Tests:** `15/15` Rust tests pass (`cargo test`).
+- **Tests:** all 90 Rust tests pass (`cargo test --workspace`).
+
+### Code History (F4)
+
+Press **F4** or the **History** button to see how the code in the active tab was written.
+
+- **Live:** follows the code while you type. Untick it, press Play or drag the slider to replay the session at 1x to 16x.
+- **Pasted** text is marked orange: Ctrl+V, the context menu and middle-click. The mark survives undo, cut and editor commands.
+- **Likely pasted** text is marked yellow: large blocks that arrive at once without a paste, and typing faster than a person can manage. This is an estimate, not proof.
+- **Export JSON** writes every edit with its time, position and kind.
+
+History is kept per tab, in memory. It is gone when the tab or the app closes unless you export it. Text that was already in a file when you opened it is shown as "there at the start".
 
 ### Screenshots
 
-![Main Editor Window (v0.1.4)](screenshots/native_win95/01_frmMain.png)
-![Emulator Window (v0.1.4)](screenshots/native_win95/02_frmEmulation.png)
-![Screen Window (v0.1.4)](screenshots/native_win95/03_frmScreen.png)
+![Main Editor Window (v0.1.9)](screenshots/native_win95/01_frmMain.png)
+![Emulator Window (v0.1.9)](screenshots/native_win95/02_frmEmulation.png)
+![Screen Window (v0.1.9)](screenshots/native_win95/03_frmScreen.png)
+![Variables Window (v0.1.9)](screenshots/native_win95/13_frmVars.png)
+![Code History Window (v0.1.9)](screenshots/native_win95/16_frmCodeHistory.png)
 
 ### Installation (by OS and Distribution)
 
@@ -145,7 +161,7 @@ sha256sum -c SHA256SUMS-native.txt --ignore-missing
 # Fedora:        sudo dnf install gtk3-devel cairo-devel pkgconf
 # Arch/CachyOS:  sudo pacman -S gtk3 cairo pkgconf
 
-cargo test -p emu8086-native -p emu8086-lsp
+cargo test --workspace
 cargo build --release -p emu8086-native -p emu8086-lsp
 ./target/release/emu8086-native
 ```
@@ -194,8 +210,11 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU 
 | :--- | :--- | :--- |
 | `src-tauri/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
 | `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP 3.17) | Aktif bileşen. |
+| `crates/emu8086-editor/` | Arayüzden bağımsız editör çekirdeği: undo ağacı, sekmeler, komutlar, kod geçmişi, LSP istemcisi | Aktif bileşen. |
+| `crates/emu8086-dap/` | Neovim ve diğer DAP istemcileri için hata ayıklama (DAP) sunucusu | Kaynaktan derlenir; sürüm paketlerinde henüz yok. |
 | `emu8086-mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı. |
-| `specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri | Referans dokümantasyon. |
+| `specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri; özellik planları (`plan_*.md`) | Referans dokümantasyon. |
+| `docs/` | Neovim LSP + DAP yapılandırması | Kurulum örneği. |
 | `screenshots/` | Native GTK3/Win95 pencere doğrulama görüntüleri | Görsel referans. |
 | `assets/`, `packaging/` | Linux/Windows/macOS GTK3 ve LSP paketleme yapılandırmaları | Aktif dağıtım dosyaları. |
 
@@ -203,13 +222,26 @@ Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU 
 
 - **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `emu8086-native` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
-- **Testler:** Rust tarafında `15/15` (`cargo test`) geçmektedir.
+- **Testler:** 90 Rust testinin tamamı geçer (`cargo test --workspace`).
+
+### Kod Geçmişi (F4)
+
+**F4** tuşu veya **History** düğmesi, etkin sekmedeki kodun nasıl yazıldığını gösterir.
+
+- **Live:** siz yazarken kodu canlı izler. İşareti kaldırın, Play'e basın ya da sürgüyü çekin; yazım süreci 1x-16x hızla yeniden oynar.
+- **Pasted** (turuncu): Ctrl+V, sağ tık menüsü ve orta tuşla yapıştırılan metin. İşaret geri alma, kesme ve editör komutlarından sonra da kalır.
+- **Likely pasted** (sarı): yapıştırma sinyali olmadan tek seferde gelen büyük bloklar ve insan hızını aşan yazım. Bu bir tahmindir, kanıt değildir.
+- **Export JSON:** her değişikliği zamanı, konumu ve türüyle dosyaya yazar.
+
+Geçmiş sekme başına bellekte tutulur; dışa aktarılmazsa sekme veya uygulama kapanınca silinir. Dosya açıldığında zaten var olan metin "there at the start" olarak görünür.
 
 ### Ekran Görüntüleri
 
-![Ana Editör Penceresi (v0.1.4)](screenshots/native_win95/01_frmMain.png)
-![Emülatör Penceresi (v0.1.4)](screenshots/native_win95/02_frmEmulation.png)
-![Ekran Penceresi (v0.1.4)](screenshots/native_win95/03_frmScreen.png)
+![Ana Editör Penceresi (v0.1.9)](screenshots/native_win95/01_frmMain.png)
+![Emülatör Penceresi (v0.1.9)](screenshots/native_win95/02_frmEmulation.png)
+![Ekran Penceresi (v0.1.9)](screenshots/native_win95/03_frmScreen.png)
+![Değişkenler Penceresi (v0.1.9)](screenshots/native_win95/13_frmVars.png)
+![Kod Geçmişi Penceresi (v0.1.9)](screenshots/native_win95/16_frmCodeHistory.png)
 
 ### Kurulum (İşletim Sistemi ve Dağıtıma Göre)
 
@@ -316,7 +348,7 @@ sha256sum -c SHA256SUMS-native.txt --ignore-missing
 # Fedora:        sudo dnf install gtk3-devel cairo-devel pkgconf
 # Arch/CachyOS:  sudo pacman -S gtk3 cairo pkgconf
 
-cargo test -p emu8086-native -p emu8086-lsp
+cargo test --workspace
 cargo build --release -p emu8086-native -p emu8086-lsp
 ./target/release/emu8086-native
 ```

@@ -2,6 +2,9 @@
 
 Bu doküman, gerçek `emu8086.exe v4.08` ikili dosyası üzerinde yapılan tersine mühendislik (RE) analizini, mevcut `emu8086-native` (`src-tauri/src/`) GUI ve assembler denetim bulgularını ve tüm emülatör pencereleri için 2 fazlı geliştirme planını kayıt altına alır.
 
+> **Durum (18 Aralık 2026, v0.1.9 koduna göre denetlendi):** Faz 1 bitti. Faz 2'de kalanlar 4. bölümde işaretli.
+> `[x]` yapıldı · `[~]` kısmen, eksiği satırda yazıyor · `[ ]` yapılmadı
+
 ---
 
 ## 1. Gerçek `emu8086.exe v4.08` Tersine Mühendislik Bulguları
@@ -44,25 +47,27 @@ Kaynak ikili: `emu8086.exe` (PE32 x86, VB6 native, SHA-256: `dba99f7c8795df28be4
 
 ---
 
-## 2. Mevcut `emu8086-native` (`src-tauri/src/`) Sorunları
+## 2. Plan Yazıldığında Saptanan `emu8086-native` (`src-tauri/src/`) Sorunları
+
+> 7 Aralık 2026 tarihli başlangıç kaydıdır; bugünkü durum değildir. Dosya bağlantılarındaki satır numaraları o günkü koda aittir.
 
 ### 2.1 `Vars` & Assembler Hataları
-- **UI Eksikleri ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs#L210-L237), [L683-L705](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs#L683-L705)):**
+- **UI Eksikleri ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs#L210-L237), [L683-L705](../src-tauri/src/gui/aux_windows.rs#L683-L705)):**
   - Salt okunur `GtkTextView` metni basıyor; satır seçimi, çift tık düzenleme, sağ tık menüsü, `Show as` ve `Elements` kontrolü yok (`assembler/mod.rs` içindeki `sym.elements` tamamen yok sayılıp sadece `[0]` okunuyor).
   - Her `refresh_all()` çağrısında `set_text_view_text` buffer'ı sıfırladığı için scroll konumu ve seçim kayboluyor.
 - **Kritik Buglar:**
-  1. `EQU` sabitlerini bellek adresi sanıp `cpu.read_mem16(sym.segment, sym.offset)` ile rastgele RAM okuyor ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs#L688-L695)).
-  2. `arr: db 1, 2, 3` şeklinde iki nokta üst üsteli veri tanımları `kind = "label"` kaldığı için `Vars`'ta hiç görünmüyor ([assembler/mod.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/assembler/mod.rs#L1172-L1206)).
-  3. `DD` (4 byte) değişkenler `WORD` (2 byte) olarak kırpılıyor ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs#L691)); `DQ`/`DT` veri direktifleri eksik.
+  1. `EQU` sabitlerini bellek adresi sanıp `cpu.read_mem16(sym.segment, sym.offset)` ile rastgele RAM okuyor ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs#L688-L695)).
+  2. `arr: db 1, 2, 3` şeklinde iki nokta üst üsteli veri tanımları `kind = "label"` kaldığı için `Vars`'ta hiç görünmüyor ([assembler/mod.rs](../src-tauri/src/assembler/mod.rs#L1172-L1206)).
+  3. `DD` (4 byte) değişkenler `WORD` (2 byte) olarak kırpılıyor ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs#L691)); `DQ`/`DT` veri direktifleri eksik.
   4. `ORG`suz `.COM` programlarında sembol offsetleri `0x0100` yükleme adresiyle hizalanmıyor.
 
 ### 2.2 Diğer Emülatör Pencerelerindeki Tutarsızlıklar
-- **`frm_emulation` ([frm_emulation.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/frm_emulation.rs)):** 3 sütun yerine 2 sütun; `Disassembly` `CS:IP`'yi otomatik takip etmiyor (24 satır sabit, scroll yok); klavye kısayolları (`F6`–`F9`, `Ctrl+F2`) bağlı değil; `Registers`'da 13 `...` butonu + `Apply Regs` kalabalığı var; `changed_regs` vurgulanmıyor.
-- **`Extended Viewer` ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs#L329-L363)):** Düzenlenebilir görünüyor ama ölü snapshot (ne yazıyor ne adımda güncelleniyor).
-- **`Memory` ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs#L238-L328)):** Sabit 256 byte metin; `List`/`Table` modu, 1 MB scroll, arama ve hücre içi düzenleme yok.
-- **`Stack` ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs#L979-L1072)):** Sabit 16 word, scroll yok, `cpu.stack_annotations` gösterilmiyor.
-- **`Screen` & Aygıtlar ([frm_screen.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/frm_screen.rs), [device_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/device_windows.rs)):** `Font Size` ölçeklemesi çizimde kullanılmıyor, `cursor_blink` statik, DOS `07h` rengi çok sönük; `#start=...#` aygıt penceresini otomatik açmıyor; cihazlarda canlı bit şeridi yok; `Thermometer` durum çubuğu ile kanvas çelişebiliyor.
-- **Ortak Tema & Ergonomi ([win95_theme.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/win95_theme.rs)):** 4 farklı tablo başlığı stili, çoğu giriş kutusunda `Enter` (`activate`) eksik, `toggle_maximize` sabit `1540x900` kullanıyor.
+- **`frm_emulation` ([frm_emulation.rs](../src-tauri/src/gui/frm_emulation.rs)):** 3 sütun yerine 2 sütun; `Disassembly` `CS:IP`'yi otomatik takip etmiyor (24 satır sabit, scroll yok); klavye kısayolları (`F6`–`F9`, `Ctrl+F2`) bağlı değil; `Registers`'da 13 `...` butonu + `Apply Regs` kalabalığı var; `changed_regs` vurgulanmıyor.
+- **`Extended Viewer` ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs#L329-L363)):** Düzenlenebilir görünüyor ama ölü snapshot (ne yazıyor ne adımda güncelleniyor).
+- **`Memory` ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs#L238-L328)):** Sabit 256 byte metin; `List`/`Table` modu, 1 MB scroll, arama ve hücre içi düzenleme yok.
+- **`Stack` ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs#L979-L1072)):** Sabit 16 word, scroll yok, `cpu.stack_annotations` gösterilmiyor.
+- **`Screen` & Aygıtlar ([frm_screen.rs](../src-tauri/src/gui/frm_screen.rs), [device_windows.rs](../src-tauri/src/gui/device_windows.rs)):** `Font Size` ölçeklemesi çizimde kullanılmıyor, `cursor_blink` statik, DOS `07h` rengi çok sönük; `#start=...#` aygıt penceresini otomatik açmıyor; cihazlarda canlı bit şeridi yok; `Thermometer` durum çubuğu ile kanvas çelişebiliyor.
+- **Ortak Tema & Ergonomi ([win95_theme.rs](../src-tauri/src/gui/win95_theme.rs)):** 4 farklı tablo başlığı stili, çoğu giriş kutusunda `Enter` (`activate`) eksik, `toggle_maximize` sabit `1540x900` kullanıyor.
 
 ---
 
@@ -104,15 +109,15 @@ flowchart TD
 
 ### Faz 1: Assembler & Akıllı `Vars` Penceresi + Canlı `Extended Viewer`
 
-#### 1.1 Assembler Değişken & İpucu Çıkarımı ([types.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/types.rs), [assembler/mod.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/assembler/mod.rs))
-- [ ] `arr: db 1, 2, 3` (iki nokta üst üsteli veri tanımları) `label` yerine `var` olarak kaydedilsin ve `size`/`elements` bilgisini korusun.
-- [ ] `DQ` (8 byte) ve `DT` (10 byte) veri direktifleri eklensin.
-- [ ] `ORG`suz `.COM` dosyalarında sembol offsetlerinin `0x0100` yükleme adresiyle hizalanması düzeltilsin.
-- [ ] `EQU` sabitleri RAM'den rastgele bayt okumasın (`Vars`'ta varsayılan gizli, isteğe bağlı `Show EQU` filtresiyle salt-değer gösterilsin).
-- [ ] `SymbolEntry` içine derleme zamanı kaynak literalinden türetilen `VarFormatHint` (`Ascii`/`String`, `Hex`, `Signed`, `Bin`, `Unsigned`) eklensin.
+#### 1.1 Assembler Değişken & İpucu Çıkarımı ([types.rs](../src-tauri/src/types.rs), [assembler/mod.rs](../src-tauri/src/assembler/mod.rs))
+- [x] `arr: db 1, 2, 3` (iki nokta üst üsteli veri tanımları) `label` yerine `var` olarak kaydedilsin ve `size`/`elements` bilgisini korusun.
+- [x] `DQ` (8 byte) ve `DT` (10 byte) veri direktifleri eklensin.
+- [x] `ORG`suz `.COM` dosyalarında sembol offsetlerinin `0x0100` yükleme adresiyle hizalanması düzeltilsin.
+- [x] `EQU` sabitleri RAM'den rastgele bayt okumasın (`Vars`'ta varsayılan gizli, isteğe bağlı `Show EQU` filtresiyle salt-değer gösterilsin).
+- [x] `SymbolEntry` içine derleme zamanı kaynak literalinden türetilen `VarFormatHint` (`Ascii`/`String`, `Hex`, `Signed`, `Bin`, `Unsigned`) eklensin.
 
-#### 1.2 Akıllı `Per-Variable` `Vars` Penceresi ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs))
-- [ ] **Değişken Başına Durum & Akıllı Varsayılan Algılama (`user_overridden` kilidiyle):**
+#### 1.2 Akıllı `Per-Variable` `Vars` Penceresi ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs))
+- [x] **Değişken Başına Durum & Akıllı Varsayılan Algılama (`user_overridden` kilidiyle):** — *`[Auto]`, sağ tık menüsünde "Auto-Detect Format" oldu.*
   - Örnek çalışma senaryosu hedefleri:
     - `SAYI (DW)` → `WORD[1]`, `unsigned` (`51827`)
     - `BASAMAKLAR (DW)` → `WORD[5]`, `unsigned` (`5, 1, 8, 2, 7`)
@@ -120,68 +125,68 @@ flowchart TD
     - `CARPIM (DW)` → `WORD[1]`, `unsigned` (`560`)
     - `ASCII (DB)` → İsim (`ASCII/STR/MSG/TXT/BUF/CHAR/METIN/YAZI`) veya yazdırılabilir ASCII bayt (`0x20..0x7E`) sezgisiyle otomatik `ascii`/`string` formatında ve `5` eleman olarak görünsün (`"51827"` / `'5', '1', '8', '2', '7'`).
   - Kullanıcı tür, eleman sayısı, format veya adres değiştirdiğinde `user_overridden = true` ile kilitlensin; `[Auto]` düğmesiyle otomatik algılamaya geri dönebilsin.
-- [ ] **Üst Araç Şeridi:**
+- [x] **Üst Araç Şeridi:** — *Sadeleştirildi: şeritte `Show as`, `Size`, `Elems`, `+ Watch` ve `Filter` kaldı; diğerleri sağ tık menüsünde ve kısayollarda.*
   - `Size:` (`byte | word | dword | qword | float32`)
   - `Elements:` (`-` / `[N]` / `+`)
   - `Show as:` (`unsigned | signed | hex | ascii | string | bin | octal`)
   - `[Edit]`, `[Auto]`, `[▲]` `[▼]` (satır sırası taşıma / `Alt+↑/↓`), `[+ Watch]` (özel adres/ifade/boyut izleme, örn. `DS:0200h`), `[-> Mem]`, `Filter...`.
-- [ ] **Değer, Tür ve Yer (Adres) Düzenleme (`edit variable or buffer` modalı):**
+- [x] **Değer, Tür ve Yer (Adres) Düzenleme (`edit variable or buffer` modalı):**
   - Çift tık / `Enter` / `[Edit]` ile açılsın; virgüllü diziler, stringler (`"51827"`), karakterler (`'5'`), hex/bin/signed sayılar ve matematik ifadelerini (`10+5`) RAM'e yazsın.
   - Aynı diyalogdan değişkenin izlediği `SEG:OFF` yeri de değiştirilebilsin.
-- [ ] **Cairo Sanal Tablo & Alt Çoklu-Taban Önizleme Çubuğu:**
+- [x] **Cairo Sanal Tablo & Alt Çoklu-Taban Önizleme Çubuğu:** — *Değişen satır vurgusu 1 saniye sonra söner.*
   - Sütunlar: `Name` | `Seg:Off` | `Type` (`DW[5]`, `DB[5]`) | `Value`.
   - Son adımda belleği değişen değişken satırı sarı/kırmızı vurguyla parlasın.
   - Alt durum çubuğunda seçili değişkenin tüm taban karşılıkları (`UNS`, `SGN`, `HEX`, `BIN`, `STR/ASCII`) anlık gösterilsin.
-- [ ] **Çapraz Bağlantılar & Kısayollar:**
+- [x] **Çapraz Bağlantılar & Kısayollar:**
   - `Space`: Seçili satırın `Show as` formatını döndür.
   - `M` / `[-> Mem]`: `frmMemory` penceresini o değişkenin `SEG:OFF` adresine odakla.
   - `E`: Canlı `Extended Viewer` penceresini o değişkenin adresiyle aç.
   - `W`: `cpu.watchpoints` üzerinden yazma kesme noktası (`Break on Write`) aç/kapat.
 
-#### 1.3 Canlı Çift Yönlü `Extended Viewer` ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs))
-- [ ] `AX..ES` yazmaçları + `MEM: SEG:OFF` seçicisi + `Byte`/`Word` modu.
-- [ ] `Hex`, `Unsigned`, `Signed`, `Octal`, `Binary`, `ASCII` kutularında `Enter` ile CPU/RAM'e canlı yazma ve her CPU adımında otomatik yenilenme.
+#### 1.3 Canlı Çift Yönlü `Extended Viewer` ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs))
+- [x] `AX..ES` yazmaçları + `MEM: SEG:OFF` seçicisi + `Byte`/`Word` modu.
+- [x] `Hex`, `Unsigned`, `Signed`, `Octal`, `Binary`, `ASCII` kutularında `Enter` ile CPU/RAM'e canlı yazma ve her CPU adımında otomatik yenilenme.
 
 ---
 
 ### Faz 2: Tüm Emülatör Pencerelerinde Tutarlı Tasarım & Ergonomi
 
-#### 2.1 Ortak Pencere, Tema & Kısayol Standardı ([win95_theme.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/win95_theme.rs), [gtk_ffi.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/gtk_ffi.rs))
-- [ ] **Tutarlı başlık & çerçeve:** Tüm yardımcı pencerelerde tek tip başlık formatı, tüm Cairo çizim alanlarında `.win95-sunken` çerçeve, tüm pencerelerde ortak `.win95-status` alt durum çubuğu.
-- [ ] **Ortak Cairo tablo stili:** `Vars`, `Memory`, `Stack`, `Disassembly`, `OrigCode` pencerelerinde aynı `18px` satır yüksekliği, Win95 bevel sütun başlığı, tek tip zebra çizgisi ve tutarlı aktif/seçili satır rengi (`#000080` navy seçili, `#FFFFA0` aktif IP, açık sarı/kırmızı değişen değer).
-- [ ] **Akıllı Maximize:** `toggle_maximize` içindeki sabit `1540x900` boyutunu mevcut monitör geometrisine göre dinamik yapmak.
-- [ ] **Her giriş kutusunda `Enter`:** `activate` sinyalini tüm `SEG:OFF`, `Hex`, `Condition`, `Find/Goto`, `CLI Args` ve `Base Convertor` kutularına bağlamak.
+#### 2.1 Ortak Pencere, Tema & Kısayol Standardı ([win95_theme.rs](../src-tauri/src/gui/win95_theme.rs), [gtk_ffi.rs](../src-tauri/src/gui/gtk_ffi.rs))
+- [~] **Tutarlı başlık & çerçeve:** Tüm yardımcı pencerelerde tek tip başlık formatı, tüm Cairo çizim alanlarında `.win95-sunken` çerçeve, tüm pencerelerde ortak `.win95-status` alt durum çubuğu. — *`Memory`, `Extended Viewer` ve `Flags` pencerelerinde `.win95-status` çubuğu yok.*
+- [~] **Ortak Cairo tablo stili:** `Vars`, `Memory`, `Stack`, `Disassembly`, `OrigCode` pencerelerinde aynı `18px` satır yüksekliği, Win95 bevel sütun başlığı, tek tip zebra çizgisi ve tutarlı aktif/seçili satır rengi (`#000080` navy seçili, `#FFFFA0` aktif IP, açık sarı/kırmızı değişen değer). — *`18px` satır ve zebra ortak; `Memory List` ile `OrigCode` sütun başlıksız, `Memory` değişen baytı renklendirmiyor.*
+- [x] **Akıllı Maximize:** `toggle_maximize` içindeki sabit `1540x900` boyutunu mevcut monitör geometrisine göre dinamik yapmak. — *`gtk_window_maximize` kullanılıyor.*
+- [~] **Her giriş kutusunda `Enter`:** `activate` sinyalini tüm `SEG:OFF`, `Hex`, `Condition`, `Find/Goto`, `CLI Args` ve `Base Convertor` kutularına bağlamak. — *`Base Convertor` kutuları eksik.*
 
-#### 2.2 Ana Emülatör Penceresi ([frm_emulation.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/frm_emulation.rs))
-- [ ] **Gerçek 3 Sütunlu Yerleşim:** `Registers` | **Canlı 1-Byte Memory List** (`07100: B8 184 ╕`, aktif komut baytları sarı vurgulu, tıklayınca RAM düzenleme) | `Disassembly` (tekrarlanan hex bayt sütunu olmadan tam okunaklı mnemonic'ler).
-- [ ] **Klavye Kısayolları:** `F8` (Single Step), `F7` (Step Over), `F9` (Run/Stop), `F6` (Step Back), `Ctrl+F2` (Reset), `F2` (Breakpoint).
-- [ ] **`Registers` Temizliği & Canlı Vurgu:**
+#### 2.2 Ana Emülatör Penceresi ([frm_emulation.rs](../src-tauri/src/gui/frm_emulation.rs))
+- [~] **Gerçek 3 Sütunlu Yerleşim:** `Registers` | **Canlı 1-Byte Memory List** (`07100: B8 184 ╕`, aktif komut baytları sarı vurgulu, tıklayınca RAM düzenleme) | `Disassembly` (tekrarlanan hex bayt sütunu olmadan tam okunaklı mnemonic'ler). — *3 sütun ve sarı komut dilimi var; orta sütuna tıklayıp RAM düzenleme yok, `Disassembly` hex bayt sütununu hâlâ gösteriyor.*
+- [x] **Klavye Kısayolları:** `F8` (Single Step), `F7` (Step Over), `F9` (Run/Stop), `F6` (Step Back), `Ctrl+F2` (Reset), `F2` (Breakpoint).
+- [~] **`Registers` Temizliği & Canlı Vurgu:** — *`H`/`L` başlıkları, `Enter` ile yazma, çift tık ve 1 saniyelik vurgu var; odak çıkınca yazma yok.*
   - `AX..DX` üstüne `H` ve `L` sütun başlıkları eklemek.
   - 13 adet `...` butonunu ve `Apply Regs` butonunu kaldırıp: kutuda `Enter` veya odak çıkınca anında yazmak, kutuya çift tıklayınca o yazmaçla `Extended Viewer` açmak.
   - `StepResult::changed_regs` ile son adımda değişen yazmaç kutularını sarı/kırmızı çerçeveyle vurgulamak.
-- [ ] **`Disassembly` Kaydırma & Auto-Follow:** Mouse-wheel ile sınırsız yukarı/aşağı kaydırma + her `Step` / `Step Back` / `Reset` sonrası `CS:IP`'yi otomatik görünür alana ortalama.
-- [ ] **Alt Yardımcı Bar:** `screen | source | reset | alu | vars | debug | stack | flags` butonlarını gerçek `emu8086` gibi alt şeritte toplu ve okunaklı tutmak.
+- [x] **`Disassembly` Kaydırma & Auto-Follow:** Mouse-wheel ile sınırsız yukarı/aşağı kaydırma + her `Step` / `Step Back` / `Reset` sonrası `CS:IP`'yi otomatik görünür alana ortalama.
+- [x] **Alt Yardımcı Bar:** `screen | source | reset | alu | vars | debug | stack | flags` butonlarını gerçek `emu8086` gibi alt şeritte toplu ve okunaklı tutmak. — *"Quick View" şeridi: `Screen | Flags | Stack | Vars | Memory | Source`. `ALU` ve `Debug`, `Inspect` menüsünde.*
 
-#### 2.3 `Memory` Penceresi ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs))
-- [ ] **`List` / `Table` Mod Seçicisi:**
+#### 2.3 `Memory` Penceresi ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs))
+- [x] **`List` / `Table` Mod Seçicisi:**
   - `List` modu: Gerçek `emu8086` 1-byte listesi (`07100: B8 184 ╕`).
   - `Table` modu: 16x16 Hex + ASCII Cairo ızgarası (`offset: 00..0F` sütun başlıklarıyla).
-- [ ] **1 MB Boyunca Kaydırma:** Sabit 256 byte sınırını kaldırıp mouse-wheel / scrollbar / `PgUp`-`PgDn` ile `00000h..FFFFFh` arasında kesintisiz gezinti.
-- [ ] **Hücre İçi Doğrudan Düzenleme (`micro-edit`):** Herhangi bir hex veya ASCII hücresine tıklayıp doğrudan klavyeyle bayt yazma.
-- [ ] **Değişken / Adres Atlama & Değişim Vurgusu:** Üst barda tanımlı değişkenlere tek tıkla atlama (`Jump to Var`), `Vars`'tan `[-> Mem]` gelince o değişkenin tüm baytlarını vurgulama ve son adımda değişen RAM baytlarını renklendirme.
+- [~] **1 MB Boyunca Kaydırma:** Sabit 256 byte sınırını kaldırıp mouse-wheel / scrollbar / `PgUp`-`PgDn` ile `00000h..FFFFFh` arasında kesintisiz gezinti. — *Fare tekeriyle `00000h..FFFFFh` geziliyor; kaydırma çubuğu ve `PgUp`/`PgDn` yok.*
+- [~] **Hücre İçi Doğrudan Düzenleme (`micro-edit`):** Herhangi bir hex veya ASCII hücresine tıklayıp doğrudan klavyeyle bayt yazma. — *Hücreye tıklayınca adres ve değer alttaki `Poke Byte` kutusuna geliyor; hücrenin içine yazılamıyor.*
+- [~] **Değişken / Adres Atlama & Değişim Vurgusu:** Üst barda tanımlı değişkenlere tek tıkla atlama (`Jump to Var`), `Vars`'tan `[-> Mem]` gelince o değişkenin tüm baytlarını vurgulama ve son adımda değişen RAM baytlarını renklendirme. — *`Vars`'tan `M` ile adrese gidiliyor; `Memory` içinde `Jump to Var`, bayt vurgusu ve değişen bayt rengi yok (`mem_prev_bytes` alanı kullanılmıyor).*
 
-#### 2.4 `Stack` Penceresi ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs))
-- [ ] **Kaydırılabilir LIFO Tablosu:** Sabit 16 word sınırını kaldırıp `SS:SP` etrafında kaydırılabilir görünüm + `[Center SP]` tuşu.
-- [ ] **`stack_annotations` Gösterimi:** Çekirdekte zaten kaydedilen `PUSH AX`, `CALL 0124h (ret)`, `INT 21h (ret)` kaynak etiketlerini yeni `Source` sütununda göstermek.
-- [ ] **Çift Tıkla Word Düzenleme:** Seçili yığın word'üne çift tıklayıp anında yeni değer yazabilme.
+#### 2.4 `Stack` Penceresi ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs))
+- [x] **Kaydırılabilir LIFO Tablosu:** Sabit 16 word sınırını kaldırıp `SS:SP` etrafında kaydırılabilir görünüm + `[Center SP]` tuşu. — *`SP` çevresinde ±64 word.*
+- [x] **`stack_annotations` Gösterimi:** Çekirdekte zaten kaydedilen `PUSH AX`, `CALL 0124h (ret)`, `INT 21h (ret)` kaynak etiketlerini yeni `Source` sütununda göstermek.
+- [x] **Çift Tıkla Word Düzenleme:** Seçili yığın word'üne çift tıklayıp anında yeni değer yazabilme. — *Word, `Extended Viewer` içinde açılıp düzenleniyor.*
 
-#### 2.5 `OrigCode`, `Flags`, `ALU`, `FPU`, `Debug` & `Screen` ([aux_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/aux_windows.rs), [frm_screen.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/frm_screen.rs))
-- [ ] **`OrigCode`:** Aktif çalışan satıra otomatik scroll (`auto-follow`).
-- [ ] **`Flags`:** Son adımda değişen bayrakların (`CF`, `ZF`, `SF`, `OF`, `PF`, `AF`) renk vurgusu + gerçek `emu8086` checkbox çerçeve kontrastı.
-- [ ] **`Screen`:** Çalışmayan `Font Size` ölçeklemesini `on_screen_draw`'a bağlamak, imleç yanıp sönmesini (`cursor_blink`) zamanlayıcıya bağlamak ve DOS `07h` varsayılan metin rengini `#C0C0C0` kontrastına yükseltmek.
-- [ ] **`Base Convertor`:** `Calculator` gibi `changed` sinyaliyle canlı güncelleme + `Signed`/`Octal`/`ASCII` kutularının da düzenlenebilir olması.
+#### 2.5 `OrigCode`, `Flags`, `ALU`, `FPU`, `Debug` & `Screen` ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs), [frm_screen.rs](../src-tauri/src/gui/frm_screen.rs))
+- [~] **`OrigCode`:** Aktif çalışan satıra otomatik scroll (`auto-follow`). — *Aktif satır vurgulanıyor ama görünür alana kaydırılmıyor.*
+- [x] **`Flags`:** Son adımda değişen bayrakların (`CF`, `ZF`, `SF`, `OF`, `PF`, `AF`) renk vurgusu + gerçek `emu8086` checkbox çerçeve kontrastı.
+- [x] **`Screen`:** Çalışmayan `Font Size` ölçeklemesini `on_screen_draw`'a bağlamak, imleç yanıp sönmesini (`cursor_blink`) zamanlayıcıya bağlamak ve DOS `07h` varsayılan metin rengini `#C0C0C0` kontrastına yükseltmek.
+- [~] **`Base Convertor`:** `Calculator` gibi `changed` sinyaliyle canlı güncelleme + `Signed`/`Octal`/`ASCII` kutularının da düzenlenebilir olması. — *`Apply Hex`, `Apply Dec` ve bit kutuları çalışıyor; canlı güncelleme yok, `Signed`/`Octal`/`ASCII` yalnız gösteriliyor.*
 
-#### 2.6 Sanal Aygıtlar ([device_windows.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/device_windows.rs), [gui/mod.rs](file:///home/emir/Projects/emu8086-replica/src-tauri/src/gui/mod.rs))
-- [ ] **`#start=...#` Otomatik Pencere Açma:** Derleme/emülasyon başlarken veya porta ilk `IN`/`OUT` yapıldığında ilgili cihaz penceresini (`LED_Display`, `Traffic_Lights`, `Stepper_motor`, `Thermometer`, `Robot` vb.) otomatik açmak.
-- [ ] **Canlı Binary Port Bit Şeridi:** `Traffic_Lights`, `Stepper_motor`, `Robot`, `LED_Display` pencerelerine gerçek `emu8086`'daki gibi `76543210` (mavi `0` / kırmızı `1`) bit göstergesi eklemek.
-- [ ] **`Thermometer` Senkronizasyonu:** Kanvas ve durum çubuğundaki sıcaklık/ısıtıcı (`HEATER ON/OFF`) bilgisinin her zaman birebir eşleşmesi.
+#### 2.6 Sanal Aygıtlar ([device_windows.rs](../src-tauri/src/gui/device_windows.rs), [gui/mod.rs](../src-tauri/src/gui/mod.rs))
+- [x] **`#start=...#` Otomatik Pencere Açma:** Derleme/emülasyon başlarken veya porta ilk `IN`/`OUT` yapıldığında ilgili cihaz penceresini (`LED_Display`, `Traffic_Lights`, `Stepper_motor`, `Thermometer`, `Robot` vb.) otomatik açmak.
+- [x] **Canlı Binary Port Bit Şeridi:** `Traffic_Lights`, `Stepper_motor`, `Robot`, `LED_Display` pencerelerine gerçek `emu8086`'daki gibi `76543210` (mavi `0` / kırmızı `1`) bit göstergesi eklemek.
+- [x] **`Thermometer` Senkronizasyonu:** Kanvas ve durum çubuğundaki sıcaklık/ısıtıcı (`HEATER ON/OFF`) bilgisinin her zaman birebir eşleşmesi.

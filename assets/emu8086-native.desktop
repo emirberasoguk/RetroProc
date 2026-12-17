@@ -3,8 +3,8 @@ Type=Application
 Name=Emu8086 Native
 GenericName=8086 Microprocessor Emulator & Assembler
 Comment=Native Rust 8086 Assembler, Disassembler, Debugger and Virtual Devices (v4.08 parity)
-Exec=env GDK_BACKEND=x11,wayland /home/emir/.local/bin/emu8086-native
-TryExec=/home/emir/.local/bin/emu8086-native
+Exec=env GDK_BACKEND=x11,wayland emu8086-native
+TryExec=emu8086-native
 Icon=emu8086-native
 Terminal=false
 StartupNotify=false
