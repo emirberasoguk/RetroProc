@@ -10,6 +10,7 @@ pub mod frm_main;
 pub mod frm_screen;
 pub mod gtk_ffi;
 pub mod help_window;
+pub mod projects;
 pub mod session;
 pub mod history_window;
 pub mod tool_windows;
@@ -563,6 +564,7 @@ pub fn run_native_gui() {
         APP.with(|cell| {
             *cell.borrow_mut() = Some(app);
         });
+        projects::ask_projects_dir_on_first_launch();
         session::restore_on_startup();
         gtk_main();
     }

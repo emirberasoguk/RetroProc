@@ -56,6 +56,8 @@ History is kept per tab, in memory. It is gone when the tab or the app closes un
 ![Variables Window (v0.1.9)](screenshots/native_win95/13_frmVars.png)
 ![Code History Window (v0.1.9)](screenshots/native_win95/16_frmCodeHistory.png)
 
+On first launch the app asks which folder to keep your programs in (default: `Documents/emu8086`); you can change it later under Options > Projects folder.
+
 ### Installation (by OS and Distribution)
 
 Prebuilt installers and archives are published on [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest). Every package includes both **`emu8086-native`** (GTK3/Cairo Win95 GUI + CLI) and **`emu8086-lsp`**.
@@ -242,6 +244,8 @@ Geçmiş sekme başına bellekte tutulur; dışa aktarılmazsa sekme veya uygula
 ![Ekran Penceresi (v0.1.9)](screenshots/native_win95/03_frmScreen.png)
 ![Değişkenler Penceresi (v0.1.9)](screenshots/native_win95/13_frmVars.png)
 ![Kod Geçmişi Penceresi (v0.1.9)](screenshots/native_win95/16_frmCodeHistory.png)
+
+Uygulama ilk açılışta programlarınızın hangi klasörde tutulacağını sorar (varsayılan: `Belgeler/emu8086`); sonradan Options > Projects folder bölümünden değiştirebilirsiniz.
 
 ### Kurulum (İşletim Sistemi ve Dağıtıma Göre)
 

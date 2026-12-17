@@ -39,6 +39,7 @@ pub struct ToolWindows {
     pub opt_auto_dev_cb: *mut GtkWidget,
     pub opt_output_entry: *mut GtkWidget,
     pub opt_fasm_entry: *mut GtkWidget,
+    pub opt_projects_entry: *mut GtkWidget,
     pub opt_status_lbl: *mut GtkWidget,
     pub about_win: Win95Window,
 }
@@ -295,6 +296,21 @@ impl ToolWindows {
         gtk_grid_attach(og, opt_output_entry, 1, 0, 1, 1);
         gtk_grid_attach(og, new_label("FASM Binary:"), 0, 1, 1, 1);
         gtk_grid_attach(og, opt_fasm_entry, 1, 1, 1, 1);
+        let opt_projects_entry = gtk_entry_new();
+        gtk_widget_set_hexpand(opt_projects_entry, GTRUE);
+        set_entry_text(opt_projects_entry, &init_cfg.projects_dir);
+        let btn_projects_browse = new_button("Browse...");
+        connect_signal(
+            btn_projects_browse,
+            "clicked",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                super::projects::on_browse_clicked,
+            ),
+            opt_projects_entry as gpointer,
+        );
+        gtk_grid_attach(og, new_label("Projects folder:"), 0, 2, 1, 1);
+        gtk_grid_attach(og, opt_projects_entry, 1, 2, 1, 1);
+        gtk_grid_attach(og, btn_projects_browse, 2, 2, 1, 1);
         gtk_box_pack_start(opt_box, og, GFALSE, GFALSE, 4);
 
         let btn_save_opt = new_button("Save Options");
@@ -377,6 +393,7 @@ impl ToolWindows {
             opt_auto_dev_cb,
             opt_output_entry,
             opt_fasm_entry,
+            opt_projects_entry,
             opt_status_lbl,
             about_win,
         };
@@ -465,6 +482,11 @@ unsafe extern "C" fn on_save_options_clicked(_w: *mut GtkWidget, _data: gpointer
             gtk_toggle_button_get_active(app.tools.opt_auto_dev_cb) != 0;
         app.config.output_dir = get_entry_text(app.tools.opt_output_entry);
         app.config.fasm_path = get_entry_text(app.tools.opt_fasm_entry);
+        let pd = get_entry_text(app.tools.opt_projects_entry).trim().to_string();
+        if !pd.is_empty() {
+            let _ = std::fs::create_dir_all(&pd);
+            app.config.projects_dir = pd;
+        }
         match app.config.save() {
             Ok(()) => set_label_text(app.tools.opt_status_lbl, "Saved options to config.json"),
             Err(e) => set_label_text(app.tools.opt_status_lbl, &format!("Error: {}", e)),

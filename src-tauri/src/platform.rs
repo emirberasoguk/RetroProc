@@ -14,6 +14,7 @@ pub struct AppConfig {
     pub recent_files: Vec<String>,
     pub cli_args: String,
     pub fasm_path: String,
+    pub projects_dir: String,
 }
 
 impl Default for AppConfig {
@@ -25,6 +26,7 @@ impl Default for AppConfig {
             recent_files: Vec::new(),
             cli_args: String::new(),
             fasm_path: String::new(),
+            projects_dir: String::new(),
         }
     }
 }
@@ -320,6 +322,13 @@ pub fn effective_output_dir(cfg: &AppConfig, source_path: Option<&Path>) -> Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_config_without_projects_dir_loads() {
+        let cfg: AppConfig = serde_json::from_str(r#"{"output_dir":"/x","recent_files":[]}"#).unwrap();
+        assert_eq!(cfg.output_dir, "/x");
+        assert!(cfg.projects_dir.is_empty());
+    }
 
     #[test]
     fn recent_files_deduplicates_and_caps_at_10() {

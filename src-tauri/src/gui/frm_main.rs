@@ -1345,6 +1345,7 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
                 GTK_RESPONSE_ACCEPT,
                 std::ptr::null::<libc::c_char>(),
             );
+            crate::gui::projects::chooser_start_in_projects(dlg);
             gtk_file_chooser_set_current_name(dlg, cstr(&title).as_ptr());
             gtk_file_chooser_set_do_overwrite_confirmation(dlg, GTRUE);
             let mut chosen: Option<String> = None;
@@ -1403,6 +1404,7 @@ unsafe fn handle_main_cmd(cmd: usize) {
             GTK_RESPONSE_ACCEPT,
             std::ptr::null::<libc::c_char>(),
         );
+        crate::gui::projects::chooser_start_in_projects(dlg);
         let mut chosen: Option<String> = None;
         if gtk_dialog_run(dlg) == GTK_RESPONSE_ACCEPT {
             let p = gtk_file_chooser_get_filename(dlg);
