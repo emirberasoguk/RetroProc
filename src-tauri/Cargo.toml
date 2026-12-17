@@ -16,6 +16,7 @@ depends = "libgtk-3-0, libcairo2, libglib2.0-0"
 assets = [
     ["target/release/emu8086-native", "usr/bin/emu8086-native", "755"],
     ["target/release/emu8086-lsp", "usr/bin/emu8086-lsp", "755"],
+    ["target/release/emu8086-dap", "usr/bin/emu8086-dap", "755"],
     ["../packaging/emu8086-native/emu8086-native.desktop", "usr/share/applications/emu8086-native.desktop", "644"],
     ["../packaging/emu8086-native/emu8086-native.svg", "usr/share/icons/hicolor/scalable/apps/emu8086-native.svg", "644"],
 ]
@@ -25,6 +26,7 @@ auto-req = "auto"
 assets = [
     { source = "target/release/emu8086-native", dest = "/usr/bin/emu8086-native", mode = "755" },
     { source = "target/release/emu8086-lsp", dest = "/usr/bin/emu8086-lsp", mode = "755" },
+    { source = "target/release/emu8086-dap", dest = "/usr/bin/emu8086-dap", mode = "755" },
     { source = "../packaging/emu8086-native/emu8086-native.desktop", dest = "/usr/share/applications/emu8086-native.desktop", mode = "644" },
     { source = "../packaging/emu8086-native/emu8086-native.svg", dest = "/usr/share/icons/hicolor/scalable/apps/emu8086-native.svg", mode = "644" },
 ]

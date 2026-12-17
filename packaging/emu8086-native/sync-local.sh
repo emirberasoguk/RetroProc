@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build (unless --no-build) and atomically sync emu8086-native + emu8086-lsp
+# Build (unless --no-build) and atomically sync emu8086-native + emu8086-lsp + emu8086-dap
 # into ~/.local/bin and ~/.local/share/applications on this machine.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,7 +20,7 @@ cd "$REPO_ROOT"
 if [ "$NO_BUILD" -eq 0 ]; then
   echo "[emu8086-native] Building release binaries..."
   RUSTFLAGS="--remap-path-prefix=${REPO_ROOT}=/src --remap-path-prefix=${HOME}=/h" \
-    cargo build --release --locked -p emu8086-native -p emu8086-lsp
+    cargo build --release --locked -p emu8086-native -p emu8086-lsp -p emu8086-dap
 fi
 
 mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR"
@@ -36,6 +36,7 @@ atomic_install() {
 
 atomic_install "$REPO_ROOT/target/release/emu8086-native" "$BIN_DIR/emu8086-native" 755
 atomic_install "$REPO_ROOT/target/release/emu8086-lsp" "$BIN_DIR/emu8086-lsp" 755
+atomic_install "$REPO_ROOT/target/release/emu8086-dap" "$BIN_DIR/emu8086-dap" 755
 atomic_install "$SCRIPT_DIR/update-local.sh" "$BIN_DIR/emu8086-native-update" 755
 if [ -f "$REPO_ROOT/assets/emu8086-native.png" ]; then
   atomic_install "$REPO_ROOT/assets/emu8086-native.png" "$ICON_DIR/emu8086-native.png" 644
