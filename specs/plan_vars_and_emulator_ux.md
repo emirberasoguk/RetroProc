@@ -2,7 +2,7 @@
 
 Bu doküman, gerçek `emu8086.exe v4.08` ikili dosyası üzerinde yapılan tersine mühendislik (RE) analizini, mevcut `emu8086-native` (`src-tauri/src/`) GUI ve assembler denetim bulgularını ve tüm emülatör pencereleri için 2 fazlı geliştirme planını kayıt altına alır.
 
-> **Durum (18 Aralık 2026, v0.1.9 koduna göre denetlendi):** Faz 1 bitti. Faz 2'de kalanlar 4. bölümde işaretli.
+> **Durum (18 Aralık 2026, v0.2.0 koduna göre denetlendi):** Faz 1 bitti. Faz 2'de kalanlar 4. bölümde işaretli.
 > `[x]` yapıldı · `[~]` kısmen, eksiği satırda yazıyor · `[ ]` yapılmadı
 
 ---
@@ -153,9 +153,9 @@ flowchart TD
 
 #### 2.1 Ortak Pencere, Tema & Kısayol Standardı ([win95_theme.rs](../src-tauri/src/gui/win95_theme.rs), [gtk_ffi.rs](../src-tauri/src/gui/gtk_ffi.rs))
 - [~] **Tutarlı başlık & çerçeve:** Tüm yardımcı pencerelerde tek tip başlık formatı, tüm Cairo çizim alanlarında `.win95-sunken` çerçeve, tüm pencerelerde ortak `.win95-status` alt durum çubuğu. — *`Memory`, `Extended Viewer` ve `Flags` pencerelerinde `.win95-status` çubuğu yok.*
-- [~] **Ortak Cairo tablo stili:** `Vars`, `Memory`, `Stack`, `Disassembly`, `OrigCode` pencerelerinde aynı `18px` satır yüksekliği, Win95 bevel sütun başlığı, tek tip zebra çizgisi ve tutarlı aktif/seçili satır rengi (`#000080` navy seçili, `#FFFFA0` aktif IP, açık sarı/kırmızı değişen değer). — *`18px` satır ve zebra ortak; `Memory List` ile `OrigCode` sütun başlıksız, `Memory` değişen baytı renklendirmiyor.*
+- [~] **Ortak Cairo tablo stili:** `Vars`, `Memory`, `Stack`, `Disassembly`, `OrigCode` pencerelerinde aynı `18px` satır yüksekliği, Win95 bevel sütun başlığı, tek tip zebra çizgisi ve tutarlı aktif/seçili satır rengi (`#000080` navy seçili, `#FFFFA0` aktif IP, açık sarı/kırmızı değişen değer). — *`18px` satır ve zebra ortak; `Memory List` ile `OrigCode` sütun başlıksız.*
 - [x] **Akıllı Maximize:** `toggle_maximize` içindeki sabit `1540x900` boyutunu mevcut monitör geometrisine göre dinamik yapmak. — *`gtk_window_maximize` kullanılıyor.*
-- [~] **Her giriş kutusunda `Enter`:** `activate` sinyalini tüm `SEG:OFF`, `Hex`, `Condition`, `Find/Goto`, `CLI Args` ve `Base Convertor` kutularına bağlamak. — *`Base Convertor` kutuları eksik.*
+- [x] **Her giriş kutusunda `Enter`:** `activate` sinyalini tüm `SEG:OFF`, `Hex`, `Condition`, `Find/Goto`, `CLI Args` ve `Base Convertor` kutularına bağlamak. — *`Base Convertor` yazarken güncellendiği için `Enter` gerekmiyor.*
 
 #### 2.2 Ana Emülatör Penceresi ([frm_emulation.rs](../src-tauri/src/gui/frm_emulation.rs))
 - [~] **Gerçek 3 Sütunlu Yerleşim:** `Registers` | **Canlı 1-Byte Memory List** (`07100: B8 184 ╕`, aktif komut baytları sarı vurgulu, tıklayınca RAM düzenleme) | `Disassembly` (tekrarlanan hex bayt sütunu olmadan tam okunaklı mnemonic'ler). — *3 sütun ve sarı komut dilimi var; orta sütuna tıklayıp RAM düzenleme yok, `Disassembly` hex bayt sütununu hâlâ gösteriyor.*
@@ -172,8 +172,8 @@ flowchart TD
   - `List` modu: Gerçek `emu8086` 1-byte listesi (`07100: B8 184 ╕`).
   - `Table` modu: 16x16 Hex + ASCII Cairo ızgarası (`offset: 00..0F` sütun başlıklarıyla).
 - [~] **1 MB Boyunca Kaydırma:** Sabit 256 byte sınırını kaldırıp mouse-wheel / scrollbar / `PgUp`-`PgDn` ile `00000h..FFFFFh` arasında kesintisiz gezinti. — *Fare tekeriyle `00000h..FFFFFh` geziliyor; kaydırma çubuğu ve `PgUp`/`PgDn` yok.*
-- [~] **Hücre İçi Doğrudan Düzenleme (`micro-edit`):** Herhangi bir hex veya ASCII hücresine tıklayıp doğrudan klavyeyle bayt yazma. — *Hücreye tıklayınca adres ve değer alttaki `Poke Byte` kutusuna geliyor; hücrenin içine yazılamıyor.*
-- [~] **Değişken / Adres Atlama & Değişim Vurgusu:** Üst barda tanımlı değişkenlere tek tıkla atlama (`Jump to Var`), `Vars`'tan `[-> Mem]` gelince o değişkenin tüm baytlarını vurgulama ve son adımda değişen RAM baytlarını renklendirme. — *`Vars`'tan `M` ile adrese gidiliyor; `Memory` içinde `Jump to Var`, bayt vurgusu ve değişen bayt rengi yok (`mem_prev_bytes` alanı kullanılmıyor).*
+- [x] **Hücre İçi Doğrudan Düzenleme (`micro-edit`):** Herhangi bir hex veya ASCII hücresine tıklayıp doğrudan klavyeyle bayt yazma.
+- [~] **Değişken / Adres Atlama & Değişim Vurgusu:** Üst barda tanımlı değişkenlere tek tıkla atlama (`Jump to Var`), `Vars`'tan `[-> Mem]` gelince o değişkenin tüm baytlarını vurgulama ve son adımda değişen RAM baytlarını renklendirme. — *`Vars`'tan `M` ile adrese gidiliyor; değişen baytlar 1 saniye renkleniyor; `Jump to Var` ve değişken bayt vurgusu yok.*
 
 #### 2.4 `Stack` Penceresi ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs))
 - [x] **Kaydırılabilir LIFO Tablosu:** Sabit 16 word sınırını kaldırıp `SS:SP` etrafında kaydırılabilir görünüm + `[Center SP]` tuşu. — *`SP` çevresinde ±64 word.*
@@ -181,10 +181,10 @@ flowchart TD
 - [x] **Çift Tıkla Word Düzenleme:** Seçili yığın word'üne çift tıklayıp anında yeni değer yazabilme. — *Word, `Extended Viewer` içinde açılıp düzenleniyor.*
 
 #### 2.5 `OrigCode`, `Flags`, `ALU`, `FPU`, `Debug` & `Screen` ([aux_windows.rs](../src-tauri/src/gui/aux_windows.rs), [frm_screen.rs](../src-tauri/src/gui/frm_screen.rs))
-- [~] **`OrigCode`:** Aktif çalışan satıra otomatik scroll (`auto-follow`). — *Aktif satır vurgulanıyor ama görünür alana kaydırılmıyor.*
+- [x] **`OrigCode`:** Aktif çalışan satıra otomatik scroll (`auto-follow`).
 - [x] **`Flags`:** Son adımda değişen bayrakların (`CF`, `ZF`, `SF`, `OF`, `PF`, `AF`) renk vurgusu + gerçek `emu8086` checkbox çerçeve kontrastı.
 - [x] **`Screen`:** Çalışmayan `Font Size` ölçeklemesini `on_screen_draw`'a bağlamak, imleç yanıp sönmesini (`cursor_blink`) zamanlayıcıya bağlamak ve DOS `07h` varsayılan metin rengini `#C0C0C0` kontrastına yükseltmek.
-- [~] **`Base Convertor`:** `Calculator` gibi `changed` sinyaliyle canlı güncelleme + `Signed`/`Octal`/`ASCII` kutularının da düzenlenebilir olması. — *`Apply Hex`, `Apply Dec` ve bit kutuları çalışıyor; canlı güncelleme yok, `Signed`/`Octal`/`ASCII` yalnız gösteriliyor.*
+- [x] **`Base Convertor`:** `Calculator` gibi `changed` sinyaliyle canlı güncelleme + `Signed`/`Octal`/`ASCII` kutularının da düzenlenebilir olması.
 
 #### 2.6 Sanal Aygıtlar ([device_windows.rs](../src-tauri/src/gui/device_windows.rs), [gui/mod.rs](../src-tauri/src/gui/mod.rs))
 - [x] **`#start=...#` Otomatik Pencere Açma:** Derleme/emülasyon başlarken veya porta ilk `IN`/`OUT` yapıldığında ilgili cihaz penceresini (`LED_Display`, `Traffic_Lights`, `Stepper_motor`, `Thermometer`, `Robot` vb.) otomatik açmak.

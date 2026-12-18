@@ -37,7 +37,7 @@ The interface and the built-in help are available in Turkish and English; choose
 
 - **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `emu8086-native` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
 - **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
-- **Tests:** all 90 Rust tests pass (`cargo test --workspace`).
+- **Tests:** all 122 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
 
 ### Code History (F4)
 
@@ -48,15 +48,16 @@ Press **F4** or the **History** button to see how the code in the active tab was
 - **Likely pasted** text is marked yellow: large blocks that arrive at once without a paste, and typing faster than a person can manage. This is an estimate, not proof.
 - **Export JSON** writes every edit with its time, position and kind.
 
-History is kept per tab, in memory. It is gone when the tab or the app closes unless you export it. Text that was already in a file when you opened it is shown as "there at the start".
+History is kept per file and comes back when you reopen the file (the 50 most recent files). **Open JSON** loads an exported history. Text that was already in a file when you opened it is shown as "there at the start".
 
 ### Screenshots
 
-![Main Editor Window (v0.1.9)](screenshots/native_win95/01_frmMain.png)
-![Emulator Window (v0.1.9)](screenshots/native_win95/02_frmEmulation.png)
-![Screen Window (v0.1.9)](screenshots/native_win95/03_frmScreen.png)
-![Variables Window (v0.1.9)](screenshots/native_win95/13_frmVars.png)
-![Code History Window (v0.1.9)](screenshots/native_win95/16_frmCodeHistory.png)
+![Main Editor Window](screenshots/native_win95/01_frmMain.png)
+![Emulator Window](screenshots/native_win95/02_frmEmulation.png)
+![Screen Window](screenshots/native_win95/03_frmScreen.png)
+![Variables Window](screenshots/native_win95/13_frmVars.png)
+![Code History Window](screenshots/native_win95/16_frmCodeHistory.png)
+![ASCII Table](screenshots/native_win95/17_ASCII_Table.png)
 
 On first launch the app asks which folder to keep your programs in (default: `Documents/emu8086`); you can change it later under Options > Projects folder.
 
@@ -229,7 +230,7 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 
 - **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `emu8086-native` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
-- **Testler:** 90 Rust testinin tamamı geçer (`cargo test --workspace`).
+- **Testler:** 122 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
 
 ### Kod Geçmişi (F4)
 
@@ -240,15 +241,16 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 - **Likely pasted** (sarı): yapıştırma sinyali olmadan tek seferde gelen büyük bloklar ve insan hızını aşan yazım. Bu bir tahmindir, kanıt değildir.
 - **Export JSON:** her değişikliği zamanı, konumu ve türüyle dosyaya yazar.
 
-Geçmiş sekme başına bellekte tutulur; dışa aktarılmazsa sekme veya uygulama kapanınca silinir. Dosya açıldığında zaten var olan metin "there at the start" olarak görünür.
+Geçmiş dosya başına saklanır ve dosya yeniden açıldığında geri gelir (son 50 dosya). **Open JSON** dışa aktarılmış bir geçmişi açar. Dosya açıldığında zaten var olan metin "there at the start" olarak görünür.
 
 ### Ekran Görüntüleri
 
-![Ana Editör Penceresi (v0.1.9)](screenshots/native_win95/01_frmMain.png)
-![Emülatör Penceresi (v0.1.9)](screenshots/native_win95/02_frmEmulation.png)
-![Ekran Penceresi (v0.1.9)](screenshots/native_win95/03_frmScreen.png)
-![Değişkenler Penceresi (v0.1.9)](screenshots/native_win95/13_frmVars.png)
-![Kod Geçmişi Penceresi (v0.1.9)](screenshots/native_win95/16_frmCodeHistory.png)
+![Ana Editör Penceresi](screenshots/native_win95/01_frmMain.png)
+![Emülatör Penceresi](screenshots/native_win95/02_frmEmulation.png)
+![Ekran Penceresi](screenshots/native_win95/03_frmScreen.png)
+![Değişkenler Penceresi](screenshots/native_win95/13_frmVars.png)
+![Kod Geçmişi Penceresi](screenshots/native_win95/16_frmCodeHistory.png)
+![ASCII Tablosu](screenshots/native_win95/17_ASCII_Table.png)
 
 Uygulama ilk açılışta programlarınızın hangi klasörde tutulacağını sorar (varsayılan: `Belgeler/emu8086`); sonradan Options > Projects folder bölümünden değiştirebilirsiniz.
 
