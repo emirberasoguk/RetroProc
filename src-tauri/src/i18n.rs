@@ -34,7 +34,7 @@ pub fn is_tr() -> bool {
 }
 
 /// Resolve the language from the saved config value ("en"/"tr"/"") and the
-/// three locale environment values (LC_ALL, LC_MESSAGES, LANG, in that order).
+/// locale values in order of priority (LC_ALL, LC_MESSAGES, LANG, OS language).
 pub fn resolve(config_value: &str, env_values: &[Option<String>]) -> Lang {
     match config_value.trim().to_ascii_lowercase().as_str() {
         "tr" => return Lang::Tr,
@@ -54,8 +54,44 @@ pub fn resolve_from_env(config_value: &str) -> Lang {
     let env: Vec<Option<String>> = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .map(|k| std::env::var(k).ok())
+        .chain([system_language()])
         .collect();
     resolve(config_value, &env)
+}
+
+/// Display language of the OS, where the locale variables are usually unset.
+#[cfg(target_os = "windows")]
+fn system_language() -> Option<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    const LANG_TURKISH: u16 = 0x1F;
+    // The low 10 bits of a LANGID are the primary language.
+    let primary = unsafe { GetUserDefaultUILanguage() } & 0x3FF;
+    Some(if primary == LANG_TURKISH { "tr" } else { "en" }.into())
+}
+
+#[cfg(target_os = "macos")]
+fn system_language() -> Option<String> {
+    let out = std::process::Command::new("/usr/bin/defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+        .ok()?;
+    first_apple_language(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn system_language() -> Option<String> {
+    None
+}
+
+/// First entry of the list `defaults read -g AppleLanguages` prints.
+#[cfg(any(target_os = "macos", test))]
+fn first_apple_language(list: &str) -> Option<String> {
+    list.lines()
+        .map(|l| l.trim().trim_matches(|c| c == '"' || c == ',').to_string())
+        .find(|l| l.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
 pub fn code(l: Lang) -> &'static str {
@@ -161,6 +197,14 @@ mod tests {
         assert_eq!(resolve("", &env(&["de_DE.UTF-8", "", "tr_TR.UTF-8"])), Lang::En);
         assert_eq!(resolve("", &env(&["", "", ""])), Lang::En);
         assert_eq!(resolve("xx", &env(&["tr_TR"])), Lang::Tr);
+    }
+
+    #[test]
+    fn apple_language_list() {
+        let list = "(\n    \"tr-TR\",\n    \"en-US\"\n)\n";
+        assert_eq!(first_apple_language(list).as_deref(), Some("tr-TR"));
+        assert_eq!(first_apple_language("(\n    tr,\n    en\n)\n").as_deref(), Some("tr"));
+        assert_eq!(first_apple_language(""), None);
     }
 
     #[test]
