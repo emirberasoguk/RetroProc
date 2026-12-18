@@ -3,7 +3,7 @@
 use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_open, read_asm_file, save_tab};
 use crate::gui::gtk_ffi::*;
 use crate::gui::{with_app, with_app_mut};
-use emu8086_editor::session::recovery_snapshot;
+use emu8086_editor::session::{recovery_snapshot, write_atomic};
 use emu8086_editor::{Selection, Session, SessionTab};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -95,7 +95,7 @@ unsafe fn finish_quit() {
             std::mem::take(&mut app.main_win.saved_histories),
         );
         let _ = std::fs::create_dir_all(crate::platform::config_dir());
-        if let Err(e) = std::fs::write(session_path(), session.to_json()) {
+        if let Err(e) = write_atomic(&session_path(), session.to_json().as_bytes()) {
             eprintln!("session not saved: {e}");
         }
     });
@@ -191,7 +191,7 @@ unsafe extern "C" fn on_recovery_tick(_data: gpointer) -> gboolean {
                 std::fs::remove_file(&path).is_ok() || !path.exists()
             } else {
                 let _ = std::fs::create_dir_all(crate::platform::config_dir());
-                std::fs::write(&path, &snap).is_ok()
+                write_atomic(&path, snap.as_bytes()).is_ok()
             };
             if ok {
                 *last.borrow_mut() = snap;

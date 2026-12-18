@@ -1382,7 +1382,7 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
             }
         }
     };
-    if let Err(e) = std::fs::write(&path, &src) {
+    if let Err(e) = emu8086_editor::session::write_atomic(path.as_ref(), src.as_bytes()) {
         show_error_dialog(parent, "Save File Error", &e.to_string());
         return false;
     }

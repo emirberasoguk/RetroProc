@@ -163,3 +163,27 @@ fn oversized_files_are_refused_before_reading() {
     assert!(err.contains("too large"));
     assert!(Session::from_json(&" ".repeat(MAX_FILE_BYTES as usize + 1)).is_none());
 }
+
+#[test]
+fn write_atomic_replaces_and_leaves_no_temp_file() {
+    let dir = std::env::temp_dir().join(format!("emu8086-atomic-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.asm");
+    emu8086_editor::session::write_atomic(&file, b"old").unwrap();
+    emu8086_editor::session::write_atomic(&file, b"new").unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"new");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let link = dir.join("link.asm");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        emu8086_editor::session::write_atomic(&link, b"via link").unwrap();
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read(&file).unwrap(), b"via link");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

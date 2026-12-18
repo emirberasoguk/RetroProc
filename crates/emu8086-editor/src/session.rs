@@ -20,6 +20,35 @@ pub fn read_capped(path: &std::path::Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
+/// Replaces `path` in one step (temporary file, then rename), so an interrupted write leaves the
+/// old content intact. Follows symlinks and keeps the permissions of an existing file. Where no
+/// temporary file can be created next to it, the file is written directly.
+pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let existing = std::fs::metadata(&target).ok();
+    if existing.as_ref().is_some_and(|m| m.permissions().readonly()) {
+        return std::fs::write(&target, data); // reports the usual "permission denied"
+    }
+    let mut name = target.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = target.with_file_name(name);
+    let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) else {
+        return std::fs::write(&target, data);
+    };
+    let result = file.write_all(data).and_then(|()| file.sync_all()).and_then(|()| {
+        if let Some(m) = existing {
+            std::fs::set_permissions(&tmp, m.permissions())?;
+        }
+        drop(file);
+        std::fs::rename(&tmp, &target)
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// Stores a history under `path`, stamped with the time so the oldest can be evicted.
 pub fn insert_history(map: &mut BTreeMap<String, Value>, path: &str, mut v: Value) {
     let now = std::time::SystemTime::now()
