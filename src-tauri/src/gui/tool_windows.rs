@@ -8,7 +8,8 @@
 use crate::gui::cp437_font::{cp437_unicode, draw_cp437_char};
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
-use crate::gui::with_app_mut;
+use crate::gui::{with_app, with_app_mut};
+use crate::i18n::t;
 
 pub struct ToolWindows {
     pub evaluator: Win95Window,
@@ -32,7 +33,7 @@ pub struct ToolWindows {
 
     pub ascii_win: Win95Window,
     pub ascii_canvas: *mut GtkWidget,
-    pub ascii_info: *mut GtkWidget,
+    pub ascii_sel: u8,
 
     pub options_win: Win95Window,
     pub opt_syntax_cb: *mut GtkWidget,
@@ -209,16 +210,17 @@ impl ToolWindows {
         let ascii_win = Win95Window::new(
             "ascii",
             "ascii codes - 256 CP437 chars",
-            520,
-            460,
+            ASCII_W as i32 + 12,
+            ASCII_H as i32 + 30,
             false,
             Some(on_state_change),
         );
-        let ascii_info = new_label("Click any cell to inspect CP437 code (Hex / Dec / Char)");
+        let ascii_info = new_label("Click a cell, use the arrow keys, or type a character to find it");
         add_class(ascii_info, "win95-status");
         let ascii_canvas = gtk_drawing_area_new();
-        gtk_widget_set_size_request(ascii_canvas, 480, 384);
-        gtk_widget_add_events(ascii_canvas, GDK_BUTTON_PRESS_MASK);
+        gtk_widget_set_size_request(ascii_canvas, ASCII_W as i32, ASCII_H as i32);
+        gtk_widget_add_events(ascii_canvas, GDK_BUTTON_PRESS_MASK | GDK_KEY_PRESS_MASK);
+        gtk_widget_set_can_focus(ascii_canvas, GTRUE);
         gtk_box_pack_start(ascii_win.content_box, ascii_canvas, GTRUE, GTRUE, 4);
         gtk_box_pack_start(ascii_win.content_box, ascii_info, GFALSE, GFALSE, 2);
 
@@ -240,6 +242,16 @@ impl ToolWindows {
             >(on_ascii_click),
             std::ptr::null_mut(),
         );
+        connect_signal(
+            ascii_canvas,
+            "key-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                GCallback,
+            >(on_ascii_key),
+            std::ptr::null_mut(),
+        );
+        gtk_widget_grab_focus(ascii_canvas);
 
         // 4. Options Window
         let options_win = Win95Window::new(
@@ -391,7 +403,7 @@ impl ToolWindows {
             conv_updating: false,
             ascii_win,
             ascii_canvas,
-            ascii_info,
+            ascii_sel: b'A',
             options_win,
             opt_syntax_cb,
             opt_auto_dev_cb,
@@ -823,36 +835,207 @@ unsafe extern "C" fn on_conv_bit_toggled(_w: *mut GtkWidget, _data: gpointer) {
     });
 }
 
+// ASCII table layout: hex row/column headers, 16x16 cells, details of the selected code below.
+const ASCII_ROW_HDR: f64 = 30.0;
+const ASCII_COL_HDR: f64 = 20.0;
+const ASCII_CELL_W: f64 = 42.0;
+const ASCII_CELL_H: f64 = 32.0;
+const ASCII_GRID_H: f64 = ASCII_COL_HDR + 16.0 * ASCII_CELL_H;
+const ASCII_W: f64 = ASCII_ROW_HDR + 16.0 * ASCII_CELL_W + 1.0;
+const ASCII_H: f64 = ASCII_GRID_H + 100.0;
+
+/// Abbreviation and name of codes 00h..1Fh.
+const CONTROL_CODES: [(&str, &str); 32] = [
+    ("NUL", "Null"),
+    ("SOH", "Start of heading"),
+    ("STX", "Start of text"),
+    ("ETX", "End of text"),
+    ("EOT", "End of transmission"),
+    ("ENQ", "Enquiry"),
+    ("ACK", "Acknowledge"),
+    ("BEL", "Bell (beep)"),
+    ("BS", "Backspace"),
+    ("TAB", "Horizontal tab"),
+    ("LF", "Line feed (new line)"),
+    ("VT", "Vertical tab"),
+    ("FF", "Form feed"),
+    ("CR", "Carriage return (start of line)"),
+    ("SO", "Shift out"),
+    ("SI", "Shift in"),
+    ("DLE", "Data link escape"),
+    ("DC1", "Device control 1"),
+    ("DC2", "Device control 2"),
+    ("DC3", "Device control 3"),
+    ("DC4", "Device control 4"),
+    ("NAK", "Negative acknowledge"),
+    ("SYN", "Synchronous idle"),
+    ("ETB", "End of transmission block"),
+    ("CAN", "Cancel"),
+    ("EM", "End of medium"),
+    ("SUB", "Substitute"),
+    ("ESC", "Escape"),
+    ("FS", "File separator"),
+    ("GS", "Group separator"),
+    ("RS", "Record separator"),
+    ("US", "Unit separator"),
+];
+
+/// Background colour and legend text of each character group.
+const ASCII_GROUPS: [((f64, f64, f64), &str); 5] = [
+    ((1.00, 0.93, 0.72), "Control"),
+    ((0.80, 0.94, 0.80), "Digit"),
+    ((0.82, 0.90, 1.00), "Letter"),
+    ((1.00, 1.00, 1.00), "Symbol"),
+    ((0.91, 0.91, 0.91), "Extended (80h-FFh)"),
+];
+
+fn ascii_group(code: u8) -> usize {
+    match code {
+        0x00..=0x1F | 0x7F => 0,
+        b'0'..=b'9' => 1,
+        b'A'..=b'Z' | b'a'..=b'z' => 2,
+        0x80.. => 4,
+        _ => 3,
+    }
+}
+
+fn ascii_abbr(code: u8) -> Option<&'static str> {
+    match code {
+        0x00..=0x1F => Some(CONTROL_CODES[code as usize].0),
+        0x20 => Some("SP"),
+        0x7F => Some("DEL"),
+        _ => None,
+    }
+}
+
+fn ascii_description(code: u8) -> &'static str {
+    match code {
+        0x00..=0x1F => CONTROL_CODES[code as usize].1,
+        0x20 => "Space",
+        0x7F => "Delete",
+        0xFF => "Non-breaking space",
+        b'0'..=b'9' => "Digit (value = code - 30h)",
+        b'A'..=b'Z' => "Uppercase letter (+20h = lowercase)",
+        b'a'..=b'z' => "Lowercase letter (-20h = uppercase)",
+        0x80.. => "Extended CP437 character",
+        _ => "Symbol",
+    }
+}
+
+/// Assembly line that loads `code`, with the quoted form when it can be typed.
+fn ascii_usage(code: u8) -> String {
+    let zero = if code >= 0xA0 { "0" } else { "" };
+    let hex = format!("mov al, {zero}{code:02X}h");
+    match code {
+        b'\'' => format!("{hex}    mov al, \"'\""),
+        0x20..=0x7E => format!("{hex}    mov al, '{}'", code as char),
+        _ => hex,
+    }
+}
+
+/// Code selected after pressing `kv` while `sel` is selected.
+fn ascii_key_target(sel: u8, kv: u32) -> Option<u8> {
+    match kv {
+        0xFF51 => Some(sel.saturating_sub(1)),
+        0xFF53 => Some(sel.saturating_add(1)),
+        0xFF52 => Some(sel.checked_sub(16).unwrap_or(sel)),
+        0xFF54 => Some(sel.checked_add(16).unwrap_or(sel)),
+        0x20..=0x7E => Some(kv as u8),
+        // Latin-1 key values equal their Unicode code points (ç, ö, ü, ...)
+        0xA1..=0xFF => (0x80..=0xFFu8).find(|&c| cp437_unicode(c) as u32 == kv),
+        _ => None,
+    }
+}
+
+unsafe fn ascii_text_centered(cr: *mut cairo_t, cx: f64, y: f64, text: &str) {
+    let mut ext = cairo_text_extents_t::default();
+    cairo_text_extents(cr, cstr(text).as_ptr(), &mut ext);
+    cairo_text(cr, (cx - ext.x_advance / 2.0).round(), y, text);
+}
+
 unsafe extern "C" fn on_ascii_draw(
-    widget: *mut GtkWidget,
+    _widget: *mut GtkWidget,
     cr: *mut cairo_t,
     _data: gpointer,
 ) -> gboolean {
-    let w = gtk_widget_get_allocated_width(widget).max(320) as f64;
-    let h = gtk_widget_get_allocated_height(widget).max(256) as f64;
-    let cw = w / 16.0;
-    let ch = h / 16.0;
+    const BLACK: (f64, f64, f64) = (0.0, 0.0, 0.0);
+    const WHITE: (f64, f64, f64) = (1.0, 1.0, 1.0);
+    const NAVY: (f64, f64, f64) = (0.0, 0.0, 0.5);
+    let mono = crate::platform::mono_font_family();
+    let mut sel = b'A';
+    with_app(|app| sel = app.tools.ascii_sel);
+    let (sel_row, sel_col) = ((sel / 16) as usize, (sel % 16) as usize);
 
-    for row in 0..16 {
-        for col in 0..16 {
-            let code = (row * 16 + col) as u8;
-            let x = col as f64 * cw;
-            let y = row as f64 * ch;
-            draw_cp437_char(
-                cr,
-                code,
-                x + 2.0,
-                y + 2.0,
-                cw - 4.0,
-                ch - 4.0,
-                (0.0, 0.0, 0.0),
-                (1.0, 1.0, 1.0),
-            );
-            cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
-            cairo_set_line_width(cr, 1.0);
-            cairo_rectangle(cr, x, y, cw, ch);
-            cairo_stroke(cr);
+    // Headers: high hex digit on the left, low hex digit on top
+    cairo_set_font(cr, mono, 12.0, true);
+    for i in 0..16 {
+        let x = ASCII_ROW_HDR + i as f64 * ASCII_CELL_W;
+        let y = ASCII_COL_HDR + i as f64 * ASCII_CELL_H;
+        for (active, cx, ty, label) in [
+            (i == sel_col, x + ASCII_CELL_W / 2.0, 14.0, format!("_{i:X}")),
+            (i == sel_row, ASCII_ROW_HDR / 2.0, y + 20.0, format!("{i:X}_")),
+        ] {
+            let c = if active { (0.75, 0.0, 0.0) } else { NAVY };
+            cairo_set_source_rgb(cr, c.0, c.1, c.2);
+            ascii_text_centered(cr, cx, ty, &label);
         }
+    }
+
+    cairo_set_line_width(cr, 1.0);
+    for code in 0..=255u8 {
+        let x = ASCII_ROW_HDR + (code % 16) as f64 * ASCII_CELL_W;
+        let y = ASCII_COL_HDR + (code / 16) as f64 * ASCII_CELL_H;
+        let (fg, bg) = if code == sel { (WHITE, NAVY) } else { (BLACK, ASCII_GROUPS[ascii_group(code)].0) };
+        cairo_set_source_rgb(cr, bg.0, bg.1, bg.2);
+        cairo_rectangle(cr, x, y, ASCII_CELL_W, ASCII_CELL_H);
+        cairo_fill(cr);
+        cairo_set_source_rgb(cr, 0.6, 0.6, 0.6);
+        cairo_rectangle(cr, x + 0.5, y + 0.5, ASCII_CELL_W, ASCII_CELL_H);
+        cairo_stroke(cr);
+        // 8x8 glyph at exactly 2x so its pixels stay sharp
+        draw_cp437_char(cr, code, x + (ASCII_CELL_W - 16.0) / 2.0, y + 3.0, 16.0, 16.0, fg, bg);
+        let caption = match ascii_abbr(code) {
+            Some(a) => format!("{code} {a}"),
+            None => code.to_string(),
+        };
+        cairo_set_font(cr, mono, 9.0, false);
+        cairo_set_source_rgb(cr, fg.0, fg.1, fg.2);
+        ascii_text_centered(cr, x + ASCII_CELL_W / 2.0, y + 28.0, &caption);
+    }
+
+    // Details of the selected code
+    let top = ASCII_GRID_H + 8.0;
+    draw_cp437_char(cr, sel, 4.0, top, 64.0, 64.0, BLACK, WHITE);
+    cairo_set_source_rgb(cr, 0.5, 0.5, 0.5);
+    cairo_rectangle(cr, 3.5, top - 0.5, 65.0, 65.0);
+    cairo_stroke(cr);
+
+    let tx = 82.0;
+    cairo_set_source_rgb(cr, NAVY.0, NAVY.1, NAVY.2);
+    cairo_set_font(cr, mono, 13.0, true);
+    let symbol = ascii_abbr(sel).map_or_else(|| cp437_unicode(sel).to_string(), str::to_string);
+    cairo_text(cr, tx, top + 13.0, &format!("{symbol}  {}", t(ascii_description(sel))));
+    cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+    cairo_text(cr, tx, top + 36.0, &format!("Dec {sel}    Hex {sel:02X}h    Bin {sel:08b}b    Oct {sel:03o}o"));
+    cairo_set_font(cr, mono, 13.0, false);
+    cairo_text(cr, tx, top + 59.0, &ascii_usage(sel));
+
+    // Legend
+    cairo_set_font(cr, mono, 11.0, false);
+    let mut x = 4.0;
+    for (color, name) in ASCII_GROUPS {
+        cairo_set_source_rgb(cr, color.0, color.1, color.2);
+        cairo_rectangle(cr, x + 0.5, top + 74.5, 11.0, 11.0);
+        cairo_fill(cr);
+        cairo_set_source_rgb(cr, 0.4, 0.4, 0.4);
+        cairo_rectangle(cr, x + 0.5, top + 74.5, 11.0, 11.0);
+        cairo_stroke(cr);
+        cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+        let name = t(name);
+        cairo_text(cr, x + 17.0, top + 84.0, &name);
+        let mut ext = cairo_text_extents_t::default();
+        cairo_text_extents(cr, cstr(&name).as_ptr(), &mut ext);
+        x += 17.0 + ext.x_advance + 18.0;
     }
     GFALSE
 }
@@ -862,39 +1045,55 @@ unsafe extern "C" fn on_ascii_click(
     ev: *mut GdkEventButton,
     _data: gpointer,
 ) -> gboolean {
-    let w = gtk_widget_get_allocated_width(widget).max(320) as f64;
-    let h = gtk_widget_get_allocated_height(widget).max(256) as f64;
-    let col = (((*ev).x / (w / 16.0)) as usize).min(15);
-    let row = (((*ev).y / (h / 16.0)) as usize).min(15);
-    let code = (row * 16 + col) as u8;
-    let ch_str = match code {
-        0x00 => "NUL".to_string(),
-        0x07 => format!("'{}' (BEL)", cp437_unicode(code)),
-        0x08 => format!("'{}' (BS)", cp437_unicode(code)),
-        0x09 => format!("'{}' (TAB)", cp437_unicode(code)),
-        0x0A => format!("'{}' (LF)", cp437_unicode(code)),
-        0x0D => format!("'{}' (CR)", cp437_unicode(code)),
-        0x1B => format!("'{}' (ESC)", cp437_unicode(code)),
-        0x20 => "' ' (SPACE)".to_string(),
-        0x7F => format!("'{}' (DEL)", cp437_unicode(code)),
-        0xFF => "NBSP".to_string(),
-        _ => format!("'{}'", cp437_unicode(code)),
-    };
-    with_app_mut(|app| {
-        set_label_text(
-            app.tools.ascii_info,
-            &format!(
-                "CP437 Code: Dec {} | Hex 0x{:02X} | Bin {:08b} | {}",
-                code, code, code, ch_str
-            ),
-        );
-    });
+    gtk_widget_grab_focus(widget);
+    let col = ((*ev).x - ASCII_ROW_HDR) / ASCII_CELL_W;
+    let row = ((*ev).y - ASCII_COL_HDR) / ASCII_CELL_H;
+    if (0.0..16.0).contains(&col) && (0.0..16.0).contains(&row) {
+        with_app_mut(|app| app.tools.ascii_sel = row as u8 * 16 + col as u8);
+        gtk_widget_queue_draw(widget);
+    }
     GTRUE
+}
+
+unsafe extern "C" fn on_ascii_key(
+    widget: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    _data: gpointer,
+) -> gboolean {
+    // Leave Ctrl/Alt shortcuts alone
+    if (*ev).state & 0b1100 != 0 {
+        return GFALSE;
+    }
+    let mut handled = GFALSE;
+    with_app_mut(|app| {
+        if let Some(code) = ascii_key_target(app.tools.ascii_sel, (*ev).keyval) {
+            app.tools.ascii_sel = code;
+            handled = GTRUE;
+        }
+    });
+    if handled == GTRUE {
+        gtk_widget_queue_draw(widget);
+    }
+    handled
 }
 
 #[cfg(test)]
 mod tests {
-    use super::eval_expr;
+    use super::{ascii_key_target, ascii_usage, eval_expr};
+
+    #[test]
+    fn ascii_table_keys_and_usage() {
+        assert_eq!(ascii_key_target(0x41, 0xFF53), Some(0x42));
+        assert_eq!(ascii_key_target(0x41, 0xFF54), Some(0x51));
+        assert_eq!(ascii_key_target(0x05, 0xFF52), Some(0x05));
+        assert_eq!(ascii_key_target(0xFF, 0xFF53), Some(0xFF));
+        assert_eq!(ascii_key_target(0x41, 'z' as u32), Some(b'z'));
+        assert_eq!(ascii_key_target(0x41, 'ç' as u32), Some(0x87));
+        assert_eq!(ascii_key_target(0x41, 0xFF1B), None);
+        assert_eq!(ascii_usage(0x41), "mov al, 41h    mov al, 'A'");
+        assert_eq!(ascii_usage(0xB0), "mov al, 0B0h");
+        assert_eq!(ascii_usage(0x0D), "mov al, 0Dh");
+    }
 
     #[test]
     fn test_calculator_precedence_parens_formats_and_errors() {
