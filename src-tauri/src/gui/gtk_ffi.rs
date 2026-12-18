@@ -268,6 +268,7 @@ extern "C" {
     pub fn gtk_drawing_area_new() -> *mut GtkWidget;
 
     pub fn gtk_scrolled_window_new(hadj: *mut c_void, vadj: *mut c_void) -> *mut GtkWidget;
+    pub fn gtk_scrolled_window_set_overlay_scrolling(sw: *mut GtkWidget, overlay: gboolean);
     pub fn gtk_scrolled_window_set_policy(
         sw: *mut GtkScrolledWindow,
         hpolicy: c_int,

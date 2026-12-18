@@ -691,7 +691,8 @@ impl HelpWindow {
         gtk_container_set_border_width(body, 4);
 
         let sw_list = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
-        gtk_scrolled_window_set_policy(sw_list, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_policy(sw_list, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_overlay_scrolling(sw_list, GFALSE);
         add_class(sw_list, "win95-sunken");
         gtk_widget_set_size_request(sw_list, 255, 420);
         let list_canvas = gtk_drawing_area_new();
@@ -806,7 +807,10 @@ impl HelpWindow {
         let q = get_entry_text(self.search_entry);
         let list = filter_help_topics(cat, &q);
         let req_h = ((list.len().max(1) * 22) + 16).max(380) as i32;
-        gtk_widget_set_size_request(self.list_canvas, 240, req_h);
+        // Wide enough for the longest listed title (11 px font); the list scrolls sideways.
+        let longest = list.iter().map(|&i| topic_title(i).chars().count()).max().unwrap_or(0);
+        let req_w = (50 + longest as i32 * 6).max(240);
+        gtk_widget_set_size_request(self.list_canvas, req_w, req_h);
         *self.filtered.borrow_mut() = list;
         *self.selected.borrow_mut() = 0;
         gtk_widget_queue_draw(self.list_canvas);
