@@ -38,6 +38,19 @@ pub struct LspTextEdit {
     pub new_text: String,
 }
 
+/// A command that does not open a console window when the GUI starts it on Windows.
+pub fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 pub struct LspClient {
     child: Child,
     stdin: ChildStdin,
@@ -78,7 +91,7 @@ impl LspClient {
     }
 
     fn spawn_with_args(bin_path: &Path, locale: Option<&str>) -> Result<Self, String> {
-        let mut cmd = Command::new(bin_path);
+        let mut cmd = background_command(bin_path);
         if let Some(l) = locale {
             cmd.arg("--locale").arg(l);
         }

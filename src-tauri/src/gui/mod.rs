@@ -270,7 +270,7 @@ impl NativeGuiApp {
             return;
         }
 
-        let output = std::process::Command::new(&fasm_bin)
+        let output = emu8086_editor::lsp_client::background_command(&fasm_bin)
             .arg(&src_path)
             .arg(&out_path)
             .output();
