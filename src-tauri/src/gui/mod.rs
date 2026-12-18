@@ -16,6 +16,7 @@ pub mod session;
 pub mod history_window;
 pub mod tool_windows;
 pub mod vars_model;
+pub mod win95_dialogs;
 pub mod win95_theme;
 
 use crate::assembler::assemble;
@@ -92,6 +93,8 @@ impl NativeGuiApp {
     pub unsafe fn new() -> Self {
         let config = crate::platform::AppConfig::load();
         crate::i18n::set_lang(crate::i18n::resolve_from_env(&config.language));
+        // GTK picks its own texts (file chooser, context menus) by this, where its catalogue is installed.
+        std::env::set_var("LANGUAGE", crate::i18n::code(crate::i18n::lang()));
         let main_win = MainWindow::new(on_window_state_changed);
         let emu_win = EmulationWindow::new(on_window_state_changed, &config.cli_args);
         let screen_win = ScreenWindow::new(on_window_state_changed);
@@ -741,6 +744,7 @@ K EQU 42
                 ("13_frmVars.png", a.aux.vars_win.window),
                 ("14_frmExtendedViewer.png", a.aux.ext_win.window),
                 ("15_frmStack.png", a.aux.stack_win.window),
+                ("17_ASCII_Table.png", a.tools.ascii_win.window),
             ]);
         });
 

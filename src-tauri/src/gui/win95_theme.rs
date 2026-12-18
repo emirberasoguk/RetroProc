@@ -6,6 +6,13 @@ use libc::{c_int, c_void};
 use std::cell::Cell;
 use std::rc::Rc;
 
+pub const GTK_BUTTONBOX_CENTER: c_int = 5;
+
+extern "C" {
+    fn gtk_settings_get_default() -> *mut c_void;
+    fn g_object_set(object: *mut c_void, first_property: *const libc::c_char, ...);
+}
+
 const WIN95_CSS: &str = r#"
 * {
     border-radius: 0px;
@@ -274,9 +281,115 @@ checkbutton check:checked {
 combobox {
     -GtkComboBox-appears-as-list: true;
 }
+
+/* ---- Parts GTK draws itself: lists, tooltips, scroll bars, sliders, dialogs ---- */
+button { font-weight: bold; }
+button:disabled, button:disabled label { color: #808080; }
+separator { background-color: #808080; }
+
+treeview.view, .view, list, row, placessidebar, placessidebar list {
+    background-color: #FFFFFF;
+    color: #000000;
+}
+row:selected, row:selected label, row:selected image { background-color: #000080; color: #FFFFFF; }
+placessidebar { border-right: 1px solid #808080; }
+
+combobox window.popup, combobox window.popup > frame > border { border: 1px solid #000000; }
+
+popover, popover.background { background-color: #C0C0C0; border: 1px solid #404040; }
+
+tooltip, tooltip.background {
+    background-color: #FFFFE1;
+    border: 1px solid #000000;
+    padding: 2px 4px;
+}
+tooltip * { background-color: transparent; color: #000000; padding: 0; }
+
+scrollbar {
+    -GtkScrollbar-has-backward-stepper: true;
+    -GtkScrollbar-has-forward-stepper: true;
+    background-color: #E0E0E0;
+    border: none;
+}
+scrollbar trough { background-color: #E0E0E0; border: none; }
+scrollbar slider, scrollbar button {
+    min-width: 12px;
+    min-height: 12px;
+    margin: 0;
+    padding: 0;
+    background-color: #C0C0C0;
+    border-top: 2px solid #FFFFFF;
+    border-left: 2px solid #FFFFFF;
+    border-right: 2px solid #404040;
+    border-bottom: 2px solid #404040;
+}
+scrollbar.vertical slider { min-height: 18px; }
+scrollbar.horizontal slider { min-width: 18px; }
+scrollbar.vertical button.up { -gtk-icon-source: -gtk-icontheme("pan-up-symbolic"); }
+scrollbar.vertical button.down { -gtk-icon-source: -gtk-icontheme("pan-down-symbolic"); }
+scrollbar.horizontal button.up { -gtk-icon-source: -gtk-icontheme("pan-start-symbolic"); }
+scrollbar.horizontal button.down { -gtk-icon-source: -gtk-icontheme("pan-end-symbolic"); }
+scrolledwindow junction { background-color: #C0C0C0; border: none; }
+
+scale trough {
+    min-height: 2px;
+    background-color: #808080;
+    border-top: 1px solid #404040;
+    border-left: 1px solid #404040;
+    border-right: 1px solid #FFFFFF;
+    border-bottom: 1px solid #FFFFFF;
+}
+scale highlight { background-color: transparent; border: none; }
+scale slider {
+    min-width: 7px;
+    min-height: 16px;
+    margin: -9px 0;
+    background-color: #C0C0C0;
+    background-image: none;
+    border-top: 2px solid #FFFFFF;
+    border-left: 2px solid #FFFFFF;
+    border-right: 2px solid #404040;
+    border-bottom: 2px solid #404040;
+}
+
+.dialog-vbox {
+    background-color: #C0C0C0;
+    border-top: 2px solid #FFFFFF;
+    border-left: 2px solid #FFFFFF;
+    border-right: 2px solid #404040;
+    border-bottom: 2px solid #404040;
+}
+.dialog-action-area { padding: 4px; }
+.dialog-action-area button, messagedialog .dialog-action-area button {
+    min-width: 70px;
+    margin: 4px;
+    padding: 2px 7px;
+    border-top: 2px solid #FFFFFF;
+    border-left: 2px solid #FFFFFF;
+    border-right: 2px solid #404040;
+    border-bottom: 2px solid #404040;
+}
 "#;
 
 pub unsafe fn install_win95_theme() {
+    // Start from GTK's built-in light theme, so the user's desktop theme never shows through
+    // where the CSS above says nothing.
+    let settings = gtk_settings_get_default();
+    if !settings.is_null() {
+        g_object_set(
+            settings,
+            cstr("gtk-theme-name").as_ptr(),
+            cstr("Adwaita").as_ptr(),
+            cstr("gtk-application-prefer-dark-theme").as_ptr(),
+            GFALSE,
+            cstr("gtk-dialogs-use-header").as_ptr(),
+            GFALSE,
+            cstr("gtk-overlay-scrolling").as_ptr(),
+            GFALSE,
+            std::ptr::null::<libc::c_char>(),
+        );
+    }
+    crate::gui::win95_dialogs::install_context_menu_hook();
     let provider = gtk_css_provider_new();
     let c_css = cstr(WIN95_CSS);
     gtk_css_provider_load_from_data(provider, c_css.as_ptr(), -1, std::ptr::null_mut());
@@ -301,6 +414,35 @@ struct Win95CtrlState {
     is_minimized: Cell<bool>,
     _id: String,
     on_state_change: Option<fn()>,
+}
+
+/// The blue title bar with icon and title. Returns the event box and the box for the buttons.
+pub unsafe fn new_titlebar(title: &str) -> (*mut GtkWidget, *mut GtkWidget) {
+    let title_ev = gtk_event_box_new();
+    gtk_widget_add_events(title_ev, GDK_BUTTON_PRESS_MASK);
+    let title_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    add_class(title_bar, "win95-titlebar");
+
+    // 16x16 Win95 app icon (drawn with Cairo)
+    let icon_da = gtk_drawing_area_new();
+    gtk_widget_set_size_request(icon_da, 16, 16);
+    connect_signal(
+        icon_da,
+        "draw",
+        std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
+            GCallback,
+        >(draw_win95_icon),
+        std::ptr::null_mut(),
+    );
+    gtk_box_pack_start(title_bar, icon_da, GFALSE, GFALSE, 2);
+
+    let title_lbl = new_label(title);
+    add_class(title_lbl, "win95-title-label");
+    gtk_label_set_xalign(title_lbl, 0.0);
+    gtk_box_pack_start(title_bar, title_lbl, GTRUE, GTRUE, 2);
+    gtk_container_add(title_ev, title_bar);
+    (title_ev, title_bar)
 }
 
 /// Reusable Windows 95 top-level window wrapper with custom `#000080` titlebar
@@ -339,30 +481,7 @@ impl Win95Window {
         let outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         add_class(outer, "win95-outer");
 
-        // Custom Win95 Titlebar
-        let title_ev = gtk_event_box_new();
-        gtk_widget_add_events(title_ev, GDK_BUTTON_PRESS_MASK);
-        let title_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
-        add_class(title_bar, "win95-titlebar");
-
-        // 16x16 Win95 app icon (drawn with Cairo)
-        let icon_da = gtk_drawing_area_new();
-        gtk_widget_set_size_request(icon_da, 16, 16);
-        connect_signal(
-            icon_da,
-            "draw",
-            std::mem::transmute::<
-                unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
-                GCallback,
-            >(draw_win95_icon),
-            std::ptr::null_mut(),
-        );
-        gtk_box_pack_start(title_bar, icon_da, GFALSE, GFALSE, 2);
-
-        let title_lbl = new_label(&title);
-        add_class(title_lbl, "win95-title-label");
-        gtk_label_set_xalign(title_lbl, 0.0);
-        gtk_box_pack_start(title_bar, title_lbl, GTRUE, GTRUE, 2);
+        let (title_ev, title_bar) = new_titlebar(&title);
 
         // Classic 3D Win95 window buttons: Minimize (_), Maximize (□), Close (X)
         let btn_min = new_button("_");
@@ -391,8 +510,6 @@ impl Win95Window {
             gtk_widget_set_tooltip_text(ver_lbl, ver_tip.as_ptr());
             gtk_box_pack_end(title_bar, ver_lbl, GFALSE, GFALSE, 2);
         }
-
-        gtk_container_add(title_ev, title_bar);
 
         // Install custom Win95 titlebar as the window's native header/titlebar
         gtk_window_set_titlebar(win, title_ev);

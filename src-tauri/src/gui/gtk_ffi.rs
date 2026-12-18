@@ -268,7 +268,6 @@ extern "C" {
     pub fn gtk_drawing_area_new() -> *mut GtkWidget;
 
     pub fn gtk_scrolled_window_new(hadj: *mut c_void, vadj: *mut c_void) -> *mut GtkWidget;
-    pub fn gtk_scrolled_window_set_overlay_scrolling(sw: *mut GtkWidget, overlay: gboolean);
     pub fn gtk_scrolled_window_set_policy(
         sw: *mut GtkScrolledWindow,
         hpolicy: c_int,
@@ -442,7 +441,6 @@ extern "C" {
     pub fn gtk_file_chooser_get_filename(chooser: *mut c_void) -> *mut c_char;
     pub fn gtk_file_chooser_set_current_name(chooser: *mut c_void, name: *const c_char);
     pub fn gtk_file_chooser_set_do_overwrite_confirmation(chooser: *mut c_void, confirm: gboolean);
-    pub fn gtk_dialog_run(dialog: *mut c_void) -> c_int;
     #[link_name = "gtk_dialog_add_button"]
     pub fn gtk_dialog_add_button_raw(dialog: *mut c_void, text: *const c_char, response_id: c_int) -> *mut GtkWidget;
     pub fn gtk_message_dialog_new(
@@ -466,43 +464,7 @@ extern "C" {
     pub fn gtk_print_context_get_height(context: *mut c_void) -> c_double;
 }
 
-pub unsafe fn show_info_dialog(parent: *mut GtkWindow, title: &str, message: &str) {
-    let fmt = cstr("%s");
-    let msg = cstr(&crate::i18n::t_dyn(message));
-    let ttl = cstr(title);
-    // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_INFO = 0, GTK_BUTTONS_OK = 1
-    let dlg = gtk_message_dialog_new(parent, 1, 0, 1, fmt.as_ptr(), msg.as_ptr());
-    gtk_window_set_title(dlg, ttl.as_ptr());
-    gtk_dialog_run(dlg);
-    gtk_widget_destroy(dlg);
-}
-
-pub unsafe fn show_error_dialog(parent: *mut GtkWindow, title: &str, message: &str) {
-    let fmt = cstr("%s");
-    let msg = cstr(&crate::i18n::t_dyn(message));
-    let ttl = cstr(title);
-    // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_ERROR = 3, GTK_BUTTONS_OK = 1
-    let dlg = gtk_message_dialog_new(parent, 1, 3, 1, fmt.as_ptr(), msg.as_ptr());
-    gtk_window_set_title(dlg, ttl.as_ptr());
-    gtk_dialog_run(dlg);
-    gtk_widget_destroy(dlg);
-}
-
-/// Modal question with custom buttons `(label, response)`. Returns the response, or -1 when the
-/// dialog was closed without a choice.
-pub unsafe fn ask_dialog(parent: *mut GtkWindow, title: &str, message: &str, buttons: &[(&str, c_int)]) -> c_int {
-    let fmt = cstr("%s");
-    let msg = cstr(&crate::i18n::t_dyn(message));
-    // GTK_DIALOG_MODAL = 1, GTK_MESSAGE_QUESTION = 2, GTK_BUTTONS_NONE = 0
-    let dlg = gtk_message_dialog_new(parent, 1, 2, 0, fmt.as_ptr(), msg.as_ptr());
-    gtk_window_set_title(dlg, cstr(title).as_ptr());
-    for (label, id) in buttons {
-        gtk_dialog_add_button(dlg, cstr(label).as_ptr(), *id);
-    }
-    let r = gtk_dialog_run(dlg);
-    gtk_widget_destroy(dlg);
-    if buttons.iter().any(|(_, id)| *id == r) { r } else { -1 }
-}
+pub use crate::gui::win95_dialogs::{ask_dialog, gtk_dialog_run, show_error_dialog, show_info_dialog};
 
 #[link(name = "gdk-3")]
 extern "C" {

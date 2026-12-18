@@ -94,8 +94,9 @@ pub unsafe fn ask_projects_dir_on_first_launch() {
     gtk_window_set_transient_for(dlg, parent);
     gtk_window_set_modal(dlg, GTRUE);
     gtk_dialog_add_button(dlg, cstr("OK").as_ptr(), RESPONSE_OK);
-    let area = gtk_dialog_get_content_area(dlg);
+    let area = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_set_border_width(area, 10);
+    gtk_box_pack_start(gtk_dialog_get_content_area(dlg), area, GTRUE, GTRUE, 0);
     gtk_box_pack_start(area, new_label("Where should your programs be saved?"), GFALSE, GFALSE, 4);
     let row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     let entry = gtk_entry_new();
@@ -112,7 +113,7 @@ pub unsafe fn ask_projects_dir_on_first_launch() {
     gtk_box_pack_start(row, entry, GTRUE, GTRUE, 0);
     gtk_box_pack_start(row, browse, GFALSE, GFALSE, 0);
     gtk_box_pack_start(area, row, GFALSE, GFALSE, 4);
-    gtk_widget_show_all(dlg);
+    gtk_widget_show_all(area);
     gtk_dialog_run(dlg);
     // Closing without OK still uses the default so we never ask again.
     let mut dir = get_entry_text(entry).trim().to_string();

@@ -692,7 +692,6 @@ impl HelpWindow {
 
         let sw_list = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
         gtk_scrolled_window_set_policy(sw_list, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-        gtk_scrolled_window_set_overlay_scrolling(sw_list, GFALSE);
         add_class(sw_list, "win95-sunken");
         gtk_widget_set_size_request(sw_list, 255, 420);
         let list_canvas = gtk_drawing_area_new();
