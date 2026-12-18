@@ -2039,7 +2039,7 @@ pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiAp
                 app.main_win.status_lbl,
                 &format!("Live Check: OK ({} bytes) | Ready", res.binary.len()),
             );
-            set_text_view_text(
+            set_output_text(
                 app.main_win.output_tv,
                 &format!(
                     "Live Check: OK ({} bytes). Ready to compile/emulate.\n",

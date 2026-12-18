@@ -203,6 +203,7 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Edit command", "Düzenleme komutu"),
     ("Undo", "Geri al"),
     ("Redo", "Yinele"),
+    ("[{} ln]", "[{} satır]"),
     ("Code History", "Kod Geçmişi"),
     ("▶ Play", "▶ Oynat"),
     ("❚❚ Pause", "❚❚ Duraklat"),

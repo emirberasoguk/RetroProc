@@ -272,7 +272,7 @@ impl NativeGuiApp {
             .arg(&out_path)
             .output();
         let Ok(out) = output else {
-            set_text_view_text(
+            set_output_text(
                 self.main_win.output_tv,
                 &format!("Failed to launch FASM at {}\n", fasm_bin.display()),
             );
@@ -281,7 +281,7 @@ impl NativeGuiApp {
         let stdout_s = String::from_utf8_lossy(&out.stdout);
         let stderr_s = String::from_utf8_lossy(&out.stderr);
         if !out.status.success() || !out_path.is_file() {
-            set_text_view_text(
+            set_output_text(
                 self.main_win.output_tv,
                 &format!("FASM failed:\n{}{}\n", stdout_s, stderr_s),
             );
@@ -355,7 +355,7 @@ impl NativeGuiApp {
                 }
             }
         }
-        set_text_view_text(
+        set_output_text(
             self.main_win.output_tv,
             &format!("FASM compiled OK ({} bytes) via {}\n{}", res.binary.len(), fasm_bin.display(), stdout_s),
         );

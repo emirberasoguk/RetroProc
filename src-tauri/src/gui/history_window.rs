@@ -113,11 +113,14 @@ fn row_text(rec: &Recording, row: &Row) -> String {
     let events = &rec.events[row.start..row.end];
     let added: usize = events.iter().map(|e| e.inserted.chars().count()).sum();
     let removed: usize = events.iter().map(|e| e.removed.chars().count()).sum();
-    let mut out = format!("{:>7}  {:<13} +{} -{}", clock(events[0].t_ms), crate::i18n::t(kind_label(row.kind)), added, removed);
+    // The longest Turkish label is 16 characters, the longest English one 13.
+    let width = if crate::i18n::is_tr() { 16 } else { 13 };
+    let mut out = format!("{:>7}  {:<width$} +{} -{}", clock(events[0].t_ms), crate::i18n::t(kind_label(row.kind)), added, removed);
     if kind_tag(row.kind).is_some() {
         let text: String = events.iter().map(|e| e.inserted.as_str()).collect();
         let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-        out.push_str(&format!("  [{} ln]  {}", text.lines().count(), first.chars().take(28).collect::<String>()));
+        let lines = crate::i18n::tf("[{} ln]", &[&text.lines().count().to_string()]);
+        out.push_str(&format!("  {lines}  {}", first.chars().take(28).collect::<String>()));
     }
     out
 }

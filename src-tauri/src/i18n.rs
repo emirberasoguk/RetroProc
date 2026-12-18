@@ -64,7 +64,7 @@ pub fn code(l: Lang) -> &'static str {
 
 fn exact() -> &'static HashMap<&'static str, &'static str> {
     static M: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
-    M.get_or_init(|| TABLE.iter().filter(|(k, _)| !k.contains("{}")).copied().collect())
+    M.get_or_init(|| TABLE.iter().copied().collect())
 }
 
 fn patterns() -> &'static Vec<(&'static str, &'static str)> {
@@ -174,6 +174,14 @@ mod tests {
                 tr.matches("{}").count(),
                 "placeholder count mismatch for {en:?}"
             );
+        }
+    }
+
+    #[test]
+    fn placeholder_keys_are_found_by_tf() {
+        // `tf` looks its key up unformatted, so keys with `{}` must be in the exact map too.
+        for (en, tr) in TABLE {
+            assert_eq!(exact().get(en), Some(tr));
         }
     }
 
