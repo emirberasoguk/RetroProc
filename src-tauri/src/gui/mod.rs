@@ -720,6 +720,7 @@ K EQU 42
             a.dev_wins.thermo_win.present();
             a.main_win.win.present();
             a.refresh_all();
+            a.help_win.open_with_query("INT 21h");
         });
 
         flush_gtk_events();
@@ -729,6 +730,8 @@ K EQU 42
         let mut targets: Vec<(&'static str, *mut GtkWidget)> = Vec::new();
         with_app(|a| {
             targets.extend_from_slice(&[
+                // First, while the search matches are still highlighted.
+                ("18_frmHelp.png", a.help_win.win.window),
                 ("01_frmMain.png", a.main_win.win.window),
                 ("02_frmEmulation.png", a.emu_win.win.window),
                 ("03_frmScreen.png", a.screen_win.win.window),

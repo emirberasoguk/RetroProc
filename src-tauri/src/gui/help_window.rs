@@ -10,7 +10,7 @@ use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_open};
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use crate::gui::help_tr::HELP_TOPICS_TR;
 
@@ -174,7 +174,324 @@ The stack lives in SS:SP and grows DOWNWARD (toward lower addresses).
   AF (Aux Carry)  - Carry from bit 3 to bit 4 (used by DAA/DAS)
   DF (Direction)  - 0 = increment SI/DI (CLD), 1 = decrement (STD)
   IF (Interrupt)  - 1 = hardware interrupts enabled (STI/CLI)",
-        example: None,
+        example: Some(r#"org 100h
+mov al, 127
+add al, 1         ; AL = 80h: OF=1, SF=1, CF=0
+mov bl, 255
+add bl, 1         ; BL = 0: CF=1, ZF=1, OF=0
+mov cl, 10110010b ; same as 0B2h and 178
+mov dl, 'A'       ; same as 41h and 65
+hlt
+"#),
+    },
+    HelpTopic {
+        title: "6. Printing Decimal Numbers",
+        category: HelpCategory::Tutorials,
+        keywords: "tutorial print number decimal digit ascii div 10 convert",
+        body: "\
+# Printing a Number in Decimal
+
+INT 21h and INT 10h print CHARACTERS, not numbers. A number must first be
+split into digits, and each digit turned into its ASCII code.
+
+## Method
+  1. Divide the number by 10. The remainder is the last digit.
+  2. PUSH the remainder and count it.
+  3. Repeat until the quotient is 0.
+  4. POP the digits back (they come out in the right order),
+     add '0' (30h) and print.
+
+## Notes
+  DIV BX divides DX:AX, so DX must be 0 before every division.
+  For a negative number print '-' first, then NEG the value.
+  PRINT_NUM in emu8086.inc does the same job.",
+        example: Some(r#"org 100h
+mov ax, 1234
+mov bx, 10
+xor cx, cx        ; digit counter
+split:
+    xor dx, dx    ; DIV uses DX:AX
+    div bx        ; DX = last digit
+    push dx
+    inc cx
+    test ax, ax
+    jnz split
+show:
+    pop dx
+    add dl, '0'   ; digit -> ASCII
+    mov ah, 02h
+    int 21h
+    loop show
+hlt
+"#),
+    },
+    HelpTopic {
+        title: "7. Printing Hex & Binary",
+        category: HelpCategory::Tutorials,
+        keywords: "tutorial print hex binary nibble rol shl bits convert",
+        body: "\
+# Printing in Hexadecimal and Binary
+
+One hex digit is exactly 4 bits (a nibble), so no division is needed.
+
+## Hexadecimal
+  Rotate left by 4: the top nibble moves to the low 4 bits.
+  Mask it with AND 0Fh and add '0'.
+  If the result is above '9', add 7 more to reach 'A'..'F'.
+
+## Binary
+  SHL BX, 1 moves the top bit into CF.
+  Print '1' if CF = 1, otherwise '0'. Repeat 16 times:
+  next: mov dl, '0'
+        shl bx, 1
+        adc dl, 0      ; '0' + CF
+        mov ah, 02h
+        int 21h
+        loop next",
+        example: Some(r#"org 100h
+mov bx, 0A5F0h
+mov cx, 4         ; 4 hex digits
+next:
+    push cx
+    mov cl, 4
+    rol bx, cl    ; top nibble -> bits 0-3
+    pop cx
+    mov dl, bl
+    and dl, 0Fh
+    add dl, '0'
+    cmp dl, '9'
+    jbe put
+    add dl, 7     ; 'A'..'F'
+put:
+    mov ah, 02h
+    int 21h
+    loop next
+hlt
+"#),
+    },
+    HelpTopic {
+        title: "8. Reading a Number from the Keyboard",
+        category: HelpCategory::Tutorials,
+        keywords: "tutorial keyboard input read number scan digit ascii enter 0dh",
+        body: "\
+# Reading a Number from the Keyboard
+
+INT 21h / AH=01h returns one key as ASCII: the key 4 gives 34h, not 4.
+
+## Method
+  value = 0
+  for each key until Enter (0Dh):
+      digit = key - '0'
+      value = value * 10 + digit
+
+## Notes
+  MUL BX writes DX:AX, so DX is lost. Keep nothing important there.
+  Check that the key is between '0' and '9' if the user may type letters.
+  16 bits hold 0..65535; a larger input overflows silently.
+  SCAN_NUM in emu8086.inc also handles '-' and Backspace.",
+        example: Some(r#"org 100h
+xor bx, bx        ; BX = value
+read:
+    mov ah, 01h   ; key with echo
+    int 21h
+    cmp al, 0Dh   ; Enter?
+    je done
+    sub al, '0'   ; ASCII -> digit
+    xor ah, ah
+    mov cx, ax
+    mov ax, 10
+    mul bx        ; AX = value * 10
+    add ax, cx
+    mov bx, ax
+    jmp read
+done:
+hlt               ; type 407: BX = 407
+"#),
+    },
+    HelpTopic {
+        title: "9. Reading & Changing Strings",
+        category: HelpCategory::Tutorials,
+        keywords: "tutorial string input buffer 0ah upper lower case length reverse",
+        body: "\
+# Reading & Changing Strings
+
+## Buffered input: INT 21h / AH=0Ah
+  buf db 20, ?, 20 dup('$')
+  buf+0 : maximum length (you set it, Enter included)
+  buf+1 : number of characters typed (DOS fills it, Enter excluded)
+  buf+2 : the characters, followed by 0Dh
+
+## Printing the result
+  AH=09h stops at '$', so the 0Dh after the text would also be printed.
+  Replace it: buf[2 + length] = '$'.
+
+## Upper / lower case
+  'a' - 'A' = 20h, so one bit separates the two cases:
+  and al, 0DFh    ; to upper case
+  or  al, 20h     ; to lower case
+  Check first that the character really is a letter.",
+        example: Some(r#"org 100h
+mov ah, 0Ah
+mov dx, offset buf
+int 21h
+xor cx, cx
+mov cl, buf[1]    ; typed length
+jcxz done
+mov si, offset buf + 2
+upper:
+    mov al, [si]
+    cmp al, 'a'
+    jb skip
+    cmp al, 'z'
+    ja skip
+    and al, 0DFh  ; clear bit 5
+    mov [si], al
+skip:
+    inc si
+    loop upper
+mov byte ptr [si], '$'
+mov ah, 09h
+mov dx, offset buf + 2
+int 21h
+done:
+hlt
+buf db 20, ?, 20 dup('$')
+"#),
+    },
+    HelpTopic {
+        title: "10. Arrays: Maximum & Bubble Sort",
+        category: HelpCategory::Tutorials,
+        keywords: "tutorial array max min search bubble sort swap xchg nested loop",
+        body: "\
+# Working with Arrays
+
+## Index rules
+  Byte array : element i is at arr + i      (INC SI)
+  Word array : element i is at arr + 2 * i  (ADD SI, 2)
+
+## Finding the maximum
+  Take the first element, then replace it whenever a larger one appears.
+  Use JA / JB for unsigned data and JG / JL for signed data.
+
+## Bubble sort
+  Compare neighbours and swap them when they are in the wrong order.
+  After one pass the largest element is at the end, so n-1 passes are enough.
+  Nested LOOPs share CX: PUSH CX before the inner loop, POP it after.",
+        example: Some(r#"org 100h
+mov cx, 4             ; n - 1 passes
+outer:
+    push cx
+    mov si, offset nums
+inner:
+    mov al, [si]
+    cmp al, [si+1]
+    jbe ordered
+    xchg al, [si+1]   ; swap neighbours
+    mov [si], al
+ordered:
+    inc si
+    loop inner
+    pop cx
+    loop outer
+mov cx, 5
+mov si, offset nums
+show:
+    mov dl, [si]
+    add dl, '0'
+    mov ah, 02h
+    int 21h
+    inc si
+    loop show         ; prints 12579
+hlt
+nums db 5, 2, 9, 1, 7
+"#),
+    },
+    HelpTopic {
+        title: "11. Writing Directly to Video Memory",
+        category: HelpCategory::Tutorials,
+        keywords: "tutorial video memory b800h attribute color text screen stosw",
+        body: "\
+# Writing Directly to Video Memory
+
+In text mode the screen is an array of 2-byte cells at B800:0000.
+
+## Cell address
+  offset = (row * 80 + column) * 2
+  byte 0 : ASCII character
+  byte 1 : attribute = background * 16 + foreground
+
+## Colors
+  0 black   1 blue     2 green   3 cyan
+  4 red     5 magenta  6 brown   7 light gray
+  8..15 are the bright versions (14 = yellow, 15 = white).
+  1Eh = yellow on blue, 07h = the default light gray on black.
+
+## Why use it
+  Much faster than INT 10h, and the cursor does not move.
+  STOSW writes character (AL) and attribute (AH) in one step.",
+        example: Some(r#"org 100h
+mov ax, 0B800h
+mov es, ax
+mov di, (12*80+37)*2  ; row 12, column 37
+mov si, offset msg
+mov ah, 1Eh           ; yellow on blue
+mov cx, 5
+cld
+put:
+    lodsb
+    stosw             ; character + attribute
+    loop put
+hlt
+msg db 'HELLO'
+"#),
+    },
+    HelpTopic {
+        title: "12. Common Mistakes",
+        category: HelpCategory::Tutorials,
+        keywords: "tutorial error mistake debug bug offset byte ptr dx div loop ret",
+        body: "\
+# Common Mistakes
+
+## Data runs as code
+  Put DB / DW after HLT, RET or a JMP. The CPU executes whatever IP reaches.
+
+## Value instead of address
+  mov dx, msg          ; loads the first bytes of msg
+  mov dx, offset msg   ; loads its address (what AH=09h needs)
+
+## DX not cleared before a 16-bit DIV
+  DIV BX divides DX:AX. Leftover DX gives a wrong result or INT 0.
+
+## Size is not known
+  mov [bx], 5            ; byte or word?
+  mov byte ptr [bx], 5   ; clear
+
+## Digit and character mixed up
+  5 is a number, '5' is 35h. Add or subtract '0' to convert.
+
+## Wrong jump after CMP
+  JA / JB are for unsigned, JG / JL for signed values.
+  0FFh is above 1 (255) but less than 1 (-1).
+
+## LOOP problems
+  CX is changed inside the loop body, or CX is 0 at the start.
+
+## Stack not balanced
+  Every PUSH in a procedure needs a POP before RET.",
+        example: Some(r#"org 100h
+mov ax, 1000
+xor dx, dx            ; without this DIV is wrong
+mov bx, 300
+div bx                ; AX = 3, DX = 100
+mov bx, offset cell
+mov byte ptr [bx], al ; size is explicit
+mov dl, [bx]
+add dl, '0'           ; number -> character
+mov ah, 02h
+int 21h
+hlt                   ; stop before the data
+cell db ?
+"#),
     },
 
     // ==================== INSTRUCTIONS ====================
@@ -242,7 +559,12 @@ The stack lives in SS:SP and grows DOWNWARD (toward lower addresses).
   16-bit src:  AX = DX:AX / src,     DX = DX:AX % src
   Always clear DX (xor dx, dx) before unsigned 16-bit DIV,
   or use CWD before signed 16-bit IDIV!
-  Divide by zero or quotient overflow triggers INT 00h.",
+  Divide by zero or quotient overflow triggers INT 00h.
+
+## Range of the Quotient
+  DIV   8-bit: 0..255         16-bit: 0..65535
+  IDIV  8-bit: -127..127      16-bit: -32767..32767 (on the 8086)
+  1000 / 3 does not fit in AL: use a 16-bit divisor.",
         example: Some("org 100h\nmov ax, 100\nmov bl, 7\ndiv bl         ; AL = 14 (0Eh), AH = 2\n\nmov ax, 1000\nxor dx, dx\nmov cx, 30\ndiv cx         ; AX = 33, DX = 10\nhlt\n"),
     },
     HelpTopic {
@@ -270,7 +592,16 @@ The stack lives in SS:SP and grows DOWNWARD (toward lower addresses).
   JG  / JNLE - Greater (ZF=0 and SF=OF)
   JGE / JNL  - Greater or Equal (SF=OF)
   JL  / JNGE - Less (SF!=OF)
-  JLE / JNG  - Less or Equal (ZF=1 or SF!=OF)",
+  JLE / JNG  - Less or Equal (ZF=1 or SF!=OF)
+
+## Single-Flag Jumps
+  JC / JNC   - Carry set / clear          JS / JNS - Negative / positive
+  JO / JNO   - Overflow / no overflow     JP / JNP - Even / odd parity
+  JCXZ       - CX = 0 (looks at the register, not at a flag)
+
+## Range
+  On the 8086 these jumps reach only -128..+127 bytes. For a farther
+  label the assembler writes the opposite jump followed by a JMP.",
         example: Some("org 100h\nmov ax, 15\ncmp ax, 10\njg is_greater\nmov bx, 0\njmp done\nis_greater:\nmov bx, 1\ndone:\nhlt\n"),
     },
     HelpTopic {
@@ -309,7 +640,16 @@ allows immediate counts for convenience).
 
 ## Rotates
   ROL / ROR dst, cnt - Rotate bits around without CF
-  RCL / RCR dst, cnt - Rotate through Carry Flag (9-bit or 17-bit ring)",
+  RCL / RCR dst, cnt - Rotate through Carry Flag (9-bit or 17-bit ring)
+
+## Flags
+  CF = the last bit shifted out. Shifts also set ZF, SF and PF;
+  rotates change only CF and OF.
+
+## Notes
+  With CL the 8086 uses the whole count: SHL AX, CL with CL = 16 or more
+  gives 0. The 80186 and later use only the low 5 bits of the count.
+  SAR rounds down: -5 SAR 1 = -3, but IDIV by 2 gives -2.",
         example: Some("org 100h\nmov ax, 0003h\nshl ax, 1       ; AX = 6\nmov cl, 2\nshl ax, cl      ; AX = 24\nsar ax, 1       ; AX = 12\nhlt\n"),
     },
     HelpTopic {
@@ -379,7 +719,189 @@ Direction Flag controls pointer movement:
 ## CPU Control
   HLT - Halt processor execution
   NOP - No operation (1 byte: 90h)",
-        example: None,
+        example: Some(r#"org 100h
+mov ax, 1111h
+mov bx, 2222h
+push ax
+push bx
+pop ax            ; AX = 2222h
+pop bx            ; BX = 1111h: swapped
+mov cx, 5
+push cx           ; argument on the stack
+call square       ; AX = 25
+hlt
+square proc
+    push bp
+    mov bp, sp
+    mov ax, [bp+4]; [bp]=BP, [bp+2]=IP
+    mul ax
+    pop bp
+    ret 2         ; also removes the argument
+square endp
+"#),
+    },
+    HelpTopic {
+        title: "CBW / CWD / XLAT / LDS / LES - Convert & Load",
+        category: HelpCategory::Instructions,
+        keywords: "cbw cwd xlat xlatb lds les sign extend table lookup pointer far",
+        body: "\
+# Sign Extension, Table Lookup & Far Pointers
+
+## CBW / CWD
+  CBW : AL -> AX      (copies bit 7 of AL into all of AH)
+  CWD : AX -> DX:AX   (copies bit 15 of AX into all of DX)
+  Use them before IDIV. For unsigned values clear AH or DX instead.
+  Flags: NONE.
+
+## XLAT / XLATB
+  AL = [DS:BX + AL]. BX points to a table of up to 256 bytes.
+  Typical use: digit to 7-segment code, number to hex character.
+  Flags: NONE.
+
+## LDS reg16, mem   /   LES reg16, mem
+  Loads a 4-byte far pointer: first word -> reg16, second word -> DS or ES.
+  Flags: NONE.",
+        example: Some(r#"org 100h
+mov al, -5
+cbw               ; AX = 0FFFBh (-5)
+cwd               ; DX = 0FFFFh
+mov bx, offset hexdig
+mov al, 11
+xlat              ; AL = hexdig[11] = 'B'
+mov ah, 0Eh
+int 10h
+hlt
+hexdig db '0123456789ABCDEF'
+"#),
+    },
+    HelpTopic {
+        title: "DAA / DAS / AAA / AAS / AAM / AAD - BCD Arithmetic",
+        category: HelpCategory::Instructions,
+        keywords: "daa das aaa aas aam aad bcd decimal adjust packed unpacked ascii",
+        body: "\
+# BCD (Binary Coded Decimal) Arithmetic
+
+Packed BCD keeps two decimal digits in a byte (47h means 47).
+Unpacked BCD keeps one digit in a byte (04h 07h).
+
+## Packed
+  DAA : corrects AL after ADD / ADC
+  DAS : corrects AL after SUB / SBB
+
+## Unpacked
+  AAA : corrects AL after ADD, carries into AH
+  AAS : corrects AL after SUB, borrows from AH
+  AAM : after MUL,  AH = AL / 10, AL = AL % 10
+  AAD : before DIV, AL = AH * 10 + AL, AH = 0
+
+## Tip
+  AAM splits any number 0..99 into two digits in one instruction.
+  Add 3030h to AX to turn both digits into ASCII.",
+        example: Some(r#"org 100h
+mov al, 47h
+add al, 35h       ; AL = 7Ch
+daa               ; AL = 82h (47 + 35 = 82)
+mov al, 7
+mov bl, 8
+mul bl            ; AX = 56
+aam               ; AH = 5, AL = 6
+add ax, 3030h     ; two ASCII digits
+mov bx, ax
+mov ah, 02h
+mov dl, bh
+int 21h
+mov dl, bl
+int 21h
+hlt
+"#),
+    },
+    HelpTopic {
+        title: "CLC / STC / CMC / CLD / STD / CLI / STI / LAHF / SAHF - Flags",
+        category: HelpCategory::Instructions,
+        keywords: "clc stc cmc cld std cli sti lahf sahf pushf popf flag carry direction interrupt",
+        body: "\
+# Flag Control Instructions
+
+  CLC / STC / CMC : CF = 0 / CF = 1 / CF = NOT CF
+  CLD / STD       : DF = 0 (string ops go up) / DF = 1 (go down)
+  CLI / STI       : IF = 0 (hardware interrupts off) / IF = 1 (on)
+  LAHF            : AH = low byte of FLAGS (SF ZF - AF - PF - CF)
+  SAHF            : low byte of FLAGS = AH
+  PUSHF / POPF    : save / restore all 16 bits
+
+## Uses
+  CF is the usual way to report an error from a procedure:
+  CLC before RET for success, STC for failure, then JC in the caller.
+  DOS file functions do exactly this.
+
+## Reading one flag
+  PUSHF + POP AX gives every flag: bit 0 CF, 2 PF, 4 AF, 6 ZF, 7 SF,
+  8 TF, 9 IF, 10 DF, 11 OF.",
+        example: Some(r#"org 100h
+mov al, 12
+call check_digit
+jc bad            ; CF = 1: not a digit
+mov dl, 'Y'
+jmp show
+bad:
+mov dl, 'N'
+show:
+mov ah, 02h
+int 21h
+hlt
+check_digit proc  ; CF = 0 if AL is 0..9
+    cmp al, 9
+    ja fail
+    clc
+    ret
+fail:
+    stc
+    ret
+check_digit endp
+"#),
+    },
+    HelpTopic {
+        title: "JMP / CALL / RET / INT / IRET - Program Flow",
+        category: HelpCategory::Instructions,
+        keywords: "jmp call ret retf int into iret near far short jump table indirect",
+        body: "\
+# Unconditional Program Flow
+
+## JMP target
+  Short : 2 bytes, reaches -128..+127 bytes
+  Near  : 3 bytes, anywhere in the same segment
+  Far   : 5 bytes, JMP segment:offset changes CS too
+  The assembler picks short or near by itself.
+
+## CALL / RET
+  Near CALL pushes IP; RET pops it.
+  Far CALL pushes CS and IP; return with RETF.
+  RET n also removes n bytes of arguments.
+
+## INT n / IRET
+  INT pushes FLAGS, CS, IP, then jumps to the address at 0000:n*4.
+  IRET pops all three. INTO calls INT 4 only if OF = 1.
+
+## Indirect jumps
+  jmp bx            ; the address is in BX
+  call table[bx]    ; the address is in memory: a jump table
+  Table entries are words, so BX = index * 2.",
+        example: Some(r#"org 100h
+mov bx, 1         ; choice: 0 or 1
+shl bx, 1         ; table entries are words
+call table[bx]
+hlt
+show_a:
+    mov dl, 'A'
+    jmp print
+show_b:
+    mov dl, 'B'
+print:
+    mov ah, 02h
+    int 21h
+    ret
+table dw offset show_a, offset show_b
+"#),
     },
 
     // ==================== INTERRUPTS ====================
@@ -413,7 +935,15 @@ Select function in AH, then call INT 21h:
   AH = 3Eh : Close file (BX=handle)
   AH = 3Fh : Read file (BX=handle, CX=bytes, DS:DX=buf) -> AX=read
   AH = 40h : Write file (BX=handle, CX=bytes, DS:DX=buf) -> AX=written
-  AH = 48h / 49h / 4Ah : Allocate / Free / Resize DOS memory blocks",
+  AH = 48h / 49h / 4Ah : Allocate / Free / Resize DOS memory blocks
+
+## Less Common
+  AH = 05h : Send DL to the printer
+  AH = 06h : Direct console I/O (DL = FFh reads: ZF = 1 if no key)
+  AH = 0Bh : Input status -> AL = FFh if a key is waiting, else 00h
+  AH = 0Eh / 19h : Select / get the default drive (0 = A:, 1 = B:)
+  AH = 25h / 35h : Set / get an interrupt vector
+  AH = 41h / 42h / 56h : Delete / seek / rename a file",
         example: Some("org 100h\n\nmov ah, 09h\nmov dx, offset hello\nint 21h\n\nmov ah, 4Ch\nmov al, 0\nint 21h\n\nhello db 'INT 21h / AH=09h works!$', 0\n"),
     },
     HelpTopic {
@@ -436,7 +966,15 @@ Select function in AH, then call INT 21h:
 
 ## Graphics Pixel (Mode 13h)
   AH = 0Ch : Put pixel (AL=color 0..255, CX=x, DX=y)
-  AH = 0Dh : Get pixel (CX=x, DX=y) -> AL=color",
+  AH = 0Dh : Get pixel (CX=x, DX=y) -> AL=color
+
+## Other Functions
+  AH = 01h : Set cursor shape (CH=start line, CL=end line; CH=20h hides it)
+  AH = 05h : Select display page (AL=page 0..7)
+  AH = 07h : Scroll window down (same registers as AH=06h)
+  AH = 08h : Read char & attribute at cursor -> AL=char, AH=attribute
+  AH = 13h : Write string (ES:BP=text, CX=length, DH/DL=row/column)
+  Scrolling with AL = 0 clears the whole window.",
         example: Some("org 100h\n\nmov ah, 0Eh\nmov al, 'H'\nint 10h\nmov al, 'i'\nint 10h\nmov al, '!'\nint 10h\nhlt\n"),
     },
     HelpTopic {
@@ -462,7 +1000,218 @@ Select function in AH, then call INT 21h:
 
 ## INT 19h - Bootstrap Loader
   Reboots / reloads the emulated system.",
-        example: None,
+        example: Some(r#"org 100h
+again:
+    mov ah, 00h   ; wait for a key
+    int 16h
+    cmp al, 27    ; Esc ends
+    je done
+    mov ah, 0Eh   ; show the key
+    int 10h
+    jmp again
+done:
+hlt
+"#),
+    },
+    HelpTopic {
+        title: "INT 21h Files: Create, Write, Read",
+        category: HelpCategory::Interrupts,
+        keywords: "int 21h file create open close read write seek delete rename handle 3ch 3dh 3eh 3fh 40h 41h 42h 56h error",
+        body: "\
+# Working with Files (INT 21h)
+
+## Order of calls
+  3Ch create  or  3Dh open   -> AX = handle (keep it in BX)
+  40h write   /   3Fh read   -> AX = bytes written / read
+  3Eh close
+
+## Open modes (AH = 3Dh, AL = mode)
+  0 read, 1 write, 2 read and write
+
+## Other functions
+  41h : Delete file (DS:DX = path)
+  42h : Move file position (AL = 0 start, 1 current, 2 end; CX:DX = offset)
+  43h : Get / set attributes
+  56h : Rename (DS:DX = old, ES:DI = new)
+  39h / 3Ah / 3Bh : Create / remove / change directory
+  47h : Get current directory
+
+## Errors
+  CF = 1 means failure and AX holds the code:
+  2 file not found, 3 path not found, 5 access denied, 6 invalid handle.
+
+## Notes
+  Paths end with a 0 byte, not '$'. Names are 8.3 (DATA.TXT).
+  AH = 3Ch empties an existing file without asking.",
+        example: Some(r#"org 100h
+mov ah, 3Ch       ; create
+xor cx, cx
+mov dx, offset fname
+int 21h
+jc error
+mov bx, ax        ; handle
+mov ah, 40h       ; write 5 bytes
+mov cx, 5
+mov dx, offset text
+int 21h
+mov ah, 3Eh       ; close
+int 21h
+mov ax, 3D00h     ; open for reading
+mov dx, offset fname
+int 21h
+jc error
+mov bx, ax
+mov ah, 3Fh       ; read 5 bytes
+mov cx, 5
+mov dx, offset buf
+int 21h
+mov ah, 3Eh
+int 21h
+mov ah, 09h
+mov dx, offset buf
+int 21h
+hlt
+error:
+mov ah, 02h
+mov dl, 'E'
+int 21h
+hlt
+fname db 'DATA.TXT', 0
+text  db 'SAVED'
+buf   db 6 dup('$')
+"#),
+    },
+    HelpTopic {
+        title: "VGA Graphics: Pixels & Lines (Mode 13h)",
+        category: HelpCategory::Interrupts,
+        keywords: "int 10h 13h vga graphics pixel line draw a000h color 0ch",
+        body: "\
+# Drawing in VGA Mode 13h
+
+Mode 13h is 320x200 with 256 colors, one byte per pixel.
+
+## Two ways to draw
+  INT 10h / AH=0Ch : AL = color, CX = x, DX = y (simple, slow)
+  Memory at A000:0000 : offset = y * 320 + x (fast)
+
+## First 16 colors
+  0 black  1 blue  2 green  3 cyan  4 red  5 magenta  6 brown  7 gray
+  8..15 bright versions (12 = bright red, 14 = yellow, 15 = white)
+
+## Return to text mode
+  mov ax, 0003h
+  int 10h
+
+Horizontal line: increase CX. Vertical line: increase DX.",
+        example: Some(r#"org 100h
+mov ax, 0013h     ; 320x200, 256 colors
+int 10h
+mov cx, 10        ; x
+mov dx, 50        ; y
+line:
+    mov ah, 0Ch
+    mov al, 12    ; bright red
+    int 10h
+    inc cx
+    cmp cx, 110
+    jb line
+mov ax, 0A000h    ; same thing through memory
+mov es, ax
+mov di, 60*320+10
+mov al, 14        ; yellow
+mov cx, 100
+cld
+rep stosb
+hlt
+"#),
+    },
+    HelpTopic {
+        title: "Mouse: Position & Clicks (INT 33h)",
+        category: HelpCategory::Interrupts,
+        keywords: "int 33h mouse click button position show hide cursor",
+        body: "\
+# Using the Mouse (INT 33h)
+
+  AX = 0000h : Reset -> AX = FFFFh if a mouse exists, BX = button count
+  AX = 0001h : Show pointer
+  AX = 0002h : Hide pointer
+  AX = 0003h : Read -> BX = buttons, CX = x, DX = y
+  AX = 0004h : Move pointer to CX, DX
+
+## Buttons in BX
+  bit 0 = left, bit 1 = right
+  test bx, 1      ; left button down?
+
+## Notes
+  In mode 13h x is doubled: pixel x = CX / 2.
+  Hide the pointer before drawing under it, then show it again.",
+        example: Some(r#"org 100h
+mov ax, 0         ; reset
+int 33h
+cmp ax, 0FFFFh
+jne done
+mov ax, 1         ; show pointer
+int 33h
+wait_click:
+    mov ax, 3     ; BX buttons, CX x, DX y
+    int 33h
+    test bx, 1    ; left button?
+    jz wait_click
+mov ax, 2         ; hide pointer
+int 33h
+mov ah, 0Eh
+mov al, '!'
+int 10h
+done:
+hlt
+"#),
+    },
+    HelpTopic {
+        title: "Writing Your Own Interrupt Handler",
+        category: HelpCategory::Interrupts,
+        keywords: "interrupt handler isr ivt vector int 25h 35h iret divide zero int 0 custom",
+        body: "\
+# Writing Your Own Interrupt Handler
+
+The table at 0000:0000 holds 256 far addresses, 4 bytes each:
+  0000:n*4     : offset of the handler
+  0000:n*4 + 2 : segment of the handler
+
+## Installing
+  Write the table yourself (example below), or let DOS do it:
+  AH = 25h : AL = number, DS:DX = new handler
+  AH = 35h : AL = number -> ES:BX = old handler (save it, restore at exit)
+
+## Rules for a handler
+  Save every register you change (PUSH / POP).
+  Return with IRET, not RET: FLAGS is on the stack too.
+  INT clears IF, so hardware interrupts wait until IRET or STI.
+
+## Numbers
+  INT 0  : divide error. On the 8086 the saved IP is the instruction
+           AFTER the DIV, so IRET simply continues.
+  INT 1  : single step      INT 3 : breakpoint     INT 4 : INTO
+  60h-67h: free for your programs.",
+        example: Some(r#"org 100h
+xor ax, ax
+mov es, ax        ; ES = 0: vector table
+mov word ptr es:[0], offset on_div0
+mov word ptr es:[2], cs
+mov ax, 10
+mov bl, 0
+div bl            ; divide by zero -> INT 0
+mov ah, 0Eh
+mov al, 'K'       ; runs after IRET
+int 10h
+hlt
+on_div0:
+    push ax
+    mov ah, 0Eh
+    mov al, '!'
+    int 10h
+    pop ax
+    iret
+"#),
     },
 
     // ==================== DIRECTIVES ====================
@@ -493,7 +1242,24 @@ Select function in AH, then call INT 21h:
   #make_boot#
   org 7C00h
   Generates a 512-byte bootable sector loaded at 0000:7C00h.",
-        example: None,
+        example: Some(r#"data segment
+    msg db 'Hello from EXE$'
+ends
+stack segment
+    dw 128 dup(0)
+ends
+code segment
+start:
+    mov ax, data  ; DS is not set for you
+    mov ds, ax
+    mov ah, 09h
+    lea dx, msg
+    int 21h
+    mov ax, 4C00h ; exit, code 0
+    int 21h
+ends
+end start
+"#),
     },
     HelpTopic {
         title: "EQU / PROC / MACRO / INCLUDE / #start=...#",
@@ -528,7 +1294,70 @@ Select function in AH, then call INT 21h:
   #start=thermometer.exe#
   #start=robot.exe#
   #start=printer.exe#",
-        example: None,
+        example: Some(r#"org 100h
+COUNT equ 3
+print_char macro c
+    mov ah, 0Eh
+    mov al, c
+    int 10h
+endm
+mov cx, COUNT
+next:
+    print_char '*'; expands to 3 instructions
+    loop next
+call newline
+print_char '#'
+hlt
+newline proc
+    print_char 0Dh
+    print_char 0Ah
+    ret
+newline endp
+"#),
+    },
+    HelpTopic {
+        title: "emu8086.inc Library (PRINT, SCAN_NUM, PRINT_NUM ...)",
+        category: HelpCategory::Directives,
+        keywords: "include emu8086.inc print printn putc gotoxy cursoroff scan_num print_num get_string print_string clear_screen pthis define",
+        body: "\
+# The emu8086.inc Library
+
+Write INCLUDE 'emu8086.inc' at the top of the file.
+
+## Macros (ready to use)
+  PUTC 'A'            : prints one character
+  PRINT 'text'        : prints text
+  PRINTN 'text'       : prints text and moves to a new line
+  GOTOXY col, row     : moves the cursor
+  CURSOROFF / CURSORON: hides / shows the text cursor
+
+## Procedures (CALL name, and add DEFINE_name before END)
+  SCAN_NUM      : reads a signed number -> CX
+  PRINT_NUM     : prints AX as signed (also needs DEFINE_PRINT_NUM_UNS)
+  PRINT_NUM_UNS : prints AX as unsigned
+  GET_STRING    : reads text to DS:DI, DX = buffer size, ends with 0
+  PRINT_STRING  : prints the 0-terminated text at DS:SI
+  PTHIS         : prints the 0-terminated text written after the CALL
+  CLEAR_SCREEN  : clears the screen
+
+## Notes
+  Macros are copied in at every use, so use F8 (step over) while debugging.
+  The DEFINE_ lines must be where the CPU does not reach them: after RET.",
+        example: Some(r#"include 'emu8086.inc'
+org 100h
+print 'Number: '
+call scan_num     ; CX = number
+printn ''
+mov ax, cx
+add ax, ax
+print 'Double: '
+call print_num    ; prints AX
+ret
+define_scan_num
+define_print_num
+define_print_num_uns
+end
+"#),
     },
 
     // ==================== MEMORY & I/O ====================
@@ -550,7 +1379,16 @@ Select function in AH, then call INT 21h:
 
 Tip: In Quick View -> Memory, use the IVT / BDA / COM / VGA / CGA / BIOS
 buttons to jump directly to any region, or Poke Byte to edit live RAM.",
-        example: None,
+        example: Some(r#"org 100h
+mov ax, 0B800h
+mov es, ax
+mov byte ptr es:[0], 'A'   ; first screen cell
+mov byte ptr es:[1], 1Eh   ; yellow on blue
+mov ax, 0040h
+mov es, ax
+mov bx, es:[13h]           ; BDA: memory size in KB
+hlt
+"#),
     },
     HelpTopic {
         title: "Virtual Device I/O Ports (LED, Traffic, Stepper, Thermo, Robot)",
@@ -603,28 +1441,95 @@ pub fn topic_example(i: usize) -> Option<&'static str> {
     HELP_TOPICS[i].example
 }
 
+/// Lower-cases one char to exactly one char, so offsets stay valid.
+/// The Turkish I/İ/ı/i are treated as the same letter.
+fn fold(c: char) -> char {
+    match c {
+        'I' | 'İ' | 'ı' => 'i',
+        _ => c.to_lowercase().next().unwrap_or(c),
+    }
+}
+
+/// Char ranges of `word` in `text`: whole words if there are any, otherwise every occurrence.
+fn find_word(text: &[char], word: &str) -> Vec<(usize, usize)> {
+    let w: Vec<char> = word.chars().map(fold).collect();
+    if w.is_empty() || w.len() > text.len() {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    let mut i = 0;
+    while i + w.len() <= text.len() {
+        if text[i..i + w.len()] == w[..] {
+            hits.push((i, i + w.len()));
+            i += w.len();
+        } else {
+            i += 1;
+        }
+    }
+    let edge = |c: Option<&char>| !c.is_some_and(|c| c.is_alphanumeric() || *c == '_');
+    let whole: Vec<_> = hits
+        .iter()
+        .copied()
+        .filter(|&(s, e)| edge(s.checked_sub(1).and_then(|p| text.get(p))) && edge(text.get(e)))
+        .collect();
+    if whole.is_empty() { hits } else { whole }
+}
+
+/// Char ranges to highlight for `query`: the whole phrase, or its single words if it never occurs.
+pub fn find_matches(text: &str, query: &str) -> Vec<(usize, usize)> {
+    let chars: Vec<char> = text.chars().map(fold).collect();
+    let mut hits = find_word(&chars, query.trim());
+    if hits.is_empty() {
+        hits = query.split_whitespace().flat_map(|w| find_word(&chars, w)).collect();
+        hits.sort_unstable();
+    }
+    hits
+}
+
+/// Topics that match `query`, best first: title, then keywords, then body.
 pub fn filter_help_topics(category: HelpCategory, query: &str) -> Vec<usize> {
-    let q = query.trim().to_ascii_lowercase();
-    HELP_TOPICS
+    let fold_str = |s: &str| s.chars().map(fold).collect::<String>();
+    let q = fold_str(query.trim());
+    let is_word = |s: &str| s.split(|c: char| !c.is_alphanumeric()).any(|w| w == q);
+    let mut found: Vec<(u8, usize)> = HELP_TOPICS
         .iter()
         .enumerate()
-        .filter(|(idx, t)| {
-            let idx = *idx;
-            if category != HelpCategory::All && t.category != category {
-                return false;
-            }
+        .filter(|(_, t)| category == HelpCategory::All || t.category == category)
+        .filter_map(|(idx, t)| {
             if q.is_empty() {
-                return true;
+                return Some((0, idx));
             }
-            t.keywords.to_ascii_lowercase().contains(&q)
-                || t.title.to_lowercase().contains(&q)
-                || t.body.to_lowercase().contains(&q)
-                || topic_title(idx).to_lowercase().contains(&q)
-                || topic_body(idx).to_lowercase().contains(&q)
+            let title = fold_str(&format!("{}\n{}", t.title, topic_title(idx)));
+            let keywords = fold_str(t.keywords);
+            let body = fold_str(&format!(
+                "{}\n{}\n{}",
+                t.body,
+                topic_body(idx),
+                topic_example(idx).unwrap_or("")
+            ));
+            let has = |w: &str| title.contains(w) || keywords.contains(w) || body.contains(w);
+            let rank = if is_word(&title) {
+                0
+            } else if title.contains(&q) {
+                1
+            } else if is_word(&keywords) || (q.contains(' ') && keywords.contains(&q)) {
+                2
+            } else if has(&q) {
+                3
+            } else if q.split_whitespace().all(has) {
+                4
+            } else {
+                return None;
+            };
+            Some((rank, idx))
         })
-        .map(|(idx, _)| idx)
-        .collect()
+        .collect();
+    found.sort_unstable();
+    found.into_iter().map(|(_, idx)| idx).collect()
 }
+
+/// How long search matches stay yellow.
+const FLASH_MS: libc::c_uint = 2500;
 
 pub struct HelpWindow {
     pub win: Win95Window,
@@ -636,6 +1541,10 @@ pub struct HelpWindow {
     pub category: RefCell<HelpCategory>,
     pub filtered: RefCell<Vec<usize>>,
     pub selected: RefCell<usize>,
+    /// Char ranges of the search matches in the shown topic, and the current one.
+    matches: RefCell<Vec<(usize, usize)>>,
+    current_match: Cell<usize>,
+    flash_timer: Cell<libc::c_uint>,
 }
 
 impl HelpWindow {
@@ -745,6 +1654,14 @@ impl HelpWindow {
             std::ptr::null_mut(),
         );
         connect_signal(
+            search_entry,
+            "activate",
+            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                on_help_next_match,
+            ),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
             btn_clear,
             "clicked",
             std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
@@ -789,6 +1706,9 @@ impl HelpWindow {
             category: RefCell::new(HelpCategory::All),
             filtered: RefCell::new((0..HELP_TOPICS.len()).collect()),
             selected: RefCell::new(0),
+            matches: RefCell::new(Vec::new()),
+            current_match: Cell::new(0),
+            flash_timer: Cell::new(0),
         };
         hw.render_selected();
         hw
@@ -837,19 +1757,29 @@ impl HelpWindow {
                 self.btn_load_ex,
                 if topic_example(topic_idx).is_some() { GTRUE } else { GFALSE },
             );
-            set_label_text(
-                self.status_lbl,
-                &crate::i18n::tf(
-                    "Showing {} ({}/{}) | Category: {}",
-                    &[
-                        topic_title(topic_idx),
-                        &(sel + 1).to_string(),
-                        &count.to_string(),
-                        topic.category.tag(),
-                    ],
-                ),
+            let matches = find_matches(&full, &get_entry_text(self.search_entry));
+            let mut status = crate::i18n::tf(
+                "Showing {} ({}/{}) | Category: {}",
+                &[
+                    topic_title(topic_idx),
+                    &(sel + 1).to_string(),
+                    &count.to_string(),
+                    topic.category.tag(),
+                ],
             );
+            if !matches.is_empty() {
+                status.push_str(&crate::i18n::tf(
+                    " | {} matches (Enter: next)",
+                    &[&matches.len().to_string()],
+                ));
+            }
+            set_label_text(self.status_lbl, &status);
+            *self.matches.borrow_mut() = matches;
+            self.current_match.set(0);
+            self.flash_matches();
         } else {
+            self.matches.borrow_mut().clear();
+            self.flash_matches();
             set_text_view_text(
                 self.doc_tv,
                 &crate::i18n::t("No matching help topics found. Try clearing the search filter."),
@@ -858,6 +1788,75 @@ impl HelpWindow {
             set_label_text(self.status_lbl, "0 matching topics");
         }
     }
+}
+
+impl HelpWindow {
+    /// Turns the matches yellow for a moment and scrolls to the current one.
+    unsafe fn flash_matches(&self) {
+        self.clear_flash();
+        let buf = gtk_text_view_get_buffer(self.doc_tv);
+        let matches = self.matches.borrow();
+        let (mut s, mut e) = (GtkTextIter::default(), GtkTextIter::default());
+        for (i, &(from, to)) in matches.iter().enumerate() {
+            gtk_text_buffer_get_iter_at_offset(buf, &mut s, from as libc::c_int);
+            gtk_text_buffer_get_iter_at_offset(buf, &mut e, to as libc::c_int);
+            let tag = if i == self.current_match.get() { "hit_current" } else { "hit" };
+            gtk_text_buffer_apply_tag_by_name(buf, cstr(tag).as_ptr(), &s, &e);
+        }
+        let target = matches.get(self.current_match.get()).map_or(0, |m| m.0);
+        gtk_text_buffer_get_iter_at_offset(buf, &mut s, target as libc::c_int);
+        gtk_text_buffer_select_range(buf, &s, &s);
+        // A mark, not an iter: GTK finishes this scroll after the new text is laid out.
+        gtk_text_view_scroll_to_mark(
+            self.doc_tv,
+            gtk_text_buffer_get_insert(buf),
+            0.1,
+            GFALSE,
+            0.0,
+            0.0,
+        );
+        if !matches.is_empty() {
+            self.flash_timer.set(g_timeout_add(FLASH_MS, on_flash_end, std::ptr::null_mut()));
+        }
+    }
+
+    unsafe fn clear_flash(&self) {
+        let timer = self.flash_timer.replace(0);
+        if timer != 0 {
+            g_source_remove(timer);
+        }
+        self.remove_flash_tags();
+    }
+
+    unsafe fn remove_flash_tags(&self) {
+        let buf = gtk_text_view_get_buffer(self.doc_tv);
+        let (mut s, mut e) = (GtkTextIter::default(), GtkTextIter::default());
+        gtk_text_buffer_get_start_iter(buf, &mut s);
+        gtk_text_buffer_get_end_iter(buf, &mut e);
+        for tag in ["hit", "hit_current"] {
+            gtk_text_buffer_remove_tag_by_name(buf, cstr(tag).as_ptr(), &s, &e);
+        }
+    }
+}
+
+unsafe extern "C" fn on_flash_end(_data: gpointer) -> gboolean {
+    with_app(|app| {
+        app.help_win.flash_timer.set(0);
+        app.help_win.remove_flash_tags();
+    });
+    GFALSE
+}
+
+/// Enter in the search box: flash again and move to the next match.
+unsafe extern "C" fn on_help_next_match(_w: *mut GtkWidget, _data: gpointer) {
+    with_app(|app| {
+        let hw = &app.help_win;
+        let count = hw.matches.borrow().len();
+        if count > 0 {
+            hw.current_match.set((hw.current_match.get() + 1) % count);
+            hw.flash_matches();
+        }
+    });
 }
 
 unsafe fn init_help_doc_tags(buf: *mut GtkTextBuffer) {
@@ -891,6 +1890,16 @@ unsafe fn init_help_doc_tags(buf: *mut GtkTextBuffer) {
         cstr("#F2F2EC").as_ptr(),
         std::ptr::null::<libc::c_char>(),
     );
+    // Created last, so they win over the "code" background.
+    for (name, color) in [("hit", "#FFFF00"), ("hit_current", "#FFC000")] {
+        gtk_text_buffer_create_tag(
+            buf,
+            cstr(name).as_ptr(),
+            c_bg.as_ptr(),
+            cstr(color).as_ptr(),
+            std::ptr::null::<libc::c_char>(),
+        );
+    }
 }
 
 unsafe fn style_help_doc(buf: *mut GtkTextBuffer, text: &str) {
@@ -1044,7 +2053,110 @@ unsafe extern "C" fn on_help_load_example(_w: *mut GtkWidget, _data: gpointer) {
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_help_topics, HelpCategory, HELP_TOPICS};
+    use super::{filter_help_topics, find_matches, HelpCategory, HELP_TOPICS};
+    use crate::assembler::assemble;
+    use crate::cpu::Cpu8086;
+    use crate::gui::help_tr::HELP_TOPICS_TR;
+    use crate::types::CpuStatus;
+
+    #[test]
+    fn matches_prefer_phrases_and_whole_words() {
+        assert_eq!(find_matches("INT 21h, int 10h", "int 10H"), [(9, 16)]);
+        assert_eq!(find_matches("string in AL", "in"), [(7, 9)]); // not the one in "string"
+        assert_eq!(find_matches("string", "in"), [(3, 5)]);
+        assert_eq!(find_matches("mov bx, ax", "ax mov"), [(0, 3), (8, 10)]);
+        // İ lower-cases to two chars; offsets must not shift.
+        assert_eq!(find_matches("İŞARETÇİ yığın YIĞIN", "yığın"), [(9, 14), (15, 20)]);
+        assert!(find_matches("abc", "  ").is_empty());
+    }
+
+    #[test]
+    fn title_matches_come_first() {
+        for (q, title) in [("xlat", "CBW"), ("loop", "LOOP /"), ("daa", "DAA"), ("in", "PUSH")] {
+            let found = filter_help_topics(HelpCategory::All, q);
+            assert!(HELP_TOPICS[found[0]].title.starts_with(title), "{q}");
+        }
+    }
+
+    /// Every example, in both languages, assembles, runs to the end and does what it says.
+    #[test]
+    fn examples_run_in_both_languages() {
+        let code_only = |s: &str| {
+            s.lines().map(|l| l.split(';').next().unwrap().trim_end().to_string()).collect::<Vec<_>>()
+        };
+        let run = |title: &str, src: &str| {
+            let res = assemble(src);
+            assert!(res.ok, "{title}: {:?}", res.errors);
+            let mut cpu = Cpu8086::new();
+            cpu.load_program(&res);
+            cpu.mouse.buttons = 1;
+            cpu.push_string(if title.starts_with("INT 16h") {
+                "ab\u{1b}"
+            } else if title.starts_with("9.") {
+                "abZ1\r"
+            } else {
+                "407\r"
+            });
+            for _ in 0..200_000 {
+                if matches!(cpu.status, CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey) {
+                    break;
+                }
+                cpu.step();
+            }
+            assert_eq!(cpu.status, CpuStatus::Halted, "{title}: {:?}", cpu.error_message);
+            cpu
+        };
+        let expected = [
+            ("6. ", "1234"),
+            ("7. ", "A5F0"),
+            ("9. ", "ABZ1"),
+            ("10. ", "12579"),
+            ("12. ", "3"),
+            ("CBW", "B"),
+            ("DAA", "56"),
+            ("CLC", "N"),
+            ("JMP", "B"),
+            ("INT 16h", "ab"),
+            ("INT 21h Files", "SAVED"),
+            ("Mouse", "!"),
+            ("Writing Your Own", "!K"),
+            ("File Templates", "Hello from EXE"),
+            ("EQU", "***"),
+            ("emu8086.inc", "Double: 814"),
+        ];
+        assert_eq!(HELP_TOPICS.len(), HELP_TOPICS_TR.len());
+        for (t, tr) in HELP_TOPICS.iter().zip(HELP_TOPICS_TR) {
+            let src = t.example.unwrap_or_else(|| panic!("{} has no example", t.title));
+            let cpu = run(t.title, src);
+            if let Some((_, out)) = expected.iter().find(|(p, _)| t.title.starts_with(p)) {
+                let log = &cpu.screen.stdout_log;
+                assert!(log.contains(out), "{}: {log:?}", t.title);
+            }
+            match t.title {
+                s if s.starts_with("5. ") => assert_eq!(cpu.regs.cx & 0xFF, 178),
+                s if s.starts_with("8. ") => assert_eq!(cpu.regs.bx, 407),
+                s if s.starts_with("11. ") => {
+                    assert_eq!(cpu.ram[0xB8000 + (12 * 80 + 37) * 2..][..4], [b'H', 0x1E, b'E', 0x1E])
+                }
+                s if s.starts_with("PUSH") => {
+                    assert_eq!((cpu.regs.ax, cpu.regs.bx, cpu.regs.sp), (25, 0x1111, 0xFFFE))
+                }
+                s if s.starts_with("VGA") => {
+                    let px = |x: usize, y: usize| cpu.ram[0xA0000 + y * 320 + x];
+                    assert_eq!([px(9, 50), px(10, 50), px(109, 50), px(110, 50)], [0, 12, 12, 0]);
+                    assert_eq!([px(10, 60), px(109, 60), px(110, 60)], [14, 14, 0]);
+                }
+                s if s.starts_with("1 MB") => {
+                    assert_eq!((cpu.ram[0xB8000], cpu.regs.bx), (b'A', 640))
+                }
+                _ => {}
+            }
+            if let Some(tr_src) = tr.example {
+                run(tr.title, tr_src);
+                assert_eq!(code_only(src), code_only(tr_src), "{}", t.title);
+            }
+        }
+    }
 
     #[test]
     fn help_search_and_category_filter_work() {

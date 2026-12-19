@@ -525,6 +525,7 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Showing {} ({}/{}) | Category: {}", "Gösterilen: {} ({}/{}) | Kategori: {}"),
     ("No matching help topics found. Try clearing the search filter.", "Eşleşen yardım konusu bulunamadı. Arama süzgecini temizlemeyi deneyin."),
     ("0 matching topics", "0 eşleşen konu"),
+    (" | {} matches (Enter: next)", " | {} eşleşme (Enter: sonraki)"),
     ("Loaded Help example: {}", "Yardım örneği yüklendi: {}"),
     ("emu8086-native v{} Built-in Reference | Press F1 in Editor for context help", "emu8086-native v{} Yerleşik Başvuru | Bağlamsal yardım için düzenleyicide F1'e basın"),
     ("emu8086-native v{} Options", "emu8086-native v{} Seçenekler"),
