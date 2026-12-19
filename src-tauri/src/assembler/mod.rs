@@ -855,10 +855,11 @@ fn run_pass(
                 let cnt = stack_bytes.max(2) as usize;
                 {
                     let seg = segments_map.get_mut(&active_seg_key).unwrap();
-                    seg.bytes.resize(seg.bytes.len() + cnt, 0);
+                    // emu8086.exe v4.08 fills .STACK space with 'T'
+                    seg.bytes.resize(seg.bytes.len() + cnt, b'T');
                     seg.current_offset = seg.current_offset.wrapping_add(cnt as u16);
                 }
-                emitted_bytes.resize(cnt, 0);
+                emitted_bytes.resize(cnt, b'T');
                 let prev_para = symbols_map
                     .get("STACK")
                     .map(|s| s.segment_para)
@@ -1508,6 +1509,7 @@ fn run_pass(
                     is_pass1,
                     force_wide_jump: line_states[li].wide_jump,
                     in_far_proc,
+                    is_com: format == OutputFormat::Com,
                 },
             )
         };
@@ -1523,10 +1525,11 @@ fn run_pass(
             }
         }
 
-        // Track if Jcc, JCXZ, or JMP widened in pass 2+ so subsequent pass keeps monotonic size
+        // Track if Jcc, LOOPcc, JCXZ, or JMP widened in pass 2+ so subsequent pass keeps monotonic size
         if !is_pass1
             && ((mnem_tok.upper == "JMP" && enc.bytes.len() == 3)
                 || (enc.bytes.len() == 5 && enc.bytes[1] == 0x03 && enc.bytes[2] == 0xe9)
+                || (mnem_tok.upper == "LOOP" && enc.bytes.len() == 6)
                 || (mnem_tok.upper == "JCXZ" && enc.bytes.len() == 7))
         {
             line_states[li].wide_jump = true;
@@ -1782,7 +1785,7 @@ pub fn assemble(source: &str) -> AssemblerResult {
                     (s.bytes.len() & 0xffff) as u16
                 }
             })
-            .unwrap_or(0x0100);
+            .unwrap_or(0); // no stack segment: emu8086.exe v4.08 writes SP = 0
         let e_cs = *seg_para_map.get(&final_pass.entry_seg_name).unwrap_or(&0);
         let e_ip = final_pass.entry_offset;
 
@@ -2488,5 +2491,53 @@ K EQU 42
         let bx = bin_res.symbols.iter().find(|s| s.name == "X").unwrap();
         assert_eq!(bx.offset, 4);
         assert_eq!(&bin_res.binary[0..3], &[0xA1, 0x04, 0x00]);
+    }
+
+    /// Expected bytes come from emu8086.exe v4.08 listings.
+    #[test]
+    fn far_loop_targets_expand_like_emu8086() {
+        for (op, fwd, back) in [
+            ("loop", &[0x49, 0xE3, 0x03, 0xE9, 0x80, 0x00][..], &[0x49, 0xE3, 0x03, 0xE9, 0x7B, 0xFF][..]),
+            ("loopz", &[0xE0, 0x03, 0xE9, 0x80, 0x00], &[0xE0, 0x03, 0xE9, 0x7C, 0xFF]),
+            ("loopnz", &[0xE1, 0x03, 0xE9, 0x80, 0x00], &[0xE1, 0x03, 0xE9, 0x7C, 0xFF]),
+            ("jcxz", &[0x0B, 0xC9, 0x75, 0x03, 0xE9, 0x80, 0x00], &[0x0B, 0xC9, 0x75, 0x03, 0xE9, 0x7A, 0xFF]),
+        ] {
+            let r = assemble(&format!("org 100h\n{op} ileri\ndb 128 dup(90h)\nileri: ret\n"));
+            assert!(r.ok, "{op}: {:?}", r.errors);
+            assert_eq!(&r.binary[..fwd.len()], fwd, "{op} forward");
+            let r = assemble(&format!("org 100h\nbas:\ndb 127 dup(90h)\n{op} bas\nret\n"));
+            assert!(r.ok, "{op}: {:?}", r.errors);
+            assert_eq!(&r.binary[127..127 + back.len()], back, "{op} backward");
+        }
+        let r = assemble("org 100h\nbas:\ndb 126 dup(90h)\nloop bas\nret\n");
+        assert_eq!(&r.binary[126..128], &[0xE2, 0x80]);
+    }
+
+    /// Expected bytes come from emu8086.exe v4.08.
+    #[test]
+    fn com_segment_values_use_cs_and_dot_stack_is_filled_with_t() {
+        for (src, want) in [
+            ("mov ax, seg x", &[0x8C, 0xC8][..]),
+            ("mov bx, seg x", &[0x8C, 0xCB]),
+            ("mov dx, seg x", &[0x8C, 0xCA]),
+            ("mov ax, @data", &[0x8C, 0xC8]),
+            ("mov w, seg x", &[0x8C, 0x0E, 0x06, 0x01]),
+        ] {
+            let r = assemble(&format!("org 100h\n{src}\nret\nx db 1\nw dw 0\n"));
+            assert!(r.ok, "{src}: {:?}", r.errors);
+            assert_eq!(&r.binary[..want.len()], want, "{src}");
+        }
+
+        let r = assemble(".model small\n.stack 11h\n.data\nx db 1\n.code\nmov ax, @data\nint 20h\nend\n");
+        assert!(r.ok, "{:?}", r.errors);
+        assert_eq!(&r.code_image[..0x11], &[b'T'; 0x11]);
+        assert_eq!(&r.code_image[0x11..0x21], &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(&r.code_image[0x30..0x33], &[0xB8, 0x02, 0x00]);
+
+        let r = assemble("stk segment stack\ndb 8 dup(?)\nstk ends\ncode segment\nint 20h\ncode ends\nend\n");
+        assert_eq!(&r.code_image[..8], &[0; 8]);
+
+        let r = assemble("code segment\nint 20h\ncode ends\nend\n");
+        assert_eq!(&r.binary[0x10..0x12], &[0, 0]);
     }
 }

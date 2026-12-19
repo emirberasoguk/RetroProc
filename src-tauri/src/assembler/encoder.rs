@@ -719,6 +719,13 @@ pub struct EncodeOptions {
     pub is_pass1: bool,
     pub force_wide_jump: bool,
     pub in_far_proc: bool,
+    pub is_com: bool,
+}
+
+/// SEG x, a segment name, @DATA or @CODE (the last two also without a matching segment).
+fn is_segment_value(op: &ParsedOperand) -> bool {
+    matches!(op, ParsedOperand::Imm { is_relocatable_seg, tokens, .. }
+        if *is_relocatable_seg || matches!(tokens.as_slice(), [t] if t.upper == "@DATA" || t.upper == "@CODE"))
 }
 
 fn format_tokens(tokens: &[Token]) -> String {
@@ -913,22 +920,16 @@ pub fn encode_instruction(
             return EncodeOutput::ok(vec![opcode, 0x00]);
         }
         let rel = target.value - (opts.current_offset as i64 + 2);
-        if m == "JCXZ"
-            && (opts.force_wide_jump || (target.resolved && !(-128..=127).contains(&rel)))
-        {
-            let rel_near = target.value - (opts.current_offset as i64 + 7);
-            return EncodeOutput::ok(vec![
-                0x0b,
-                0xc9,
-                0x75,
-                0x03,
-                0xe9,
-                lo(rel_near),
-                hi(rel_near),
-            ]);
-        }
-        if target.resolved && !(-128..=127).contains(&rel) {
-            return EncodeOutput::err(format!("{} target out of short range ({} bytes)", m, rel));
+        if opts.force_wide_jump || (target.resolved && !(-128..=127).contains(&rel)) {
+            // Out of short range: same expansions as emu8086.exe v4.08 (<guard> +3 ; JMP rel16)
+            let mut bytes: Vec<u8> = match m {
+                "LOOP" => vec![0x49, 0xe3, 0x03],       // DEC CX ; JCXZ +3
+                "JCXZ" => vec![0x0b, 0xc9, 0x75, 0x03], // OR CX, CX ; JNE +3
+                _ => vec![opcode ^ 0x01, 0x03],         // LOOPE <-> LOOPNE +3
+            };
+            let rel_near = target.value - (opts.current_offset as i64 + bytes.len() as i64 + 3);
+            bytes.extend([0xe9, lo(rel_near), hi(rel_near)]);
+            return EncodeOutput::ok(bytes);
         }
         return EncodeOutput::ok(vec![opcode, lo(rel)]);
     }
@@ -1709,6 +1710,20 @@ pub fn encode_instruction(
             return EncodeOutput::err("MOV requires 2 operands");
         }
         return match (&ops[0], &ops[1]) {
+            // .COM has no relocations: emu8086.exe v4.08 emits MOV r/m16, CS for SEG x / @DATA
+            (
+                ParsedOperand::Reg16 { reg: d, .. },
+                imm @ ParsedOperand::Imm { .. },
+            ) if opts.is_com && is_segment_value(imm) => EncodeOutput::ok(vec![0x8c, mod_rm_byte(3, 1, *d)]),
+            (
+                ParsedOperand::Mem(dest),
+                imm @ ParsedOperand::Imm { .. },
+            ) if opts.is_com && is_segment_value(imm) && dest.sym_size != Some(1) => {
+                let (modrm, disp) = encode_mem_modrm(1, dest, opts.is_pass1);
+                let mut body = vec![0x8c, modrm];
+                body.extend(disp);
+                emit_with_seg_prefix(Some(dest), body, Vec::new())
+            }
             // Reg, Reg -> d=1 (Rule 1: 8A / 8B)
             (ParsedOperand::Reg8 { reg: d, .. }, ParsedOperand::Reg8 { reg: s, .. }) => {
                 EncodeOutput::ok(vec![0x8a, mod_rm_byte(3, *d, *s)])
