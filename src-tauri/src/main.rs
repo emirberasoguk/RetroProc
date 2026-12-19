@@ -231,7 +231,7 @@ fn main() {
                         .ok()
                     })
                     .unwrap_or(0x0100);
-                let mut ram = vec![0u8; 0x110000];
+                let mut ram = vec![0u8; 0x100000];
                 let base = ((0x0700usize) << 4) + (org as usize);
                 ram[base..base + bin.len()].copy_from_slice(&bin);
                 let list = disassemble_range(&ram, 0x0700, org, bin.len().min(200));

@@ -41,7 +41,7 @@ fn write_stub(ram: &mut [u8], phys: usize, int_num: u8) {
     ram[phys + 4] = 0xCF;
 }
 
-/// Populate physical RAM (length >= 0x110000) with exact emu8086 v4.08
+/// Populate physical RAM (length >= 0x100000) with exact emu8086 v4.08
 /// INT_VECT (00000h..00414h), dynamic BDA defaults, and BIOS_ROM (F4000h..FFFFAh).
 pub fn initialize_bios_and_ivt(ram: &mut [u8], cols: u16, rows: u16) {
     // 1. Default all 256 IVT entries to F400:0100 (LE: 00 01 00 F4)

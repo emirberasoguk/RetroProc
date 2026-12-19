@@ -113,10 +113,10 @@ fn parse_addr_spec(spec: &str) -> Option<u32> {
     if let Some(colon_idx) = s.find(':') {
         let seg = u32::from_str_radix(s[..colon_idx].trim(), 16).ok()?;
         let off = u32::from_str_radix(s[colon_idx + 1..].trim(), 16).ok()?;
-        return Some((((seg & 0xffff) << 4) + (off & 0xffff)) & 0x10ffff);
+        return Some((((seg & 0xffff) << 4) + (off & 0xffff)) & 0xf_ffff);
     }
     let phys = u32::from_str_radix(s, 16).ok()?;
-    Some(phys & 0x10ffff)
+    Some(phys & 0xf_ffff)
 }
 
 fn parse_mem_directive(raw: &str) -> Vec<MemPatch> {

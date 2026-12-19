@@ -17,7 +17,8 @@ use crate::types::{
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-const RAM_SIZE: usize = 0x110000; // 1MB + 64KB HMA
+const RAM_SIZE: usize = 0x100000; // 20 address lines; FFFF:0010 wraps to 0
+const OLD_SNAPSHOT_RAM_SIZE: usize = 0x110000; // states saved by v0.2.0 and older
 const MAX_UNDO_FRAMES: usize = 2000;
 
 const fn build_parity_table() -> [u8; 256] {
@@ -412,7 +413,14 @@ impl Cpu8086 {
         if snap.magic != "emu8086-state-v1" {
             return Err(format!("Unsupported state magic: {}", snap.magic));
         }
-        let ram = rle_decode(&snap.ram_rle, RAM_SIZE)?;
+        let ram = rle_decode(&snap.ram_rle, RAM_SIZE).or_else(|e| {
+            rle_decode(&snap.ram_rle, OLD_SNAPSHOT_RAM_SIZE)
+                .map(|mut old| {
+                    old.truncate(RAM_SIZE);
+                    old
+                })
+                .map_err(|_| e)
+        })?;
         let floppy = rle_decode(&snap.floppy_rle, VirtualFloppy::TOTAL_BYTES)?;
         self.ram = ram;
         self.floppy.data = floppy;
@@ -965,14 +973,13 @@ impl Cpu8086 {
 
     fn shift8(&mut self, op: u8, val: u8, count: u8) -> u8 {
         let mut v = val;
-        let cnt = count & 0x1F;
-        if cnt == 0 {
+        if count == 0 {
             return v;
         }
         let mut cf = self.get_flag(flag_masks::CF);
         let mut of = self.get_flag(flag_masks::OF);
 
-        for _ in 0..cnt {
+        for _ in 0..count {
             match op & 7 {
                 0 => {
                     // ROL
@@ -1038,14 +1045,13 @@ impl Cpu8086 {
 
     fn shift16(&mut self, op: u8, val: u16, count: u8) -> u16 {
         let mut v = val;
-        let cnt = count & 0x1F;
-        if cnt == 0 {
+        if count == 0 {
             return v;
         }
         let mut cf = self.get_flag(flag_masks::CF);
         let mut of = self.get_flag(flag_masks::OF);
 
-        for _ in 0..cnt {
+        for _ in 0..count {
             match op & 7 {
                 0 => {
                     // ROL
@@ -2033,6 +2039,8 @@ impl Cpu8086 {
                 let mut al = (self.regs.ax & 0xFF) as u8;
                 let old_al = al;
                 let old_cf = self.get_flag(flag_masks::CF);
+                // The 8086 compares with 9Fh instead of 99h when AF is already set.
+                let limit = if self.get_flag(flag_masks::AF) { 0x9F } else { 0x99 };
                 let mut new_cf = false;
                 if (old_al & 0x0F) > 9 || self.get_flag(flag_masks::AF) {
                     let sum = (al as u16) + 6;
@@ -2042,7 +2050,7 @@ impl Cpu8086 {
                 } else {
                     self.set_flag(flag_masks::AF, false);
                 }
-                if old_al > 0x99 || old_cf {
+                if old_al > limit || old_cf {
                     al = al.wrapping_add(0x60);
                     new_cf = true;
                 }
@@ -2057,16 +2065,16 @@ impl Cpu8086 {
                 let mut al = (self.regs.ax & 0xFF) as u8;
                 let old_al = al;
                 let old_cf = self.get_flag(flag_masks::CF);
+                // The 8086 compares with 9Fh instead of 99h when AF is already set.
+                let limit = if self.get_flag(flag_masks::AF) { 0x9F } else { 0x99 };
                 let mut new_cf = false;
                 if (old_al & 0x0F) > 9 || self.get_flag(flag_masks::AF) {
-                    let diff = (al as i16) - 6;
-                    al = (diff & 0xFF) as u8;
-                    new_cf = old_cf || diff < 0;
+                    al = al.wrapping_sub(6); // the 8086 ignores a borrow here, later CPUs set CF
                     self.set_flag(flag_masks::AF, true);
                 } else {
                     self.set_flag(flag_masks::AF, false);
                 }
-                if old_al > 0x99 || old_cf {
+                if old_al > limit || old_cf {
                     al = al.wrapping_sub(0x60);
                     new_cf = true;
                 }
@@ -2546,7 +2554,7 @@ impl Cpu8086 {
             // 80186 shift/rotate imm8
             0xC0 => {
                 let m = self.decode_modrm_addr(seg_override);
-                let cnt = self.fetch8();
+                let cnt = self.fetch8() & 0x1F; // the 80186 masks the count, the 8086 (D2/D3) does not
                 let v = self.read_rm8(m);
                 let r = self.shift8(m.reg, v, cnt);
                 self.write_rm8(m, r);
@@ -2554,7 +2562,7 @@ impl Cpu8086 {
             }
             0xC1 => {
                 let m = self.decode_modrm_addr(seg_override);
-                let cnt = self.fetch8();
+                let cnt = self.fetch8() & 0x1F; // the 80186 masks the count, the 8086 (D2/D3) does not
                 let v = self.read_rm16(m);
                 let r = self.shift16(m.reg, v, cnt);
                 self.write_rm16(m, r);
@@ -2898,7 +2906,8 @@ impl Cpu8086 {
                         let num = self.regs.ax as i16 as i32;
                         let q = num / d;
                         let r = num % d;
-                        if !(-128..=127).contains(&q) {
+                        // Intel 8086 manual: the quotient range is -127..127, -128 raises INT 0.
+                        if !(-127..=127).contains(&q) {
                             return Ok(self.invoke_interrupt(0, start_ip));
                         }
                         self.regs.ax = (((r as u8) as u16) << 8) | ((q as u8) as u16);
@@ -2963,7 +2972,7 @@ impl Cpu8086 {
                         let num = ((self.regs.dx as i16 as i64) * 65536) + (self.regs.ax as i64);
                         let q = num / d;
                         let r = num % d;
-                        if !(-32768..=32767).contains(&q) {
+                        if !(-32767..=32767).contains(&q) {
                             return Ok(self.invoke_interrupt(0, start_ip));
                         }
                         self.regs.ax = (q & 0xFFFF) as u16;
@@ -3034,7 +3043,10 @@ impl Cpu8086 {
                         self.regs.ip = new_off;
                     }
                     6 => {
-                        let v = self.read_rm16(m);
+                        let mut v = self.read_rm16(m);
+                        if m.mod_bits == 3 && m.rm == 4 {
+                            v = v.wrapping_sub(2); // PUSH SP stores the decremented SP
+                        }
                         self.push16(v);
                     }
                     _ => {}
@@ -4040,6 +4052,65 @@ mod tests {
         assert_eq!(cpu.undo_history.len(), 600);
         assert!(cpu.step_back());
         assert_eq!(cpu.undo_history.len(), 599);
+    }
+
+    #[test]
+    fn follows_the_real_8086_where_later_cpus_differ() {
+        let run = |code: &[u8], set: &dyn Fn(&mut Cpu8086)| {
+            let mut cpu = Cpu8086::new();
+            cpu.load_program(&make_com(code));
+            set(&mut cpu);
+            cpu.step();
+            cpu
+        };
+
+        // FFFF:0010 is physical 0: there is no A20 line.
+        assert_eq!(phys_addr(0xFFFF, 0x0010), 0);
+
+        // PUSH SP stores the decremented SP in both encodings.
+        for code in [&[0x54u8][..], &[0xFF, 0xF4][..]] {
+            let cpu = run(code, &|_| {});
+            assert_eq!(cpu.read_mem16(cpu.regs.ss, cpu.regs.sp), cpu.regs.sp);
+        }
+
+        // SHL AX, CL with CL = 33 clears AX; the 80186 form C1 /4 masks the count to 1.
+        let cpu = run(&[0xD3, 0xE0], &|c| { c.regs.ax = 1; c.regs.cx = 33; });
+        assert_eq!(cpu.regs.ax, 0);
+        let cpu = run(&[0xC1, 0xE0, 33], &|c| c.regs.ax = 1);
+        assert_eq!(cpu.regs.ax, 2);
+
+        // DAA with AL = 9Eh and AF = 1 only adds 6.
+        let cpu = run(&[0x27], &|c| {
+            c.regs.ax = 0x9E;
+            c.set_flag(flag_masks::AF, true);
+            c.set_flag(flag_masks::CF, false);
+        });
+        assert_eq!(cpu.regs.ax, 0xA4);
+        assert!(!cpu.get_flag(flag_masks::CF));
+
+        // IDIV BL: -127 fits, -128 raises INT 0 and the saved IP is the next instruction.
+        let cpu = run(&[0xF6, 0xFB], &|c| { c.regs.ax = (-127i16) as u16; c.regs.bx = 1; });
+        assert_eq!(cpu.regs.ax, 0x0081);
+        let cpu = run(&[0xF6, 0xFB], &|c| {
+            c.regs.ax = (-128i16) as u16;
+            c.regs.bx = 1;
+            c.ram[..4].copy_from_slice(&[0x00, 0x00, 0x00, 0x20]); // own INT 0 handler
+        });
+        assert_eq!(cpu.regs.ax, 0xFF80);
+        assert_eq!((cpu.regs.cs, cpu.regs.ip), (0x2000, 0x0000));
+        assert_eq!(cpu.read_mem16(cpu.regs.ss, cpu.regs.sp), 0x0102);
+    }
+
+    #[test]
+    fn opens_snapshots_saved_with_the_old_ram_size() {
+        let mut cpu = Cpu8086::new();
+        cpu.ram[0x12345] = 0x5A;
+        let mut snap = cpu.to_snapshot();
+        snap.ram_rle.push(((OLD_SNAPSHOT_RAM_SIZE - RAM_SIZE) as u32, 0));
+        let mut cpu2 = Cpu8086::new();
+        cpu2.from_snapshot(&snap).unwrap();
+        assert_eq!(cpu2.ram.len(), RAM_SIZE);
+        assert_eq!(cpu2.ram[0x12345], 0x5A);
     }
 
     #[test]

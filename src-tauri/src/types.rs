@@ -328,7 +328,7 @@ pub struct StackAnnotation {
 
 #[inline]
 pub fn phys_addr(seg: u16, off: u16) -> usize {
-    (((seg as usize) << 4) + (off as usize)) % 0x110000
+    (((seg as usize) << 4) + (off as usize)) & 0xF_FFFF
 }
 
 #[inline]

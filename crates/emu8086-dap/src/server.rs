@@ -539,7 +539,7 @@ pub fn run_dap<R: BufRead + Read, W: Write>(reader: &mut R, writer: &mut W) -> i
                     (s, o.wrapping_add(offset as i16 as u16))
                 } else {
                     let addr = (raw_base as i64 + offset).rem_euclid(sess.cpu.ram.len() as i64) as usize;
-                    if (0xFFFF0..=0x10FFEF).contains(&addr) {
+                    if addr >= 0xFFFF0 {
                         (0xFFFFu16, (addr - 0xFFFF0) as u16)
                     } else {
                         (((addr >> 4) & 0xFFFF) as u16, (addr & 0x0F) as u16)
