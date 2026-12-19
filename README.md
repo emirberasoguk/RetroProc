@@ -37,7 +37,7 @@ The interface and the built-in help are available in Turkish and English; choose
 
 - **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `emu8086-native` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
 - **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
-- **Tests:** all 122 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
+- **Tests:** all 129 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
 
 ### Code History (F4)
 
@@ -230,7 +230,7 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 
 - **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `emu8086-native` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
-- **Testler:** 122 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
+- **Testler:** 129 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
 
 ### Kod Geçmişi (F4)
 
