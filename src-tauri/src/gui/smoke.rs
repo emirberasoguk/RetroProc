@@ -177,7 +177,13 @@ fn steps(dir: &Path) -> Result<(), String> {
     check("commenting twice keeps the lines", text() == NAMES)?;
 
     command("build.compileAndEmulate");
-    check("emulate opens the emulator", unsafe { get(|a| a.emu_win.win.is_visible()) })
+    check("emulate opens the emulator", unsafe { get(|a| a.emu_win.win.is_visible()) })?;
+    let f5 = || unsafe { super::frm_main::run_shortcut(0xFFC2, 0) };
+    f5();
+    check("F5 runs the open program", get(|a| a.cpu.has_ended()))?;
+    type_at_end("nop\n");
+    f5();
+    check("F5 compiles a changed program", get(|a| a.cpu.status == crate::types::CpuStatus::Ready))
 }
 
 /// Handles everything GTK has to do right now and returns how long it took.

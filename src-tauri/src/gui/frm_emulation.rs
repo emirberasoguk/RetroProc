@@ -1285,6 +1285,10 @@ unsafe extern "C" fn on_emu_key_press(
         with_app_mut(|app| commit_regs(app)); // a value that was typed but not entered yet
     }
     match kv {
+        0xFFC2 if !shift && !ctrl => {
+            debug_ext::continue_or_compile(); // F5, as in the editor
+            GTRUE
+        }
         0xFFC3 => {
             on_emu_step_back(std::ptr::null_mut(), std::ptr::null_mut()); // F6
             GTRUE

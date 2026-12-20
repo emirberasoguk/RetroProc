@@ -2959,7 +2959,8 @@ pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, 
         "lsp.completion" => crate::gui::nav_complete::trigger(app),
         "lsp.gotoDefinition" => crate::gui::nav_actions::definition(app),
         "lsp.rename" => crate::gui::nav_rename::start(app),
-        "build.compileAndEmulate" | "debug.continue" => {
+        "debug.continue" => return crate::gui::ext::defer("debug.run"),
+        "build.compileAndEmulate" => {
             app.compile_current(true);
         }
         "help.context" => {
@@ -3083,11 +3084,11 @@ unsafe extern "C" fn on_main_window_key_press(
     GFALSE
 }
 
-unsafe fn run_shortcut(kv: u32, st: u32) -> gboolean {
+pub(crate) unsafe fn run_shortcut(kv: u32, st: u32) -> gboolean {
     if let Some(ks) = gdk_keyval_to_keystroke(kv, st) {
         let mut matched_cmd: Option<&'static str> = None;
         with_app(|app| {
-            let ctx = WhenContext::default();
+            let ctx = WhenContext { debug_active: crate::gui::debug_ext::in_session(app), ..Default::default() };
             if let KeyResolveResult::Matched(cmd_id) = app.main_win.keymap.resolve(&[ks], &ctx) {
                 matched_cmd = Some(cmd_id);
             }

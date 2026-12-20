@@ -991,9 +991,27 @@ pub unsafe fn step_now(app: &mut NativeGuiApp, goal: fn(&Cpu8086) -> Goal) {
     app.refresh_all();
 }
 
+/// The emulator is open with the program the editor shows, so F5 goes on instead of compiling.
+pub unsafe fn in_session(app: &NativeGuiApp) -> bool {
+    app.debug_ext.program.is_some()
+        && app.emu_win.win.is_visible()
+        && app.main_win.tabs.active().text() == app.last_source
+}
+
+/// F5 in the emulator window; the editor decides the same way through its keymap.
+pub unsafe fn continue_or_compile() {
+    let mut go_on = false;
+    with_app(|app| go_on = in_session(app));
+    if go_on {
+        run("debug.run");
+    } else {
+        with_app_mut(|app| app.compile_current(true));
+    }
+}
+
 pub unsafe fn run(id: &str) -> bool {
     match id {
-        "debug.run" => with_app_mut(|app| {
+        "debug.run" | "debug.continue" => with_app_mut(|app| {
             if app.debug_ext.program.is_none() {
                 app.compile_current(true);
             }
