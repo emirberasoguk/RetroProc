@@ -1,7 +1,12 @@
 //! 100% Pure Native Rust Win32/Win95 Multi-Window GUI Engine (GTK3 + GDK3 + Cairo FFI)
 //! ZERO WebKit, ZERO HTML/CSS/JS, ZERO HTTP server.
 
+pub mod asm_access;
+pub mod asm_edit;
 pub mod asm_ext;
+pub mod asm_gtk;
+pub mod asm_gutter;
+pub mod asm_views;
 pub mod aux_windows;
 pub mod cp437_font;
 pub mod debug_ext;
@@ -740,6 +745,7 @@ K EQU 42
             a.main_win.win.present();
             a.refresh_all();
             a.help_win.open_with_query("INT 21h");
+            a.history_win.open(&a.main_win.tabs);
         });
 
         flush_gtk_events();
@@ -766,6 +772,7 @@ K EQU 42
                 ("13_frmVars.png", a.aux.vars_win.window),
                 ("14_frmExtendedViewer.png", a.aux.ext_win.window),
                 ("15_frmStack.png", a.aux.stack_win.window),
+                ("16_frmCodeHistory.png", a.history_win.win.window),
                 ("17_ASCII_Table.png", a.tools.ascii_win.window),
             ]);
         });

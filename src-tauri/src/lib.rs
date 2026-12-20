@@ -14,6 +14,7 @@ pub mod i18n_tr_edit;
 pub mod i18n_tr_nav;
 pub mod knowledge;
 pub mod lint;
+pub mod log;
 pub mod platform;
 pub mod snippets;
 pub mod types;

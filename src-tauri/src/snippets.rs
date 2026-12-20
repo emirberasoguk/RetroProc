@@ -65,7 +65,7 @@ end start
 ",
     ),
     program(
-        "inc",
+        "emu",
         "Program with emu8086.inc (read and print numbers)",
         "\
 include 'emu8086.inc'
@@ -249,7 +249,7 @@ endp
 ",
     ),
     piece(
-        "loop",
+        "forcx",
         "Loop with CX",
         "\
 \x20   mov     cx, ${1:10}
@@ -259,7 +259,7 @@ ${2:again}:
 ",
     ),
     piece(
-        "loop2",
+        "forcx2",
         "Nested loop (CX saved on the stack)",
         "\
 \x20   mov     cx, ${1:3}
@@ -384,9 +384,15 @@ mod tests {
     fn words_are_unique_and_never_code() {
         for (i, s) in SNIPPETS.iter().enumerate() {
             assert!(SNIPPETS[..i].iter().all(|o| o.prefix != s.prefix), "{}", s.prefix);
+            // Tab after these words must not eat an instruction someone is typing.
+            assert!(
+                !crate::knowledge::is_instruction(s.prefix) && !crate::knowledge::is_macro(s.prefix),
+                "{}",
+                s.prefix
+            );
             assert!(crate::i18n_tr_asm::TABLE.iter().any(|(en, _)| *en == s.title), "{}", s.title);
         }
-        assert_eq!(matching("LO").map(|s| s.prefix).collect::<Vec<_>>(), ["loop", "loop2"]);
+        assert_eq!(matching("FORC").map(|s| s.prefix).collect::<Vec<_>>(), ["forcx", "forcx2"]);
         assert_eq!(matching("").count(), 0);
     }
 }
