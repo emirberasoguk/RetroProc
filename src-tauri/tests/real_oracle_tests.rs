@@ -49,7 +49,24 @@ fn assert_matches_mybuild(asm_file: &str, bin_file: &str) {
 
 #[test]
 fn oracle_hello_com() {
-    assert_matches_mybuild("hello.com_.~asm", "hello.com_");
+    // Kept here and not read from MyBuild, where any program named "hello" replaces it.
+    const SRC: &str = "name \"hello\"\norg 100h\n\nmov ah, 09h\nmov dx, offset msg\nint 21h\n\nmov ax, 1234h\n\
+        mov bx, 0056h\nadd ax, bx\n\nmov ah, 4Ch\nmov al, 0\nint 21h\nmov 4,5\n\n\
+        msg db 'Hello from Native Rust Win95 emu8086 v4.08!$'\n";
+    // Output of emu8086 v4.08 for SRC.
+    let mut real = vec![
+        0xB4, 0x09, 0xBA, 0x1A, 0x01, 0xCD, 0x21, 0xB8, 0x34, 0x12, 0xBB, 0x56, 0x00, 0x03, 0xC3, 0xB4, 0x4C, 0xB0,
+        0x00, 0xCD, 0x21, 0xC6, 0x06, 0x04, 0x00, 0x05,
+    ];
+    real.extend(b"Hello from Native Rust Win95 emu8086 v4.08!$");
+
+    // The original takes the number 4 for the address [4]. That is a mistake in the source, so it
+    // stays an error here; written as an address, the bytes are the same.
+    let res = assemble(SRC);
+    assert!(!res.ok && res.errors.iter().all(|e| e.line == 15), "{:?}", res.errors);
+    let res = assemble(&SRC.replace("mov 4,5", "mov byte ptr [4],5"));
+    assert!(res.ok, "{:?}", res.errors);
+    assert_eq!(res.binary, real);
 }
 
 #[test]
