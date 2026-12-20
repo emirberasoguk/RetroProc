@@ -27,6 +27,7 @@ The interface and the built-in help are available in Turkish and English; choose
 | `crates/emu8086-lsp/` | Pure-Rust 8086 language server (LSP 3.17) | Active component. |
 | `crates/emu8086-editor/` | UI-independent editor core: undo tree, tabs, commands, code history, LSP client | Active component. |
 | `crates/emu8086-dap/` | Debug Adapter Protocol server for Neovim and other DAP clients | Included in every release package. |
+| `packaging/emu8086-vscode/` | VS Code extension that starts `emu8086-lsp` and `emu8086-dap` | Built from source; see its README. |
 | `emu8086-mcp/` | Python MCP server, course/assignment linter, and `emu8086.exe` oracle tools | Active toolkit. |
 | `specs/` | Reverse-engineering specifications for `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT`, and VB6 forms; feature plans (`plan_*.md`) | Reference docs. |
 | `docs/` | Neovim LSP + DAP configuration | Setup example. |
@@ -37,7 +38,27 @@ The interface and the built-in help are available in Turkish and English; choose
 
 - **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `emu8086-native` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
 - **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
-- **Tests:** all 129 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
+- **Tests:** all 282 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
+
+### Editor and Debugger
+
+| Key | What it does |
+| :--- | :--- |
+| `F5` | Compiles and loads the program. While it is open and unchanged, runs it or goes on. |
+| `F9`, `Shift+F9` | Breakpoint on the line; with a condition such as `CX == 0` (in the emulator window, `F9` runs and stops) |
+| `F8`, `F10`, `Shift+F8` | Steps into a call, over it, or out of it |
+| `F6` | Pauses a running program (in the emulator window: steps back) |
+| `F2` | Renames a label or variable everywhere while you type |
+| `F12`, `Shift+F12` | Goes to the definition; marks all uses |
+| `Alt+Shift+F` | Formats the code: columns, spacing, letter case, labels and empty lines. The program keeps its bytes. |
+| `Alt+Enter` | Quick fix for the line, such as adding `BYTE PTR` |
+| `Ctrl+K` | Comments or uncomments the selected lines |
+| `Ctrl+P`, `Ctrl+Shift+F` | Opens a file by name; searches in all files |
+| `Ctrl+Shift+M` | Problems: errors, and warnings for common 8086 mistakes such as a missing `RET` or `$` |
+
+Type a snippet word such as `com`, `forcx` or `print9` on an empty line and press `Tab`; **Edit > Insert Snippet...** lists them all. Shortcuts can be changed under **View > Keyboard Shortcuts...**.
+
+The **View** menu also has the listing with addresses and bytes, the symbol table, and hints at line ends. On closing you choose which changed files to save, and the editor asks when another program changes an open file.
 
 ### Code History (F4)
 
@@ -220,6 +241,7 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 | `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP 3.17) | Aktif bileşen. |
 | `crates/emu8086-editor/` | Arayüzden bağımsız editör çekirdeği: undo ağacı, sekmeler, komutlar, kod geçmişi, LSP istemcisi | Aktif bileşen. |
 | `crates/emu8086-dap/` | Neovim ve diğer DAP istemcileri için hata ayıklama (DAP) sunucusu | Tüm sürüm paketlerine dahildir. |
+| `packaging/emu8086-vscode/` | `emu8086-lsp` ve `emu8086-dap` sunucularını başlatan VS Code eklentisi | Kaynaktan kurulur; kendi README'sine bakın. |
 | `emu8086-mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı. |
 | `specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri; özellik planları (`plan_*.md`) | Referans dokümantasyon. |
 | `docs/` | Neovim LSP + DAP yapılandırması | Kurulum örneği. |
@@ -230,7 +252,27 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 
 - **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `emu8086-native` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
-- **Testler:** 129 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
+- **Testler:** 282 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
+
+### Editör ve Hata Ayıklama
+
+| Tuş | Ne yapar |
+| :--- | :--- |
+| `F5` | Programı derleyip yükler. Program açıksa ve değişmediyse çalıştırır ya da devam ettirir. |
+| `F9`, `Shift+F9` | Satıra kesme noktası koyar; ikincisi `CX == 0` gibi bir koşulla (emülatör penceresinde `F9` çalıştırır ve durdurur) |
+| `F8`, `F10`, `Shift+F8` | Çağrının içine girer, üstünden geçer, içinden çıkar |
+| `F6` | Çalışan programı duraklatır (emülatör penceresinde bir adım geri gider) |
+| `F2` | Etiketi ya da değişkeni siz yazarken her yerde yeniden adlandırır |
+| `F12`, `Shift+F12` | Tanıma gider; bütün kullanımları işaretler |
+| `Alt+Shift+F` | Kodu biçimlendirir: sütunlar, boşluklar, harf düzeni, etiketler ve boş satırlar. Programın baytları değişmez. |
+| `Alt+Enter` | Satır için hızlı düzeltme, örneğin `BYTE PTR` ekleme |
+| `Ctrl+K` | Seçili satırları yoruma çevirir ya da yorumdan çıkarır |
+| `Ctrl+P`, `Ctrl+Shift+F` | Dosyayı adıyla açar; bütün dosyalarda arar |
+| `Ctrl+Shift+M` | Sorunlar: hatalar ve eksik `RET` ya da `$` gibi sık yapılan 8086 yanlışları için uyarılar |
+
+Boş bir satıra `com`, `forcx` ya da `print9` gibi bir şablon adı yazıp `Tab`'a basın; tam liste **Düzen > Hazır Kod Ekle...** menüsündedir. Kısayollar **Görünüm > Klavye Kısayolları...** penceresinden değiştirilir.
+
+**Görünüm** menüsünde ayrıca adres ve baytları gösteren listeleme, sembol tablosu ve satır sonu ipuçları vardır. Kapatırken hangi değişmiş dosyaların kaydedileceğini seçersiniz; açık bir dosyayı başka bir program değiştirirse editör sorar.
 
 ### Kod Geçmişi (F4)
 

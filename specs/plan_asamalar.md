@@ -1,6 +1,6 @@
 # `emu8086-native` Aşamalı İş Planı
 
-> **Tarih:** 20 Aralık 2026, v0.2.1 (`9d2cb51`). **Durum:** onaylandı (20 Aralık 2026), başlanmadı.
+> **Tarih:** 20 Aralık 2026, v0.2.1 (`9d2cb51`). **Durum:** dört aşama da bitti ve v0.3.0'da toplandı; Linux'ta elle denendi. Windows ve VS Code elle denenmedi.
 > **İşaretler:** `[x]` yapıldı · `[~]` kısmen · `[ ]` yapılmadı
 > **Kapsam:** Kalan 109 madde. 73 madde dört aşamada, 36 madde yapılmayacak. Ayrıntılar [`plan_editor_features.md`](plan_editor_features.md) ve [`plan_vars_and_emulator_ux.md`](plan_vars_and_emulator_ux.md) içinde; bu dosya yalnız sırayı belirler.
 > Madde bitince iki dosyada da işaretlenir. Sürüm numaraları öneridir.
