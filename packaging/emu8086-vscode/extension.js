@@ -52,8 +52,9 @@ async function activate(context) {
     }),
     vscode.debug.registerDebugAdapterDescriptorFactory('emu8086', {
       createDebugAdapterDescriptor({ configuration }) {
-        return configuration.request === 'attach'
-          ? new vscode.DebugAdapterServer(configuration.port ?? 4711, '127.0.0.1')
+        // Without a port, "attach" opens a saved state in a new adapter.
+        return configuration.port
+          ? new vscode.DebugAdapterServer(configuration.port, '127.0.0.1')
           : new vscode.DebugAdapterExecutable(setting('dapPath'), []);
       },
     }),

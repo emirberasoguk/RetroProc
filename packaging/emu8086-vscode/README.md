@@ -18,6 +18,7 @@ code --install-extension emu8086-vscode-*.vsix
 Open an `.asm` file and press `F5`. Conditional breakpoints take expressions such as `CX == 0` or `[SI] > 5`,
 log points take text such as `ax={AX}`.
 
-To attach, start `emu8086-dap --port 4711 program.asm` and use a configuration with `"request": "attach"`.
+To attach, start `emu8086-dap --port 4711 program.asm` and use a configuration with `"request": "attach"`
+and `"port": 4711`. To continue from a state file saved by the emulator window, leave the port out and set `"state"` and `"program"`.
 
 `emu8086.locale` switches the help texts and messages between `en` and `tr`.

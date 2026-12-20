@@ -72,7 +72,9 @@
                 "type": "number",
                 "description": "Port of `emu8086-dap --port <n> <file.asm>` on this computer.",
                 "default": 4711
-              }
+              },
+              "state": { "type": "string", "description": "State file saved by the emulator window; used without a port." },
+              "program": { "type": "string", "description": "Source file that belongs to the state file." }
             }
           }
         },
