@@ -49,7 +49,7 @@ thread_local! {
 
 impl Views {
     pub unsafe fn new(editor: *mut GtkWidget, on_state_change: Option<fn()>) -> Self {
-        let symbols = Win95Window::new("asm_symbols", "Symbol Table", 620, 420, false, on_state_change);
+        let symbols = Win95Window::new("symbol_table", "Symbol Table", 620, 420, false, on_state_change);
         let (sw, sym_tv, sym_store) = new_table(
             &[
                 G_TYPE_STRING,
@@ -83,7 +83,7 @@ impl Views {
         }
         gtk_box_pack_start(symbols.content_box, row, GFALSE, GFALSE, 2);
 
-        let listing = Win95Window::new("asm_listing", "Listing", 700, 480, false, on_state_change);
+        let listing = Win95Window::new("code_listing", "Listing", 700, 480, false, on_state_change);
         let (sw, tv, list_store) = new_table(
             &[G_TYPE_INT, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING],
             &[
@@ -102,7 +102,7 @@ impl Views {
             *l.borrow_mut() = Some(ListingView { window: listing.clone(), tv, editor, lines: Vec::new() });
         });
 
-        let macros = Win95Window::new("asm_macro", "Macro Expansion", 560, 320, false, on_state_change);
+        let macros = Win95Window::new("macro", "Macro Expansion", 560, 320, false, on_state_change);
         let macro_tv = gtk_text_view_new();
         gtk_text_view_set_monospace(macro_tv, GTRUE);
         gtk_text_view_set_editable(macro_tv, GFALSE);

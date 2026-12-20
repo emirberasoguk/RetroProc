@@ -140,4 +140,9 @@ pub static TABLE: &[(&str, &str)] = &[
     ("The program has no include line.", "Programda include satırı yok."),
     ("{} was not found next to the program.", "{} programın yanında bulunamadı."),
     ("Type this", "Yazılacak"),
+    // Window names in the taskbar
+    ("symbol_table", "simgeler"),
+    ("code_listing", "liste"),
+    ("macro", "makro"),
+    ("snippets", "hazır kod"),
 ];

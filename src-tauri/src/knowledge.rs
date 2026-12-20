@@ -356,19 +356,17 @@ pub fn plain_doc(up: &str, locale: Locale) -> Option<&'static str> {
 
 pub fn hover_doc(word: &str, locale: Locale) -> Option<String> {
     let up = word.to_ascii_uppercase();
-    if let Some(desc) = instruction_doc(&up, locale) {
-        return Some(format!("**`{up}`** *(8086 Instruction)*\n\n{desc}"));
-    }
-    if let Some(desc) = register_doc(&up, locale) {
-        return Some(format!("**`{up}`** *(8086 Register)*\n\n{desc}"));
-    }
-    if let Some(desc) = directive_doc(&up, locale) {
-        return Some(format!("**`{up}`** *(Assembler Directive)*\n\n{desc}"));
-    }
-    if let Some(desc) = macro_doc(&up, locale) {
-        return Some(format!("**`{up}`** *(`emu8086.inc` Macro)*\n\n{desc}"));
-    }
-    None
+    let tr = locale == Locale::Tr;
+    let (kind, desc) = if let Some(d) = instruction_doc(&up, locale) {
+        (if tr { "8086 komutu" } else { "8086 Instruction" }, d)
+    } else if let Some(d) = register_doc(&up, locale) {
+        (if tr { "8086 yazmacı" } else { "8086 Register" }, d)
+    } else if let Some(d) = directive_doc(&up, locale) {
+        (if tr { "Derleyici yönergesi" } else { "Assembler Directive" }, d)
+    } else {
+        (if tr { "`emu8086.inc` makrosu" } else { "`emu8086.inc` Macro" }, macro_doc(&up, locale)?)
+    };
+    Some(format!("**`{up}`** *({kind})*\n\n{desc}"))
 }
 
 fn instruction_doc(up: &str, locale: Locale) -> Option<&'static str> {

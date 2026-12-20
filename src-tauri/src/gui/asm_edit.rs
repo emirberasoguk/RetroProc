@@ -185,7 +185,7 @@ pub struct SnippetWindow {
 
 impl SnippetWindow {
     pub unsafe fn new(on_state_change: Option<fn()>) -> Self {
-        let win = Win95Window::new("asm_snippets", "Insert Snippet", 460, 420, false, on_state_change);
+        let win = Win95Window::new("snippets", "Insert Snippet", 460, 420, false, on_state_change);
         let (sw, tv, store) = new_table(
             &[G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT],
             &[
