@@ -67,30 +67,30 @@ Kazancı en yüksek aşama: LSP sunucusunun yaptığı işler ekranda görünür
 
 ### LSP temeli
 
-- [~] P0 · **LSP istemcisi:** Artımlı senkron ve istek iptali
-- [~] P0 · **Mevcut yetenekleri bağla:** Hover, referans, katlama ve tanılamayı arayüze bağlama
-- [ ] P1 · **Performans:** Debounce ve önbellek; tamamlama 100 ms altında
+- [x] P0 · **LSP istemcisi:** Artımlı senkron ve istek iptali
+- [x] P0 · **Mevcut yetenekleri bağla:** Hover, referans, katlama ve tanılamayı arayüze bağlama
+- [x] P1 · **Performans:** Debounce ve önbellek; tamamlama 100 ms altında
 
 ### Yazarken yardım
 
-- [~] P0 · **Anlık derleme tanılaması:** Kenarda hata işareti
-- [ ] P1 · **Problems paneli:** Problems paneli, tıklayınca satıra gitme
-- [~] P1 · **Otomatik tamamlama:** Yazarken açılan, klavyeyle kabul edilen tamamlama
-- [ ] P1 · **Hover dokümanı:** Komutun üstünde açıklama ve etkilenen bayraklar
-- [ ] P1 · **Code actions:** `Alt+Enter` düzeltmeleri: eksik `RET`, `ORG 100h`, `BYTE PTR`
-- [ ] P1 · **Semantik vurgulama (LSP):** Etiket, PROC, makro ve veriye ayrı renk
+- [x] P0 · **Anlık derleme tanılaması:** Kenarda hata işareti
+- [x] P1 · **Problems paneli:** Problems paneli, tıklayınca satıra gitme
+- [x] P1 · **Otomatik tamamlama:** Yazarken açılan, klavyeyle kabul edilen tamamlama
+- [x] P1 · **Hover dokümanı:** Komutun üstünde açıklama ve etkilenen bayraklar
+- [x] P1 · **Code actions:** `Alt+Enter` düzeltmeleri: eksik `RET`, `ORG 100h`, `BYTE PTR`
+- [x] P1 · **Semantik vurgulama (LSP):** Etiket, PROC, makro ve veriye ayrı renk
 
 ### Arama ve gezinme
 
-- [~] P0 · **Bul/değiştir paneli:** Seçim içinde arama, değiştirme önizlemesi
-- [ ] P0 · **Dosyada/workspace'te ara:** `Ctrl+Shift+F` ile proje klasöründe arama
-- [ ] P0 · **Quick open:** `Ctrl+P` ile dosya açma
-- [~] P1 · **Sembol gezinme:** Bütün dosyalarda sembol arama
-- [~] P1 · **Tanıma git / referanslar:** `Ctrl+tık` ve referans listesi
-- [~] P1 · **Yeniden adlandır:** Yeniden adlandırma önizlemesi
-- [~] P1 · **Gezinme geçmişi:** `Alt+←/→` ile önceki konuma dönme
-- [~] P1 · **Outline paneli:** Outline'da ağaç ve hata işaretleri
-- [ ] P1 · **Yer imleri:** Kalıcı yer imleri
+- [x] P0 · **Bul/değiştir paneli:** Seçim içinde arama, değiştirme önizlemesi
+- [x] P0 · **Dosyada/workspace'te ara:** `Ctrl+Shift+F` ile proje klasöründe arama
+- [x] P0 · **Quick open:** `Ctrl+P` ile dosya açma
+- [x] P1 · **Sembol gezinme:** Bütün dosyalarda sembol arama
+- [x] P1 · **Tanıma git / referanslar:** `Ctrl+tık` ve referans listesi
+- [x] P1 · **Yeniden adlandır:** Yeniden adlandırma önizlemesi
+- [x] P1 · **Gezinme geçmişi:** `Alt+←/→` ile önceki konuma dönme
+- [x] P1 · **Outline paneli:** Outline'da ağaç ve hata işaretleri
+- [x] P1 · **Yer imleri:** Kalıcı yer imleri
 
 **Bitti sayılması için:** Hatalı bir kaynakta hata kenarda ve panelde görünüyor, tıklayınca satıra gidiyor. LSP kapansa bile editör çalışıyor.
 
