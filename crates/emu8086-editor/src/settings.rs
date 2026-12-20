@@ -33,6 +33,8 @@ pub struct EditorSettings {
     pub ruler_column: u32,
     /// A paste longer than this many KiB asks first; 0 never asks.
     pub large_paste_kb: u32,
+    /// Key assignments that differ from the defaults: command id -> keys (empty = unbound).
+    pub keymap: BTreeMap<String, Vec<String>>,
     /// On/off settings of the feature modules that differ from their default.
     pub toggles: BTreeMap<String, bool>,
 }
@@ -53,6 +55,7 @@ impl Default for EditorSettings {
             cursor_style: CursorStyle::Bar,
             ruler_column: 0,
             large_paste_kb: 256,
+            keymap: BTreeMap::new(),
             toggles: BTreeMap::new(),
         }
     }

@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
 pub mod commands;
+pub mod editing;
 pub mod encoding;
 pub mod history;
+pub mod keymap;
 pub mod lsp_client;
 pub mod ops;
 pub mod recording;

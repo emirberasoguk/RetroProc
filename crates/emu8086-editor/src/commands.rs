@@ -142,6 +142,18 @@ impl KeyStroke {
     }
 }
 
+impl std::fmt::Display for KeyStroke {
+    /// `"ctrl+shift+f"`; the key may be `+`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (on, name) in [(self.ctrl, "ctrl+"), (self.shift, "shift+"), (self.alt, "alt+")] {
+            if on {
+                f.write_str(name)?;
+            }
+        }
+        f.write_str(&self.key)
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Binding {
     command: CommandId,
@@ -194,6 +206,18 @@ impl KeyTrie {
         KeyResolveResult::NoMatch
     }
 
+    /// All single-chord bindings, in a fixed order.
+    pub fn entries(&self) -> Vec<(KeyStroke, CommandId, WhenExpr)> {
+        let mut out: Vec<_> = self
+            .root
+            .children
+            .iter()
+            .flat_map(|(ks, node)| node.bindings.iter().map(move |b| (ks.clone(), b.command, b.when)))
+            .collect();
+        out.sort_by_key(|(ks, id, _)| (ks.to_string(), *id));
+        out
+    }
+
     pub fn default_ide_keymap() -> Self {
         let mut km = Self::default();
         let k = |name: &str, ctrl: bool, shift: bool, alt: bool| [KeyStroke::new(name, ctrl, shift, alt)];
@@ -218,9 +242,7 @@ impl KeyTrie {
         km.bind(&k("f3", false, false, false), "edit.findNext", WhenExpr::Always);
         km.bind(&k("g", true, false, false), "edit.gotoLine", WhenExpr::Always);
         km.bind(&k("+", true, false, false), "view.zoomIn", WhenExpr::Always);
-        km.bind(&k("+", true, true, false), "view.zoomIn", WhenExpr::Always);
         km.bind(&k("-", true, false, false), "view.zoomOut", WhenExpr::Always);
-        km.bind(&k("-", true, true, false), "view.zoomOut", WhenExpr::Always);
         km.bind(&k("0", true, false, false), "view.zoomReset", WhenExpr::Always);
         km.bind(&k("z", false, false, true), "view.toggleWrap", WhenExpr::Always);
         km.bind(&k("p", true, true, false), "view.commandPalette", WhenExpr::Always);
