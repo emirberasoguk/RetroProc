@@ -103,7 +103,7 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ### 4.2 Görünüm, zoom, font ve animasyon
 
-- [~] **P0 — Zoom in/out:** `Ctrl+=`, `Ctrl+-`, `Ctrl+0` (reset), `Ctrl+fare tekeri`; %50–300 aralığı; durum çubuğunda yüzde; ayar olarak kalıcı. — *Kısayol kararı: `Ctrl++` / `Ctrl+-` / `Ctrl+0` ve `Ctrl+tekerlek`. Durum çubuğunda yüzde var; ayar kalıcı değil.*
+- [x] **P0 — Zoom in/out:** `Ctrl+=`, `Ctrl+-`, `Ctrl+0` (reset), `Ctrl+fare tekeri`; %50–300 aralığı; durum çubuğunda yüzde; ayar olarak kalıcı. — *Kısayol kararı: `Ctrl++` / `Ctrl+-` / `Ctrl+0` ve `Ctrl+tekerlek`. Durum çubuğunda yüzde var; ayar oturumla kalıcı.*
 - [ ] **P0 — Font büyüt/küçült:** `Ctrl+Shift+=` / `Ctrl+Shift+-`; editör font boyutu zoom'dan bağımsız ayarlanabilsin; `Ctrl+0` ikisini de varsayılana döndürsün.
 - [ ] **P0 — Font ailesi:** platform monospace listesi + "CP437 görünümü" seçeneği; örnek metin önizlemesi; sistemde olmayan fontta fallback.
 - [ ] **P0 — Satır aralığı ve harf aralığı:** Pango attribute ile ayarlanabilir; Win95 yoğunluğu için varsayılan kompakt.
