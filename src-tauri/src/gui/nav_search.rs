@@ -53,7 +53,7 @@ pub unsafe fn build() -> Search {
     let quick_entry = gtk_entry_new();
     gtk_entry_set_placeholder_text(quick_entry, cstr("File name, @symbol, #symbol in all files, :line").as_ptr());
     on_click(quick_entry, "changed", on_quick_changed, std::ptr::null_mut());
-    let (win, status) = list_window("nav_quick_open", "Quick Open", (520, 340), &[quick_entry], list);
+    let (win, status) = list_window("quick_open", "Quick Open", (520, 340), &[quick_entry], list);
     connect_window_keys(&win, list, true);
     let quick = Panel { win, list, status };
 
@@ -81,7 +81,7 @@ pub unsafe fn build() -> Search {
         cb
     };
     let (case_cb, regex_cb, word_cb) = (check("Match case"), check("Regex"), check("Whole word"));
-    let (win, status) = list_window("nav_project_search", "Search in Files", (640, 420), &[grid, opts], list);
+    let (win, status) = list_window("file_search", "Search in Files", (640, 420), &[grid, opts], list);
     connect_window_keys(&win, list, false);
     let project = Panel { win, list, status };
 

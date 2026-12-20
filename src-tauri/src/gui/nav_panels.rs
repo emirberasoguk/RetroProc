@@ -66,7 +66,7 @@ pub unsafe fn build() -> Panels {
         cb
     };
     let (errors_cb, warnings_cb) = (check("Errors"), check("Warnings"));
-    let (win, status) = list_window("nav_problems", "Problems", (560, 240), &[top], list);
+    let (win, status) = list_window("problems", "Problems", (560, 240), &[top], list);
     connect_window_keys(&win, list, true);
     let problems = Panel { win, list, status };
 
@@ -74,18 +74,18 @@ pub unsafe fn build() -> Panels {
     let outline_entry = gtk_entry_new();
     gtk_entry_set_placeholder_text(outline_entry, cstr("Filter symbols...").as_ptr());
     on_click(outline_entry, "changed", on_filter, std::ptr::null_mut());
-    let (win, status) = list_window("nav_outline", "Outline", (340, 420), &[outline_entry], list);
+    let (win, status) = list_window("outline", "Outline", (340, 420), &[outline_entry], list);
     connect_window_keys(&win, list, true);
     let outline = Panel { win, list, status };
 
     let list = List::new(go, no_toggle);
-    let (win, status) = list_window("nav_results", "References", (560, 300), &[], list);
+    let (win, status) = list_window("results", "References", (560, 300), &[], list);
     connect_window_keys(&win, list, true);
     let results = Panel { win, list, status };
 
     let list = List::new(go, no_toggle);
     let buttons = bar();
-    let (win, status) = list_window("nav_preview", "Preview Changes", (620, 360), &[], list);
+    let (win, status) = list_window("preview", "Preview Changes", (620, 360), &[], list);
     let (ok, cancel) = (new_button("Apply"), new_button("Cancel"));
     on_click(ok, "clicked", on_apply, std::ptr::null_mut());
     on_click(cancel, "clicked", on_cancel, std::ptr::null_mut());

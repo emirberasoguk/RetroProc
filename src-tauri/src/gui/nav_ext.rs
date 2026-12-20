@@ -92,9 +92,14 @@ pub fn title_of(key: &str, app: &NativeGuiApp) -> String {
     std::path::Path::new(key).file_name().map_or(key.to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-/// A window of this module was opened, closed or minimised.
+/// A window of this module was opened, closed or minimised. The taskbar is rebuilt from the main
+/// loop, since most windows open while the app is borrowed.
 pub fn windows_changed() {
-    crate::gui::on_window_state_changed();
+    unsafe extern "C" fn refresh(_d: gpointer) -> gboolean {
+        crate::gui::on_window_state_changed();
+        GFALSE
+    }
+    unsafe { g_idle_add(refresh, std::ptr::null_mut()) };
 }
 
 pub unsafe fn init(app: &mut NativeGuiApp) {
