@@ -465,6 +465,13 @@ unsafe fn references_answered(app: &mut NativeGuiApp, word: &str, res: Option<Va
         files.push((path, name, t, hits));
     }
     let total: usize = files.iter().map(|f| f.3.len()).sum();
+    let status = crate::i18n::tf("{} references to \"{}\"", &[&total.to_string(), word]);
+    // Uses in this file are marked in the editor; the list opens for other files, or when asked twice.
+    let first = crate::gui::nav_rename::flash(app, word);
+    if first && files[1..].iter().all(|f| f.3.is_empty()) {
+        say(app, &status);
+        return;
+    }
     let mut rows = Vec::new();
     for (key, name, t, hits) in files.iter().filter(|f| !f.3.is_empty()) {
         let lines: Vec<&str> = t.split('\n').collect();
@@ -480,7 +487,6 @@ unsafe fn references_answered(app: &mut NativeGuiApp, word: &str, res: Option<Va
             });
         }
     }
-    let status = crate::i18n::tf("{} references to \"{}\"", &[&total.to_string(), word]);
     nav_panels::show_results(app, "References", rows, &status);
 }
 

@@ -1,13 +1,16 @@
-//! F2: renames every use of a name in the editor itself, while the user types.
+//! Uses of a name, marked in the editor itself: Shift+F12 shows them for a few seconds, F2 renames
+//! them all while the user types.
 
 use crate::asm_scan;
 use crate::gui::frm_main;
 use crate::gui::gtk_ffi::*;
 use crate::gui::nav_gtk::*;
 use crate::gui::{nav_complete, with_app_mut, NativeGuiApp};
+use std::cell::Cell;
 
 pub const TAG: &str = "name_use";
 pub const COLOUR: &str = "#9CCBFF";
+const FLASH_MS: u32 = 3000;
 
 const ENTER: u32 = 0xFF0D;
 const KP_ENTER: u32 = 0xFF8D;
@@ -19,6 +22,8 @@ type Spots = Vec<(usize, usize)>;
 #[derive(Default)]
 pub struct State {
     live: Option<Rename>,
+    /// Marked by Shift+F12: the text it was for, the name and its uses.
+    flash: Option<(String, String, Spots)>,
 }
 
 struct Rename {
@@ -36,6 +41,11 @@ struct Rename {
     now: String,
     /// The undo step that holds the rename.
     revision: Option<usize>,
+}
+
+thread_local! {
+    /// Number of the last flash, so an older timer does not end a newer one.
+    static FLASH: Cell<usize> = const { Cell::new(0) };
 }
 
 /// `text` with every spot replaced by `name`, and where the spots are then.
@@ -97,12 +107,47 @@ pub unsafe fn after_check(app: &mut NativeGuiApp) {
     if st.live.as_ref().is_some_and(|r| r.tab != id || r.now != text) {
         st.live = None;
     }
-    let spots = match &st.live {
-        Some(r) => replaced(&r.base, &r.spots, &r.name.iter().collect::<String>()).1,
-        None => Vec::new(),
+    if st.flash.as_ref().is_some_and(|f| f.0 != text) {
+        st.flash = None;
+    }
+    let spots = match (&st.live, &st.flash) {
+        (Some(r), _) => replaced(&r.base, &r.spots, &r.name.iter().collect::<String>()).1,
+        (None, Some(f)) => f.2.clone(),
+        _ => Vec::new(),
     };
     mark(app, &spots);
 }
+
+// ---- Shift+F12 ----
+
+/// Marks the uses of `word` for a few seconds. False when they are marked already.
+pub unsafe fn flash(app: &mut NativeGuiApp, word: &str) -> bool {
+    let text = app.main_win.tabs.active().text();
+    if app.nav_ext.names.flash.as_ref().is_some_and(|f| f.0 == text && f.1.eq_ignore_ascii_case(word)) {
+        return false;
+    }
+    let spots = spots(&text, word);
+    mark(app, &spots);
+    app.nav_ext.names.flash = Some((text, word.to_string(), spots));
+    let n = FLASH.with(|f| {
+        f.set(f.get() + 1);
+        f.get()
+    });
+    g_timeout_add(FLASH_MS, on_flash_end, n as gpointer);
+    true
+}
+
+unsafe extern "C" fn on_flash_end(n: gpointer) -> gboolean {
+    if FLASH.with(|f| f.get()) == n as usize {
+        with_app_mut(|app| {
+            app.nav_ext.names.flash = None;
+            after_check(app);
+        });
+    }
+    GFALSE
+}
+
+// ---- F2 ----
 
 /// Starts renaming the name at the cursor, with the whole name selected.
 pub unsafe fn start(app: &mut NativeGuiApp) {
@@ -121,6 +166,7 @@ pub unsafe fn start(app: &mut NativeGuiApp) {
     // Undo puts the cursor back here.
     app.main_win.tabs.active_mut().selection = emu8086_editor::Selection::point(cursor);
     let name: Vec<char> = word.chars().collect();
+    app.nav_ext.names.flash = None;
     app.nav_ext.names.live =
         Some(Rename { tab: id, word, now: base.clone(), base, spots, at, sel: (0, name.len()), name, revision: None });
     show(app);
