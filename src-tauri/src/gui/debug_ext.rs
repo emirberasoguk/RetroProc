@@ -1007,7 +1007,6 @@ pub unsafe fn run(id: &str) -> bool {
             if app.running {
                 app.stop_running();
                 app.refresh_all();
-                set_label_text(app.main_win.status_lbl, "Paused");
             }
         }),
         "debug.stop" => with_app_mut(|app| {

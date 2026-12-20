@@ -515,6 +515,9 @@ impl NativeGuiApp {
     }
 
     pub unsafe fn stop_running(&mut self) {
+        if self.running {
+            set_label_text(self.main_win.status_lbl, "Paused");
+        }
         self.running = false;
         self.resume_after_key = false;
         self.pending_goal = None;

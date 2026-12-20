@@ -12,6 +12,7 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Toggle Breakpoint", "Kesme Noktası Koy/Kaldır"),
     ("Conditional Breakpoint...", "Koşullu Kesme Noktası..."),
     ("Watches and Breakpoints", "İzleme ve Kesme Noktaları"),
+    ("debug_panel", "izleme"),
     ("Breakpoint margin in the editor", "Editörde kesme noktası kenarı"),
     ("Machine code bytes in Disassembly", "Disassembly içinde makine kodu baytları"),
     ("Reopen the windows of the last session", "Son oturumun pencerelerini yeniden aç"),
