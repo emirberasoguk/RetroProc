@@ -1,7 +1,8 @@
-//! Source formatter: columns, spacing and one letter case.
+//! Source formatter: columns, spacing, one letter case, labels on their own line and an empty
+//! line around procedures.
 //!
 //! Only white space and the case of names change, never text in quotes, so the program assembles
-//! to the same bytes. Lines are never added, removed or joined: line numbers stay valid.
+//! to the same bytes. `format` keeps every line where it is; `tidy` also adds and removes lines.
 
 use std::collections::HashMap;
 
@@ -74,6 +75,114 @@ impl Regions {
         self.ended = word(code).eq_ignore_ascii_case("END") && !code[3..].trim_start().starts_with(':');
         false
     }
+}
+
+/// The formatted program. Each item holds the new lines for one old line: none when it was an
+/// extra empty line, more when a label or an empty line was split off in front of it.
+pub fn tidy(src: &str, indent: usize) -> Vec<Vec<String>> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Blank,
+        Comment,
+        /// PROC, MACRO or SEGMENT
+        Open,
+        Close,
+        Code,
+        Raw,
+    }
+    let old: Vec<&str> = src.split('\n').collect();
+    let cr = if src.contains("\r\n") { "\r" } else { "" };
+    let mut regions = Regions::default();
+    let kinds: Vec<Kind> = old
+        .iter()
+        .map(|line| {
+            let code = strip_comments(line).trim();
+            if regions.raw(line) {
+                Kind::Raw
+            } else if code.is_empty() {
+                if line.trim().is_empty() { Kind::Blank } else { Kind::Comment }
+            } else {
+                let first = word(code);
+                let second = word(code[first.len()..].trim_start());
+                let is = |list: &[&str]| list.iter().any(|w| w.eq_ignore_ascii_case(first) || w.eq_ignore_ascii_case(second));
+                if is(&["PROC", "MACRO", "SEGMENT"]) {
+                    Kind::Open
+                } else if is(&["ENDP", "ENDM", "ENDS"]) {
+                    Kind::Close
+                } else {
+                    Kind::Code
+                }
+            }
+        })
+        .collect();
+    if kinds.iter().all(|k| *k == Kind::Blank) {
+        return old.iter().map(|l| vec![l.to_string()]).collect();
+    }
+
+    let mut groups: Vec<Vec<String>> = Vec::with_capacity(old.len());
+    // The line before the current one in the result, and the last one that is not a comment.
+    let (mut above, mut above_code) = (Kind::Blank, Kind::Blank);
+    for (i, line) in old.iter().enumerate() {
+        let kind = kinds[i];
+        if kind == Kind::Blank {
+            groups.push(if above == Kind::Blank { vec![] } else { vec![line.to_string()] });
+            above = Kind::Blank;
+            continue;
+        }
+        // Comments right above a procedure belong to it.
+        let heads = kinds[i..].iter().find(|k| **k != Kind::Comment).copied().unwrap_or(Kind::Blank);
+        let starts_block = heads == Kind::Open && above != Kind::Comment && above_code != Kind::Open;
+        let follows_block = above == Kind::Close && kind != Kind::Close;
+        let mut group = Vec::new();
+        if kind != Kind::Raw && above != Kind::Blank && (starts_block || follows_block) {
+            group.push(cr.to_string());
+        }
+        if kind == Kind::Code {
+            split_labels(line, cr, &mut group);
+        } else {
+            group.push(line.to_string());
+        }
+        groups.push(group);
+        above = kind;
+        if kind != Kind::Comment {
+            above_code = kind;
+        }
+    }
+
+    let all: Vec<&str> = groups.iter().flatten().map(String::as_str).collect();
+    let done = format(&all.join("\n"), indent);
+    let mut done = done.split('\n');
+    for line in groups.iter_mut().flatten() {
+        *line = done.next().unwrap_or_default().to_string();
+    }
+    groups
+}
+
+/// The text of the lines from `tidy`.
+pub fn join(lines: &[Vec<String>]) -> String {
+    lines.iter().flatten().map(String::as_str).collect::<Vec<_>>().join("\n")
+}
+
+/// `start: mov ax, 5` becomes two lines; data stays behind its label.
+fn split_labels(line: &str, cr: &str, out: &mut Vec<String>) {
+    let mut line = line.to_string();
+    while let Some(code) = squash(strip_comments(&line).trim()) {
+        let label = word(&code);
+        let Some(rest) = code[label.len()..].trim_start().strip_prefix(':').map(str::trim_start) else { break };
+        let first = word(rest);
+        let second = word(rest[first.len()..].trim_start());
+        let stays = |w: &str| {
+            [DATA, AFTER_NAME, &["EQU"]].iter().any(|list| list.iter().any(|x| x.eq_ignore_ascii_case(w)))
+        };
+        if label.is_empty() || first.is_empty() || is_segment(label) || stays(first) || stays(second) {
+            break;
+        }
+        let Some(colon) = line.find(':') else { break };
+        out.push(format!("{}{cr}", &line[..=colon]));
+        // Padded, so that a comment keeps its column.
+        line = format!("{:1$}{2}", "", line[..=colon].chars().count(), &line[colon + 1..]);
+    }
+    out.push(line);
 }
 
 fn is_segment(w: &str) -> bool {
@@ -462,6 +571,72 @@ f endp
         let src = src.replace("                ; goes on", "                  ; goes on");
         assert_eq!(format(&src, 4), want);
         assert_eq!(format(want, 4), want);
+    }
+
+    #[test]
+    fn tidies_a_messy_program() {
+        let src = "
+
+
+ORG 100h
+Basla:MOV Ax,5
+ mov  es : [ di + 2 ] ,al
+Call TOPLA
+
+
+ret
+;adds
+;two numbers
+Topla PROC
+a:b: add aX,bx;sum
+;harf
+ mov dl , 'A  b'
+cmp Sayi,0AH
+jne BASLA
+ret
+topla ENDP
+;veri
+sayi DB 3 DUP ( 0 ) , 'Mov  AX'
+
+";
+        let want = "\
+org 100h
+Basla:
+    mov     ax, 5
+    mov     es:[di+2], al
+    call    Topla
+
+    ret
+
+; adds
+; two numbers
+Topla proc
+a:
+b:
+    add     ax, bx  ; sum
+    ; harf
+    mov     dl, 'A  b'
+    cmp     sayi, 0AH
+    jne     Basla
+    ret
+Topla endp
+
+; veri
+sayi db 3 dup(0), 'Mov  AX'
+";
+        assert_eq!(join(&tidy(src, 4)), want);
+        assert_eq!(join(&tidy(want, 4)), want);
+        assert_eq!(assemble(src).binary, assemble(want).binary);
+        let upper = join(&tidy("ORG 100H\nMOV AX,[BX]\nmov bl,1\nRET", 4));
+        assert_eq!(upper, "ORG 100H\n    MOV     AX, [BX]\n    MOV     BL, 1\n    RET");
+        // Blocks that touch or enclose each other.
+        let nested = "code segment\nf proc\nret\nf endp\ncode ends\nend f\n\n\nleft  alone";
+        assert_eq!(
+            join(&tidy(nested, 4)),
+            "code segment\nf proc\n    ret\nf endp\ncode ends\n\nend f\n\n\nleft  alone"
+        );
+        assert_eq!(join(&tidy("a: ret\r\n\r\n\r\nnop\r\n", 4)), "a:\r\n    ret\r\n\r\n    nop\r\n");
+        assert_eq!(join(&tidy("\n\n", 4)), "\n\n");
     }
 
     #[test]

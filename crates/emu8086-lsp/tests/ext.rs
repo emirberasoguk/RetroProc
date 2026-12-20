@@ -60,6 +60,29 @@ fn formatting_sends_only_changed_lines() {
 }
 
 #[test]
+fn formatting_adds_and_removes_lines() {
+    let text = "\n\norg 100h\nstart:MOV ax,1\n\n\n\nret\nf proc\nret\nf endp\n\n\n";
+    let (mut store, uri) = open(text);
+    let options = json!({"tabSize": 4, "insertSpaces": true});
+    let all = ask(&mut store, "textDocument/formatting", json!({"textDocument": {"uri": uri}, "options": options}));
+    // All ASCII, so columns are bytes.
+    let at = |p: &Value| {
+        let line = p["line"].as_u64().unwrap() as usize;
+        let start: usize = text.split('\n').take(line).map(|l| l.len() + 1).sum();
+        start + p["character"].as_u64().unwrap() as usize
+    };
+    let mut done = text.to_string();
+    let mut limit = text.len();
+    for e in all.as_array().unwrap().iter().rev() {
+        let (a, b) = (at(&e["range"]["start"]), at(&e["range"]["end"]));
+        assert!(a <= b && b <= limit, "edits overlap");
+        done.replace_range(a..b, e["newText"].as_str().unwrap());
+        limit = a;
+    }
+    assert_eq!(done, "org 100h\nstart:\n    mov     ax, 1\n\n    ret\n\nf proc\n    ret\nf endp\n");
+}
+
+#[test]
 fn signature_help_marks_the_operand() {
     let (mut store, uri) = open("org 100h\nmov ds, ");
     let at = |c| json!({"textDocument": {"uri": uri}, "position": {"line": 1, "character": c}});

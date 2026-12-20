@@ -1,7 +1,7 @@
 //! Checks over a folder of real student programs. The programs are not part of this repository;
 //! run with `EMU8086_CORPUS=<folder> cargo test -p emu8086-native --test corpus -- --ignored --nocapture`.
 
-use emu8086_core::{assembler::assemble, format::format, lint::lint};
+use emu8086_core::{assembler::assemble, format::{format, join, tidy}, lint::lint};
 use std::path::{Path, PathBuf};
 
 fn asm_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -50,6 +50,12 @@ fn format_corpus() {
         let done = format(src, 4);
         assert_eq!(format(&done, 4), done, "not stable: {}", path.display());
         assert_eq!(done.split('\n').count(), src.split('\n').count());
+        let full = join(&tidy(src, 4));
+        assert_eq!(join(&tidy(&full, 4)), full, "not stable: {}", path.display());
+        if let Some(dir) = std::env::var_os("EMU8086_FORMATTED") {
+            std::fs::write(Path::new(&dir).join(path.file_name().unwrap()), &full).unwrap();
+        }
+        assert_eq!(assemble(src).binary, assemble(&full).binary, "{}", path.display());
         let (a, b) = (assemble(src), assemble(&done));
         assert!(a.ok == b.ok && a.binary == b.binary && a.symbol_text == b.symbol_text, "{}", path.display());
     }

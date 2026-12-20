@@ -79,7 +79,12 @@ fn format_edits(
     options: &FormattingOptions,
     encoding: PositionEncoding,
 ) -> Vec<TextEdit> {
-    let done = format::format(&doc.text, (options.tab_size as usize).clamp(1, 16));
+    let indent = (options.tab_size as usize).clamp(1, 16);
+    // A selection keeps its lines; the whole document may also gain and lose some.
+    let done: Vec<Vec<String>> = match range {
+        None => format::tidy(&doc.text, indent),
+        Some(_) => format::format(&doc.text, indent).split('\n').map(|l| vec![l.to_string()]).collect(),
+    };
     let wanted = |i: usize| match range {
         None => true,
         // A selection that ends at the start of a line does not include that line.
@@ -88,20 +93,31 @@ fn format_edits(
             i >= r.start.line && (i < r.end.line || (i == r.end.line && (r.end.character > 0 || r.start.line == i)))
         }
     };
-    doc.text
-        .split('\n')
-        .zip(done.split('\n'))
-        .enumerate()
-        .filter(|(i, (old, new))| old != new && wanted(*i))
-        .map(|(i, (old, new))| {
-            let old = old.strip_suffix('\r').unwrap_or(old);
-            let end = byte_col_to_lsp_col(old, old.len(), encoding);
-            TextEdit {
-                range: Range::new(Position::new(i as u32, 0), Position::new(i as u32, end)),
-                new_text: new.strip_suffix('\r').unwrap_or(new).to_string(),
-            }
-        })
-        .collect()
+    let end_of = |line: &str| {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        byte_col_to_lsp_col(line, line.len(), encoding)
+    };
+    let mut edits = Vec::new();
+    let mut above: Option<&str> = None;
+    let mut kept = false;
+    for (i, (old, new)) in doc.text.split('\n').zip(&done).enumerate() {
+        let line = i as u32;
+        let new_text = new.join("\n");
+        if new.is_empty() {
+            // With the line break in front of it, or behind it at the top of the file.
+            let range = match above.filter(|_| kept) {
+                Some(a) => Range::new(Position::new(line - 1, end_of(a)), Position::new(line, end_of(old))),
+                None => Range::new(Position::new(line, 0), Position::new(line + 1, 0)),
+            };
+            edits.push(TextEdit { range, new_text });
+        } else if new_text != old && wanted(i) {
+            let range = Range::new(Position::new(line, 0), Position::new(line, end_of(old)));
+            edits.push(TextEdit { range, new_text: new_text.strip_suffix('\r').unwrap_or(&new_text).to_string() });
+        }
+        kept |= !new.is_empty();
+        above = Some(old);
+    }
+    edits
 }
 
 fn line_before<'a>(text: &'a str, pos: Position, encoding: PositionEncoding) -> &'a str {

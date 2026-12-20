@@ -24,7 +24,7 @@ const MODIFIERS: u32 = 1 | 4 | 8;
 pub unsafe fn format_document() {
     with_app_mut(|app| {
         let src = get_text_view_text(app.main_win.editor_tv);
-        let done = format::format(&src, app.main_win.settings.tab_size.clamp(1, 16) as usize);
+        let done = format::join(&format::tidy(&src, app.main_win.settings.tab_size.clamp(1, 16) as usize));
         if done == src {
             set_label_text(app.main_win.status_lbl, &t("The code is already formatted."));
             return;
@@ -39,23 +39,20 @@ pub unsafe fn format_document() {
     });
 }
 
-/// The same place in the formatted text: same line, behind as many visible characters.
+/// The same place in the formatted text: behind as many visible characters, or in front of the
+/// line that the cursor was in front of.
 fn moved_cursor(old: &str, new: &str, cursor: usize) -> usize {
-    let before: String = old.chars().take(cursor).collect();
-    let line = before.matches('\n').count();
-    let visible = before.rsplit('\n').next().unwrap_or("").chars().filter(|c| !c.is_whitespace()).count();
-    let start: usize = new.split('\n').take(line).map(|l| l.chars().count() + 1).sum();
-    let text = new.split('\n').nth(line).unwrap_or("");
-    let mut seen = 0;
-    let column = text
-        .chars()
-        .take_while(|c| {
-            let go_on = seen < visible;
-            seen += !c.is_whitespace() as usize;
-            go_on
-        })
-        .count();
-    start + column
+    let before: Vec<char> = old.chars().take(cursor).collect();
+    let visible = before.iter().filter(|c| !c.is_whitespace()).count();
+    let at_start = before.iter().rev().take_while(|c| **c != '\n').all(|c| c.is_whitespace());
+    let new: Vec<char> = new.chars().collect();
+    let mut places = new.iter().enumerate().filter(|(_, c)| !c.is_whitespace()).map(|(i, _)| i);
+    if at_start {
+        let next = places.nth(visible).unwrap_or(new.len());
+        next - new[..next].iter().rev().take_while(|c| **c != '\n').count()
+    } else {
+        places.nth(visible - 1).map_or(new.len(), |i| i + 1)
+    }
 }
 
 // ---- Snippets ----
@@ -495,7 +492,7 @@ mod tests {
     #[test]
     fn cursor_stays_behind_the_same_text() {
         let old = "org 100h\nmov ax,5;ğ x\nret";
-        let new = format::format(old, 4);
+        let new = format::join(&format::tidy(old, 4));
         let at = |needle: &str, text: &str| text[..text.find(needle).unwrap()].chars().count();
         for needle in ["ax,", ",5", "5", "ğ", "x\n"] {
             let moved = moved_cursor(old, &new, at(needle, old));

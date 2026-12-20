@@ -150,6 +150,16 @@ fn steps(dir: &Path) -> Result<(), String> {
     check("undo takes the reload back", text() == outside)?;
     command("edit.redo");
 
+    let before = text();
+    type_at_end("\nson:MOV Ax , [ BX ]\n\n\n\n");
+    let messy = text();
+    command("asm.format");
+    check("format writes tidy code", text().contains("\nson:\n    mov     ax, [bx]\n") && text() != messy)?;
+    command("edit.undo");
+    check("one undo takes the format back", text() == messy)?;
+    command("edit.undo");
+    check("and the next one the typing", text() == before)?;
+
     const NAMES: &str = "org 100h\ncall topla\njmp son\ntopla proc\nret\ntopla endp\nson: ret\n";
     std::fs::write(&file, NAMES).map_err(|e| e.to_string())?;
     open(&file);
