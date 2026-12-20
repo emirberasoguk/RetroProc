@@ -923,7 +923,7 @@ impl MainWindow {
             self.zoom_btn,
             cstr(&format!("{}%", self.settings.zoom_percent)).as_ptr(),
         );
-        gtk_widget_queue_draw(self.editor_tv);
+        crate::gui::edit_ext::apply_view(self);
     }
 
     pub unsafe fn active_doc_uri(&self) -> String {

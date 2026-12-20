@@ -155,6 +155,7 @@ pub unsafe fn restore_on_startup() {
             if mw.settings.word_wrap { GTK_WRAP_WORD_CHAR } else { GTK_WRAP_NONE },
         );
     });
+    with_app_mut(|app| crate::gui::edit_ext::apply_keymap(app));
     save_settings();
     if let Some(w) = warning {
         let mut parent = std::ptr::null_mut();
