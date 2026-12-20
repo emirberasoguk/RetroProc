@@ -115,7 +115,7 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Diagnostic information copied. It holds no program text.", "Tanılama bilgisi kopyalandı. İçinde program metni yok."),
     ("Line {}: [warning] {}", "Satır {}: [uyarı] {}"),
     ("The program has errors; this is the last version that assembled.", "Programda hata var; bu, derlenebilen son sürüm."),
-    (".{}, {} bytes | loaded at {} | starts at {} | stack {} | {} symbols", ".{}, {} bayt | yükleme {} | başlangıç {} | yığın {} | {} sembol"),
+    (".{}, {} bytes | loaded at {} | starts at {} | stack {} | {} symbols", ".{}, {} bayt | yükleme {} | başlangıç {} | yığın {} | {} simge"),
     ("Kind", "Tür"),
     ("Bytes", "Baytlar"),
     ("Line", "Satır"),
