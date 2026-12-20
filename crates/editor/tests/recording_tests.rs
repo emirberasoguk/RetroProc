@@ -1,4 +1,4 @@
-use emu8086_editor::{EditKind, EditSource, EditorTab, Origin, Recording, Replay};
+use retroproc_editor::{EditKind, EditSource, EditorTab, Origin, Recording, Replay};
 
 /// Types `text` at the end of the recording, one character every `gap_ms`.
 fn type_text(rec: &mut Recording, text: &str, start_ms: u64, gap_ms: u64) {

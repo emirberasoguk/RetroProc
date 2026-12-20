@@ -5,7 +5,7 @@ use crate::gui::edit_gtk::*;
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
-use emu8086_editor::keymap;
+use retroproc_editor::keymap;
 use std::cell::RefCell;
 
 pub struct KeysWindow {
@@ -211,7 +211,7 @@ unsafe fn set_keys(id: &'static str, keys: Vec<String>) {
     refresh();
 }
 
-unsafe fn assign(id: &'static str, ks: emu8086_editor::KeyStroke) {
+unsafe fn assign(id: &'static str, ks: retroproc_editor::KeyStroke) {
     let mut clash: Vec<(&'static str, String)> = Vec::new();
     with_app(|app| {
         let entries = key_entries(&app.main_win.settings, &app.main_win.commands);
@@ -302,7 +302,7 @@ unsafe extern "C" fn on_export(_w: *mut GtkWidget, _d: gpointer) {
 
 unsafe extern "C" fn on_import(_w: *mut GtkWidget, _d: gpointer) {
     let Some(path) = choose_file(false) else { return };
-    let text = match emu8086_editor::session::read_capped(std::path::Path::new(&path)) {
+    let text = match retroproc_editor::session::read_capped(std::path::Path::new(&path)) {
         Ok(t) => t,
         Err(e) => return show_error_dialog(parent(), "Import Shortcuts", &e),
     };

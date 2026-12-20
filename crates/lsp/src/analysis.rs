@@ -10,7 +10,7 @@ use lsp_types::{
     TextEdit, WorkspaceEdit,
 };
 
-use emu8086_core::asm_scan::{self, SymKind};
+use retroproc_core::asm_scan::{self, SymKind};
 
 use crate::document::{
     byte_col_to_lsp_col, make_range, path_to_uri, position_to_offset, uri_to_path, Document,
@@ -79,7 +79,7 @@ pub fn diagnostics(doc: &mut Document, encoding: PositionEncoding) -> Vec<Diagno
                 severity: Some(severity),
                 code: None,
                 code_description: None,
-                source: Some("emu8086-lsp".to_string()),
+                source: Some("retroproc-lsp".to_string()),
                 message: err.message.clone(),
                 related_information: None,
                 tags: None,

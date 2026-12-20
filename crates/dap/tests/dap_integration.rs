@@ -1,4 +1,4 @@
-//! Talks to the real `emu8086-dap` process, over its pipes and over TCP.
+//! Talks to the real `retroproc-dap` process, over its pipes and over TCP.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream, UdpSocket};
@@ -35,7 +35,7 @@ struct Server(Child);
 
 impl Server {
     fn start(args: &[&str]) -> Self {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_emu8086-dap"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_retroproc-dap"));
         cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
         Server(cmd.spawn().unwrap())
     }
@@ -151,7 +151,7 @@ impl Client {
     }
 
     fn launch(&mut self, mut args: Value, breakpoints: Value) -> Value {
-        self.ok("initialize", json!({ "adapterID": "emu8086" }));
+        self.ok("initialize", json!({ "adapterID": "retroproc" }));
         let source = json!({ "path": args["program"] });
         args["cwd"] = args["cwd"].as_str().unwrap_or("").into();
         self.ok("launch", args);

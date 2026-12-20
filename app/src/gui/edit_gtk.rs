@@ -2,7 +2,7 @@
 //! Kept out of `gtk_ffi.rs`, which is shared.
 
 use crate::gui::gtk_ffi::*;
-use emu8086_editor::CursorStyle;
+use retroproc_editor::CursorStyle;
 use libc::{c_char, c_double, c_int, c_uint};
 use std::cell::{Cell, RefCell};
 

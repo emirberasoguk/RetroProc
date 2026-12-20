@@ -7,7 +7,7 @@
 use crate::gui::gtk_ffi::*;
 use crate::gui::nav_gtk::line_at;
 use crate::gui::{with_app_mut, NativeGuiApp};
-use emu8086_editor::lsp_client::{char_to_utf16, path_to_uri, LspCall, LspClient};
+use retroproc_editor::lsp_client::{char_to_utf16, path_to_uri, LspCall, LspClient};
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};

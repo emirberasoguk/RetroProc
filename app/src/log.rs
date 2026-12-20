@@ -1,4 +1,4 @@
-//! A small log file for problem reports: `emu8086.log` in the settings folder.
+//! A small log file for problem reports: `retroproc.log` in the settings folder.
 //!
 //! It never holds program text or file contents, and the home folder is written as `~`, so the
 //! file can be sent to someone else as it is.
@@ -8,13 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A full file moves to `emu8086.log.1`, so at most twice this stays on disk.
+/// A full file moves to `retroproc.log.1`, so at most twice this stays on disk.
 const MAX_BYTES: u64 = 128 * 1024;
 
 static LOCK: Mutex<()> = Mutex::new(());
 
 pub fn path() -> PathBuf {
-    crate::platform::config_dir().join("emu8086.log")
+    crate::platform::config_dir().join("retroproc.log")
 }
 
 /// Adds one line. Problems with the log itself are ignored.
@@ -55,7 +55,7 @@ pub fn system_line() -> String {
 
 /// Text for a problem report: `facts` and the end of the log.
 pub fn report(facts: &[(&str, String)]) -> String {
-    let mut out = format!("emu8086-native {}\n", system_line());
+    let mut out = format!("retroproc {}\n", system_line());
     for (name, value) in facts {
         out.push_str(&format!("{name}: {value}\n"));
     }
@@ -121,13 +121,13 @@ mod tests {
 
     #[test]
     fn size_stays_limited() {
-        let dir = std::env::temp_dir().join(format!("emu8086-log-{}", std::process::id()));
-        let file = dir.join("emu8086.log");
+        let dir = std::env::temp_dir().join(format!("retroproc-log-{}", std::process::id()));
+        let file = dir.join("retroproc.log");
         for i in 0..200 {
             append(&file, &format!("line {i}\nnext"), 1000);
         }
         let sizes =
-            (std::fs::metadata(&file).unwrap().len(), std::fs::metadata(dir.join("emu8086.log.1")).unwrap().len());
+            (std::fs::metadata(&file).unwrap().len(), std::fs::metadata(dir.join("retroproc.log.1")).unwrap().len());
         let last = std::fs::read_to_string(&file).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(sizes.0 < 1100 && sizes.1 < 1100, "{sizes:?}");

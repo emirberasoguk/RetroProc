@@ -8,8 +8,8 @@ use crate::gui::nav_gtk::*;
 use crate::gui::nav_list::{connect_window_keys, list_window, no_toggle, List, Mark, Row};
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app_mut, NativeGuiApp};
-use emu8086_editor::nav::Loc;
-use emu8086_editor::search::{self, Edit};
+use retroproc_editor::nav::Loc;
+use retroproc_editor::search::{self, Edit};
 use std::collections::HashSet;
 
 pub struct Panel {

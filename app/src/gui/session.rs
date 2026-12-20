@@ -3,8 +3,8 @@
 use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_open, read_asm_file, read_asm_file_meta, save_tab};
 use crate::gui::gtk_ffi::*;
 use crate::gui::{with_app, with_app_mut};
-use emu8086_editor::session::{recovery_snapshot, write_atomic};
-use emu8086_editor::{Selection, Session, SessionTab};
+use retroproc_editor::session::{recovery_snapshot, write_atomic};
+use retroproc_editor::{Selection, Session, SessionTab};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
@@ -32,7 +32,7 @@ thread_local! {
 }
 
 /// Writes `settings.json` when the settings changed since it was last written.
-pub fn write_settings(settings: &emu8086_editor::EditorSettings) {
+pub fn write_settings(settings: &retroproc_editor::EditorSettings) {
     let text = settings.to_json_pretty();
     LAST_SETTINGS.with(|last| {
         if *last.borrow() != text {
@@ -56,7 +56,7 @@ fn recovery_path() -> PathBuf {
 pub unsafe fn ask_save_one(parent: *mut GtkWindow, title: &str) -> i32 {
     ask_dialog(
         parent,
-        "emu8086",
+        "RetroProc",
         &format!("Save changes to {title}?"),
         &[("Save", SAVE), ("Don't Save", DISCARD), ("Cancel", GTK_RESPONSE_CANCEL)],
     )
@@ -104,7 +104,7 @@ unsafe fn confirm_unsaved() -> bool {
                 .collect();
             let (choice, ticked) = crate::gui::win95_dialogs::ask_list_dialog(
                 parent,
-                "emu8086",
+                "RetroProc",
                 "Which files should be saved?\n\nChanges in the files without a tick are lost.",
                 &names,
                 &[("Save Selected", SAVE), ("Don't Save Any", DISCARD), ("Cancel", GTK_RESPONSE_CANCEL)],
@@ -147,11 +147,11 @@ unsafe fn finish_quit() {
 /// Brings back the last session's tabs and editor settings, then starts crash recovery.
 pub unsafe fn restore_on_startup() {
     // Oversized files are ignored (the app starts with a fresh session).
-    let session = emu8086_editor::session::read_capped(&session_path())
+    let session = retroproc_editor::session::read_capped(&session_path())
         .ok()
         .and_then(|s| Session::from_json(&s));
     // settings.json wins. Without one, the settings of an older session.json move over.
-    let loaded = emu8086_editor::settings::load_settings_file(&settings_path());
+    let loaded = retroproc_editor::settings::load_settings_file(&settings_path());
     let settings = match (&session, loaded.found) {
         (Some(s), false) => s.settings.clone(),
         _ => loaded.settings.clone(),
@@ -204,7 +204,7 @@ pub unsafe fn restore_on_startup() {
 
 unsafe extern "C" fn on_recovery_prompt(_data: gpointer) -> gboolean {
     let path = recovery_path();
-    let tabs: Vec<SessionTab> = emu8086_editor::session::read_capped(&path)
+    let tabs: Vec<SessionTab> = retroproc_editor::session::read_capped(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
@@ -258,7 +258,7 @@ unsafe extern "C" fn on_recovery_tick(_data: gpointer) -> gboolean {
                 return;
             }
             let path = recovery_path();
-            let ok = if snap.len() as u64 > emu8086_editor::recording::MAX_FILE_BYTES {
+            let ok = if snap.len() as u64 > retroproc_editor::recording::MAX_FILE_BYTES {
                 true // too big to be read back; skip instead of writing a file that is refused
             } else if snap == "[]" {
                 std::fs::remove_file(&path).is_ok() || !path.exists()

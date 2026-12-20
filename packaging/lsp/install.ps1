@@ -10,11 +10,11 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 }
 
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
-$InstallDir = Join-Path $env:LOCALAPPDATA "emu8086-lsp\bin"
+$InstallDir = Join-Path $env:LOCALAPPDATA "retroproc-lsp\bin"
 
 Push-Location $RepoRoot
 try {
-    cargo build -p emu8086-lsp --release
+    cargo build -p retroproc-lsp --release
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
@@ -23,11 +23,11 @@ try {
 }
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-$SourceBin = Join-Path $RepoRoot "target\release\emu8086-lsp.exe"
-$TargetBin = Join-Path $InstallDir "emu8086-lsp.exe"
+$SourceBin = Join-Path $RepoRoot "target\release\retroproc-lsp.exe"
+$TargetBin = Join-Path $InstallDir "retroproc-lsp.exe"
 Copy-Item -Force $SourceBin $TargetBin
 
-Write-Host "Installed emu8086-lsp.exe to $TargetBin"
+Write-Host "Installed retroproc-lsp.exe to $TargetBin"
 
 if ($AddToPath) {
     $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")

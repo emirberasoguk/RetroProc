@@ -280,7 +280,7 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "emu8086_search_course",
-        "description": "Search bundled 8086/emu8086 technical reference notes and optional local study notes (configured via EMU8086_NOTES_DIR).",
+        "description": "Search bundled 8086/emu8086 technical reference notes and optional local study notes (configured via RETROPROC_NOTES_DIR).",
         "inputSchema": {
             "type": "object",
             "properties": {

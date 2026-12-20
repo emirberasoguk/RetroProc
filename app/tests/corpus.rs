@@ -1,7 +1,7 @@
 //! Checks over a folder of real student programs. The programs are not part of this repository;
-//! run with `EMU8086_CORPUS=<folder> cargo test -p emu8086-native --test corpus -- --ignored --nocapture`.
+//! run with `RETROPROC_CORPUS=<folder> cargo test -p retroproc --test corpus -- --ignored --nocapture`.
 
-use emu8086_core::{assembler::assemble, format::{format, join, tidy}, lint::lint};
+use retroproc_core::{assembler::assemble, format::{format, join, tidy}, lint::lint};
 use std::path::{Path, PathBuf};
 
 fn asm_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -16,7 +16,7 @@ fn asm_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn corpus() -> Vec<(PathBuf, String)> {
-    let Some(dir) = std::env::var_os("EMU8086_CORPUS") else {
+    let Some(dir) = std::env::var_os("RETROPROC_CORPUS") else {
         return Vec::new();
     };
     let mut files = Vec::new();
@@ -26,7 +26,7 @@ fn corpus() -> Vec<(PathBuf, String)> {
 }
 
 #[test]
-#[ignore = "needs EMU8086_CORPUS"]
+#[ignore = "needs RETROPROC_CORPUS"]
 fn lint_corpus() {
     let files = corpus();
     let (mut ok, mut warned) = (0, 0);
@@ -43,7 +43,7 @@ fn lint_corpus() {
 }
 
 #[test]
-#[ignore = "needs EMU8086_CORPUS"]
+#[ignore = "needs RETROPROC_CORPUS"]
 fn format_corpus() {
     let files = corpus();
     for (path, src) in &files {

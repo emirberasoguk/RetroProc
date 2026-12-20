@@ -116,20 +116,28 @@ pub const fn is_primary_mod(gdk_state: u32) -> bool {
 }
 
 pub fn config_dir() -> PathBuf {
+    let dir = config_dir_at();
+    if std::env::var_os("RETROPROC_CONFIG_DIR").is_none() {
+        move_old_dir(&dir);
+    }
+    dir
+}
+
+fn config_dir_at() -> PathBuf {
     // Separate settings for side-by-side test installs (see install-test.sh).
-    if let Some(p) = std::env::var_os("EMU8086_CONFIG_DIR").filter(|p| !p.is_empty()) {
+    if let Some(p) = std::env::var_os("RETROPROC_CONFIG_DIR").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);
     }
     #[cfg(target_os = "windows")]
     {
         if let Some(p) = std::env::var_os("APPDATA") {
-            return PathBuf::from(p).join("emu8086-native");
+            return PathBuf::from(p).join("retroproc");
         }
         if let Some(p) = std::env::var_os("USERPROFILE") {
             return PathBuf::from(p)
                 .join("AppData")
                 .join("Roaming")
-                .join("emu8086-native");
+                .join("retroproc");
         }
     }
     #[cfg(target_os = "macos")]
@@ -138,28 +146,45 @@ pub fn config_dir() -> PathBuf {
             return PathBuf::from(p)
                 .join("Library")
                 .join("Application Support")
-                .join("emu8086-native");
+                .join("retroproc");
         }
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
         if let Some(p) = std::env::var_os("XDG_CONFIG_HOME") {
             if !p.is_empty() {
-                return PathBuf::from(p).join("emu8086-native");
+                return PathBuf::from(p).join("retroproc");
             }
         }
         if let Some(p) = std::env::var_os("HOME") {
-            return PathBuf::from(p).join(".config").join("emu8086-native");
+            return PathBuf::from(p).join(".config").join("retroproc");
         }
     }
-    std::env::temp_dir().join("emu8086-native-config")
+    std::env::temp_dir().join("retroproc-config")
 }
 
 pub fn data_dir() -> PathBuf {
+    let dir = data_dir_at();
+    move_old_dir(&dir);
+    dir
+}
+
+/// Versions before the RetroProc name kept settings and data in an `emu8086-native` folder next to
+/// the new one. Moves it over once, so nothing is lost after the rename.
+fn move_old_dir(dir: &std::path::Path) {
+    if dir.exists() || dir.file_name().is_none_or(|n| n != "retroproc") {
+        return;
+    }
+    if let Some(old) = dir.parent().map(|p| p.join("emu8086-native")).filter(|o| o.is_dir()) {
+        let _ = std::fs::rename(old, dir);
+    }
+}
+
+fn data_dir_at() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         if let Some(p) = std::env::var_os("LOCALAPPDATA") {
-            return PathBuf::from(p).join("emu8086-native");
+            return PathBuf::from(p).join("retroproc");
         }
         return config_dir();
     }
@@ -171,16 +196,16 @@ pub fn data_dir() -> PathBuf {
     {
         if let Some(p) = std::env::var_os("XDG_DATA_HOME") {
             if !p.is_empty() {
-                return PathBuf::from(p).join("emu8086-native");
+                return PathBuf::from(p).join("retroproc");
             }
         }
         if let Some(p) = std::env::var_os("HOME") {
             return PathBuf::from(p)
                 .join(".local")
                 .join("share")
-                .join("emu8086-native");
+                .join("retroproc");
         }
-        std::env::temp_dir().join("emu8086-native-data")
+        std::env::temp_dir().join("retroproc-data")
     }
 }
 
@@ -211,14 +236,14 @@ pub fn candidate_examples_dirs() -> Vec<PathBuf> {
                 parent
                     .join("..")
                     .join("share")
-                    .join("emu8086-native")
+                    .join("retroproc")
                     .join("examples"),
             );
         }
     }
     if cfg!(not(target_os = "windows")) {
-        dirs.push(PathBuf::from("/usr/share/emu8086-native/examples"));
-        dirs.push(PathBuf::from("/usr/local/share/emu8086-native/examples"));
+        dirs.push(PathBuf::from("/usr/share/retroproc/examples"));
+        dirs.push(PathBuf::from("/usr/local/share/retroproc/examples"));
     }
     if let Ok(cwd) = std::env::current_dir() {
         dirs.push(cwd.join("examples"));
@@ -377,5 +402,22 @@ mod tests {
     fn primary_modifier_accepts_ctrl() {
         assert!(is_primary_mod(1 << 2));
         assert!(!is_primary_mod(0));
+    }
+
+    #[test]
+    fn old_emu8086_native_folder_moves_to_retroproc_once() {
+        let root = std::env::temp_dir().join(format!("retroproc-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("emu8086-native")).unwrap();
+        std::fs::write(root.join("emu8086-native").join("config.json"), "{}").unwrap();
+        let new = root.join("retroproc");
+        move_old_dir(&new);
+        assert!(new.join("config.json").exists());
+        assert!(!root.join("emu8086-native").exists());
+        // An existing new folder is never replaced.
+        std::fs::create_dir_all(root.join("emu8086-native")).unwrap();
+        move_old_dir(&new);
+        assert!(root.join("emu8086-native").exists() && new.join("config.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

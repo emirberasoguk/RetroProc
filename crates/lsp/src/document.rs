@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use emu8086_core::assembler::assemble;
-use emu8086_core::types::AssemblerResult;
+use retroproc_core::assembler::assemble;
+use retroproc_core::types::AssemblerResult;
 use lsp_types::{Position, Range, TextDocumentContentChangeEvent, Uri};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

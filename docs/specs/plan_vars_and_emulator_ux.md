@@ -1,8 +1,8 @@
-# `emu8086-native` Vars & Emülatör Pencereleri RE Bulguları ve Geliştirme Planı
+# `retroproc` Vars & Emülatör Pencereleri RE Bulguları ve Geliştirme Planı
 
 > Aşama 1-4 (2026-12-20) sonrası güncel durum `plan_asamalar.md` dosyasında; buradaki işaretler 2026-12-18 tarihli.
 
-Bu doküman, gerçek `emu8086.exe v4.08` ikili dosyası üzerinde yapılan tersine mühendislik (RE) analizini, mevcut `emu8086-native` (`app/src/`) GUI ve assembler denetim bulgularını ve tüm emülatör pencereleri için 2 fazlı geliştirme planını kayıt altına alır.
+Bu doküman, gerçek `emu8086.exe v4.08` ikili dosyası üzerinde yapılan tersine mühendislik (RE) analizini, mevcut `retroproc` (`app/src/`) GUI ve assembler denetim bulgularını ve tüm emülatör pencereleri için 2 fazlı geliştirme planını kayıt altına alır.
 
 > **Durum (18 Aralık 2026, v0.2.0 koduna göre denetlendi):** Faz 1 bitti. Faz 2'de kalanlar 4. bölümde işaretli.
 > `[x]` yapıldı · `[~]` kısmen, eksiği satırda yazıyor · `[ ]` yapılmadı
@@ -49,7 +49,7 @@ Kaynak ikili: `emu8086.exe` (PE32 x86, VB6 native, SHA-256: `dba99f7c8795df28be4
 
 ---
 
-## 2. Plan Yazıldığında Saptanan `emu8086-native` (`app/src/`) Sorunları
+## 2. Plan Yazıldığında Saptanan `retroproc` (`app/src/`) Sorunları
 
 > 7 Aralık 2026 tarihli başlangıç kaydıdır; bugünkü durum değildir. Dosya bağlantılarındaki satır numaraları o günkü koda aittir.
 

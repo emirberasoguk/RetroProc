@@ -1,6 +1,6 @@
-# emu8086-lsp Packaging & Editor Setup
+# retroproc-lsp Packaging & Editor Setup
 
-`emu8086-lsp` is a Language Server Protocol server for 8086 / emu8086 assembly.
+`retroproc-lsp` is a Language Server Protocol server for 8086 / emu8086 assembly.
 
 ## Installation
 
@@ -14,12 +14,12 @@ Download the archive for your platform from GitHub Releases:
 ```bash
 ./packaging/lsp/install.sh
 # Or install a downloaded binary:
-./packaging/lsp/install.sh --bin /path/to/emu8086-lsp
+./packaging/lsp/install.sh --bin /path/to/retroproc-lsp
 ```
 
 ### Windows (PowerShell)
 ```powershell
-.\packaging\emu8086-lsp\install.ps1 -AddToPath
+.\packaging\retroproc-lsp\install.ps1 -AddToPath
 ```
 
 ### Distro Packages
@@ -30,41 +30,41 @@ Download the archive for your platform from GitHub Releases:
 - **Debian / Ubuntu / Mint:**
   ```bash
   ./packaging/lsp/deb/build-deb.sh
-  sudo apt install ./emu8086-lsp_*.deb
+  sudo apt install ./retroproc-lsp_*.deb
   ```
 - **Fedora / RHEL / openSUSE:**
-  Use `packaging/lsp/rpm/emu8086-lsp.spec` with `rpmbuild -ba`.
+  Use `packaging/lsp/rpm/retroproc-lsp.spec` with `rpmbuild -ba`.
 
 ---
 
 ## Editor Integration
 
 ### VS Code
-See [`packaging/vscode`](../emu8086-vscode/README.md).
+See [`packaging/vscode`](../retroproc-vscode/README.md).
 
 ### Neovim (0.11+ & `nvim-lspconfig`)
-Copy `packaging/lsp/nvim/emu8086_lsp.lua` to `~/.config/nvim/plugin/emu8086_lsp.lua`.
+Copy `packaging/lsp/nvim/retroproc_lsp.lua` to `~/.config/nvim/plugin/retroproc_lsp.lua`.
 
 ### Helix (`~/.config/helix/languages.toml`)
 ```toml
-[language-server.emu8086-lsp]
-command = "emu8086-lsp"
+[language-server.retroproc-lsp]
+command = "retroproc-lsp"
 args = ["--stdio"]
 
 [[language]]
 name = "emu8086"
 scope = "source.asm"
 file-types = ["asm", "inc"]
-language-servers = ["emu8086-lsp"]
+language-servers = ["retroproc-lsp"]
 ```
 
 ### Zed (`~/.config/zed/settings.json`)
 ```json
 {
   "lsp": {
-    "emu8086-lsp": {
+    "retroproc-lsp": {
       "binary": {
-        "path": "emu8086-lsp",
+        "path": "retroproc-lsp",
         "arguments": ["--stdio"]
       }
     }
@@ -73,4 +73,4 @@ language-servers = ["emu8086-lsp"]
 ```
 
 ### VS Code
-Configure any generic LSP client extension to launch `emu8086-lsp --stdio` for `.asm` and `.inc` files.
+Configure any generic LSP client extension to launch `retroproc-lsp --stdio` for `.asm` and `.inc` files.

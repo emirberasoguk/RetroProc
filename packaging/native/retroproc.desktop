@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=RetroProc
+Comment=Retro microprocessor assembler, emulator and IDE (8086, emu8086 v4.08 compatible)
+Exec=retroproc
+Icon=retroproc
+Terminal=false
+Type=Application
+Categories=Development;IDE;
+Keywords=retroproc;8086;assembly;emulator;microprocessor;emu8086;

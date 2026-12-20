@@ -73,7 +73,7 @@ The Intel 8086 is a 16-bit microprocessor with a 20-bit address bus (1 MB RAM).
 
 Physical Address = (Segment * 16) + Offset  (e.g. 0700:0100 -> 07100h)
 
-## Quick Workflow in emu8086
+## Quick Workflow in RetroProc
   1. Write code or click New to pick COM / EXE / BIN / BOOT template.
   2. Click Emulate (or Compile) to assemble and open the emulator.
   3. Use Step, Step Back, Run, or click a line to toggle a red breakpoint.",
@@ -1551,7 +1551,7 @@ impl HelpWindow {
     pub unsafe fn new(on_state_change: fn()) -> Self {
         let win = Win95Window::new(
             "help",
-            "emu8086 Help & 8086 Reference",
+            "RetroProc Help & 8086 Reference",
             840,
             560,
             false,
@@ -1637,7 +1637,7 @@ impl HelpWindow {
 
         // 3. Status bar
         let status_lbl = new_label(&format!(
-            "emu8086-native v{} Built-in Reference | Press F1 in Editor for context help",
+            "RetroProc v{} Built-in Reference | Press F1 in Editor for context help",
             env!("CARGO_PKG_VERSION")
         ));
         add_class(status_lbl, "win95-status");

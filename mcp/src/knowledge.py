@@ -20,7 +20,7 @@ EMU8086_INC = EMU8086_ROOT / "inc"
 EMU8086_MYBUILD = EMU8086_ROOT / "MyBuild"
 EMU8086_MYSOURCE = EMU8086_ROOT / "MySource"
 
-COURSE_NOTES_DIR = Path(os.environ["EMU8086_NOTES_DIR"]) if os.environ.get("EMU8086_NOTES_DIR") else None
+COURSE_NOTES_DIR = Path(os.environ["RETROPROC_NOTES_DIR"]) if os.environ.get("RETROPROC_NOTES_DIR") else None
 MCP_DATA_DIR = Path(os.environ.get("EMU8086_MCP_DATA_DIR", str(Path(__file__).resolve().parent.parent / "data")))
 
 
@@ -275,7 +275,7 @@ def search_examples(query: str, include_code: bool = False, limit: int = 8) -> D
 
 
 def search_course_notes(query: str, limit: int = 6) -> Dict[str, Any]:
-    """Search bundled 8086/emu8086 reference notes and optional user-provided notes directory (EMU8086_NOTES_DIR)."""
+    """Search bundled 8086/emu8086 reference notes and optional user-provided notes directory (RETROPROC_NOTES_DIR)."""
     terms = [t.lower() for t in re.split(r"\s+", query.strip()) if len(t) >= 2]
     search_files: List[Path] = []
     if COURSE_NOTES_DIR and COURSE_NOTES_DIR.exists():

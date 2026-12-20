@@ -1,9 +1,9 @@
 //! Linting, formatting, signature help, snippets and workspace symbols over the protocol functions.
 
-use emu8086_lsp::analysis;
-use emu8086_lsp::document::{path_to_uri, DocumentStore, PositionEncoding::Utf16};
-use emu8086_lsp::knowledge::Locale;
-use emu8086_lsp::server_ext::{extend_capabilities, handle};
+use retroproc_lsp::analysis;
+use retroproc_lsp::document::{path_to_uri, DocumentStore, PositionEncoding::Utf16};
+use retroproc_lsp::knowledge::Locale;
+use retroproc_lsp::server_ext::{extend_capabilities, handle};
 use lsp_types::{Diagnostic, NumberOrString, Position, ServerCapabilities, Uri};
 use serde_json::{json, Value};
 
@@ -107,18 +107,18 @@ fn snippets_complete_at_the_start_of_a_line() {
     let (mut store, uri) = open("pri\nmov lo");
     let doc = store.get_mut(&uri).unwrap();
     let items = analysis::completion(doc, Position::new(0, 3), Utf16, Locale::En);
-    let extra = emu8086_lsp::server_ext::extra_completions(doc, Position::new(0, 3), Utf16, Locale::En);
+    let extra = retroproc_lsp::server_ext::extra_completions(doc, Position::new(0, 3), Utf16, Locale::En);
     let names: Vec<_> = extra.iter().map(|i| i.label.as_str()).collect();
     assert_eq!(names, ["printer", "print9", "printnum"]);
     assert!(extra.iter().all(|i| !i.insert_text.as_ref().unwrap().contains("${")));
     assert!(!items.is_empty());
-    let none = emu8086_lsp::server_ext::extra_completions(doc, Position::new(1, 6), Utf16, Locale::En);
+    let none = retroproc_lsp::server_ext::extra_completions(doc, Position::new(1, 6), Utf16, Locale::En);
     assert!(none.is_empty());
 }
 
 #[test]
 fn workspace_symbols_cover_open_and_neighbour_files() {
-    let dir = std::env::temp_dir().join(format!("emu8086-lsp-ws-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("retroproc-lsp-ws-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("b.asm"), "org 100h\nhelper:\nret").unwrap();
     std::fs::write(dir.join("notes.txt"), "helper2:").unwrap();

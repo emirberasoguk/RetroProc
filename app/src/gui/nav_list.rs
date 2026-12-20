@@ -3,7 +3,7 @@
 use crate::gui::gtk_ffi::*;
 use crate::gui::nav_gtk::*;
 use crate::gui::win95_theme::Win95Window;
-use emu8086_editor::nav::Loc;
+use retroproc_editor::nav::Loc;
 use libc::{c_double, c_int, c_void};
 use std::cell::{Cell, RefCell};
 

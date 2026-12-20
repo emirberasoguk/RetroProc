@@ -79,7 +79,7 @@ pub fn run_connection(connection: &Connection, locale: Locale) -> Result<(), Box
         folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
         code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
         diagnostic_provider: Some(DiagnosticServerCapabilities::Options(DiagnosticOptions {
-            identifier: Some("emu8086-lsp".to_string()),
+            identifier: Some("retroproc-lsp".to_string()),
             inter_file_dependencies: false,
             workspace_diagnostics: false,
             work_done_progress_options: Default::default(),
@@ -91,7 +91,7 @@ pub fn run_connection(connection: &Connection, locale: Locale) -> Result<(), Box
     let init_result = serde_json::json!({
         "capabilities": capabilities,
         "serverInfo": ServerInfo {
-            name: "emu8086-lsp".to_string(),
+            name: "retroproc-lsp".to_string(),
             version: Some(env!("CARGO_PKG_VERSION").to_string()),
         }
     });

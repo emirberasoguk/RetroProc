@@ -65,7 +65,7 @@ if [[ -n "$PREBUILT_BIN" ]]; then
     echo "Binary not found: $PREBUILT_BIN" >&2
     exit 1
   fi
-  install -m 755 "$PREBUILT_BIN" "$BIN_DIR/emu8086-lsp"
+  install -m 755 "$PREBUILT_BIN" "$BIN_DIR/retroproc-lsp"
 else
   if ! command -v cargo >/dev/null 2>&1; then
     echo "cargo not found. Install Rust first:" >&2
@@ -75,11 +75,11 @@ else
 
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-  cargo build --manifest-path "$REPO_ROOT/Cargo.toml" -p emu8086-lsp --release
-  install -m 755 "$REPO_ROOT/target/release/emu8086-lsp" "$BIN_DIR/emu8086-lsp"
+  cargo build --manifest-path "$REPO_ROOT/Cargo.toml" -p retroproc-lsp --release
+  install -m 755 "$REPO_ROOT/target/release/retroproc-lsp" "$BIN_DIR/retroproc-lsp"
 fi
 
-echo "Installed emu8086-lsp to $BIN_DIR/emu8086-lsp"
+echo "Installed retroproc-lsp to $BIN_DIR/retroproc-lsp"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *)

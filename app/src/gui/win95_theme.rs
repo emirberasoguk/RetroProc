@@ -544,7 +544,7 @@ impl Win95Window {
             let ver_text = format!("v{}", env!("CARGO_PKG_VERSION"));
             let ver_lbl = new_label(&ver_text);
             add_class(ver_lbl, "win95-title-version");
-            let ver_tip = cstr(&format!("emu8086-native v{}", env!("CARGO_PKG_VERSION")));
+            let ver_tip = cstr(&format!("RetroProc v{}", env!("CARGO_PKG_VERSION")));
             gtk_widget_set_tooltip_text(ver_lbl, ver_tip.as_ptr());
             gtk_box_pack_end(title_bar, ver_lbl, GFALSE, GFALSE, 2);
         }

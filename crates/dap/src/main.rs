@@ -1,15 +1,15 @@
 #![forbid(unsafe_code)]
 
-use emu8086_dap::server::{run_dap, serve, Session};
+use retroproc_dap::server::{run_dap, serve, Session};
 use std::io::{self, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 
 const USAGE: &str = "Usage:
-  emu8086-dap                            Debug adapter on stdin/stdout
-  emu8086-dap --port <n> [file.asm]      Debug adapter on 127.0.0.1:<n> (0 picks a free port).
+  retroproc-dap                            Debug adapter on stdin/stdout
+  retroproc-dap --port <n> [file.asm]      Debug adapter on 127.0.0.1:<n> (0 picks a free port).
                                          With a file, clients can use \"request\": \"attach\".
-  emu8086-dap --version | --help";
+  retroproc-dap --version | --help";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -17,7 +17,7 @@ fn main() {
     let result = match args.as_slice() {
         [] => run_dap(BufReader::new(io::stdin()), io::stdout()).map_err(|e| e.to_string()),
         ["--version" | "-V"] => {
-            println!("emu8086-dap {}", env!("CARGO_PKG_VERSION"));
+            println!("retroproc-dap {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         ["--help" | "-h"] => {
@@ -29,7 +29,7 @@ fn main() {
         _ => Err(USAGE.into()),
     };
     if let Err(e) = result {
-        eprintln!("emu8086-dap: {e}");
+        eprintln!("retroproc-dap: {e}");
         std::process::exit(1);
     }
 }

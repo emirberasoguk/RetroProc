@@ -1,4 +1,4 @@
-# `emu8086-native` Aşamalı İş Planı
+# `retroproc` Aşamalı İş Planı
 
 > **Tarih:** 20 Aralık 2026, v0.2.1 (`9d2cb51`). **Durum:** dört aşama da bitti ve v0.3.0'da toplandı; Linux'ta elle denendi. Windows ve VS Code elle denenmedi.
 > **İşaretler:** `[x]` yapıldı · `[~]` kısmen · `[ ]` yapılmadı
@@ -8,7 +8,7 @@
 ## Çalışma kuralları
 
 - Aşama içinde gruplar sırayla yapılır; her grup ayrı ve gerçek commit'lere bölünür.
-- Her değişiklikten sonra "Emu8086 Native (Test)" kurulumu güncellenir, oradan denenir.
+- Her değişiklikten sonra "RetroProc (Test)" kurulumu güncellenir, oradan denenir.
 - Bir aşama bitmeden sonrakine geçilmez. Yeni fikir ayrıca not edilir, aşamaya eklenmez.
 - Yeni kod `Cpu8086` alanlarına yeni doğrudan erişim eklemez; küçük bir erişim fonksiyonu kullanır. Aşama 5 böylece büyümez.
 - Win95 görünümü korunur. Yeni özellik ayarlardan kapatılabilir, sade varsayılanla gelir.
@@ -106,7 +106,7 @@ Derste en çok kullanılan kısım. DAP ve Win95 pencereleri aynı CPU durumunu 
 - [x] P0 · **Breakpoint'ler:** Koşullu breakpoint, sayaç ve logpoint
 - [x] P0 · **Durum görünümü:** `[DS:SI]` gibi ifadeler ve Stack görünümü
 - [x] P0 · **Bellek:** `loadedSources`
-- [x] P0 · **emu8086-dap sunucusu:** Attach ve TCP; yalnız localhost
+- [x] P0 · **retroproc-dap sunucusu:** Attach ve TCP; yalnız localhost
 - [x] P1 · **Oturum yönetimi:** Başlatma ayarları, temiz yeniden başlatma
 - [~] P0 · **DAP entegrasyonu:** VS Code ve Neovim ile uçtan uca deneme
 

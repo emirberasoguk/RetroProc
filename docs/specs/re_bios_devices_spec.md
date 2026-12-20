@@ -401,7 +401,7 @@ All `DEFINE_*` procedure macros insert `JMP skip_proc_<name>` before the `PROC N
 
 ### 5.2 Startup Templates (`inc/*_template.txt`)
 
-- **emu8086 Native Assembler Templates:**
+- **RetroProc Assembler Templates:**
   - `0_com_template.txt`: `org 100h` ... `ret` (relies on `default.binf` `SP=FFFEh`, `[0100:FFFE]=FF00h`, `[0100:FF00]=F4h` `HLT`).
   - `1_exe_template.txt`: Multi-segment `data segment ... ends`, `stack segment dw 128 dup(0) ends`, `code segment start: mov ax, data / mov ds, ax / mov es, ax ... mov ax, 4c00h / int 21h ends`, `end start`.
   - `2_bin_template.txt`: `#make_bin#` with explicit `#LOAD_SEGMENT=0500h#`, `#LOAD_OFFSET=0000h#`, `#CS=0500h#`, `#IP=0000h#`, `#DS=0500h#`, `#ES=0500h#`, `#SS=0500h#`, `#SP=FFFEh#`, `#AX..#BP=0000h#`, ending with `HLT`. Directives are saved to `<name>.binf`.

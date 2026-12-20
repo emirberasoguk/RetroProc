@@ -1,9 +1,9 @@
-pkgname=emu8086-lsp
+pkgname=retroproc-lsp
 pkgver=0.1.0
 pkgrel=1
 pkgdesc="Language Server Protocol implementation for 8086 / emu8086 assembly"
 arch=('x86_64' 'aarch64')
-url="https://github.com/1jehuang/emu8086-replica"
+url="https://github.com/emirberasoguk/retroproc"
 license=('AGPL-3.0-only')
 depends=('gcc-libs')
 makedepends=('cargo')
@@ -22,9 +22,9 @@ build() {
   cd "${_repo_root}"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
-  cargo build --frozen --release -p emu8086-lsp
+  cargo build --frozen --release -p retroproc-lsp
 }
 
 package() {
-  install -Dm755 "${_repo_root}/target/release/emu8086-lsp" "${pkgdir}/usr/bin/emu8086-lsp"
+  install -Dm755 "${_repo_root}/target/release/retroproc-lsp" "${pkgdir}/usr/bin/retroproc-lsp"
 }

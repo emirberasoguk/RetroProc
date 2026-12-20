@@ -1,15 +1,15 @@
 {
-  "name": "emu8086-vscode",
-  "displayName": "emu8086 Assembly",
-  "description": "8086 assembly for emu8086: language server and debugger.",
+  "name": "retroproc-vscode",
+  "displayName": "RetroProc 8086 Assembly",
+  "description": "8086 assembly (emu8086 dialect) for RetroProc: language server and debugger.",
   "version": "0.1.0",
   "publisher": "emirberasoguk",
   "license": "AGPL-3.0-only",
-  "repository": { "type": "git", "url": "https://github.com/emirberasoguk/emu8086-native.git" },
+  "repository": { "type": "git", "url": "https://github.com/emirberasoguk/retroproc.git" },
   "engines": { "vscode": "^1.82.0" },
   "categories": ["Programming Languages", "Debuggers"],
   "main": "./extension.js",
-  "activationEvents": ["onDebugResolve:emu8086"],
+  "activationEvents": ["onDebugResolve:retroproc"],
   "scripts": { "package": "vsce package" },
   "dependencies": { "vscode-languageclient": "^9.0.1" },
   "devDependencies": { "@vscode/vsce": "^3.0.0" },
@@ -26,23 +26,23 @@
       { "language": "asm8086", "scopeName": "source.asm8086", "path": "./syntaxes/asm8086.tmLanguage.json" }
     ],
     "breakpoints": [{ "language": "asm8086" }],
-    "commands": [{ "command": "emu8086.restartServer", "title": "Restart Language Server", "category": "emu8086" }],
+    "commands": [{ "command": "retroproc.restartServer", "title": "Restart Language Server", "category": "RetroProc" }],
     "configuration": {
-      "title": "emu8086",
+      "title": "RetroProc",
       "properties": {
-        "emu8086.lspPath": {
+        "retroproc.lspPath": {
           "type": "string",
-          "default": "emu8086-lsp",
+          "default": "retroproc-lsp",
           "scope": "machine",
           "description": "Language server: a name in PATH or a full path."
         },
-        "emu8086.dapPath": {
+        "retroproc.dapPath": {
           "type": "string",
-          "default": "emu8086-dap",
+          "default": "retroproc-dap",
           "scope": "machine",
           "description": "Debug adapter: a name in PATH or a full path."
         },
-        "emu8086.locale": {
+        "retroproc.locale": {
           "type": "string",
           "enum": ["en", "tr"],
           "default": "en",
@@ -52,8 +52,8 @@
     },
     "debuggers": [
       {
-        "type": "emu8086",
-        "label": "emu8086",
+        "type": "retroproc",
+        "label": "RetroProc",
         "languages": ["asm8086"],
         "configurationAttributes": {
           "launch": {
@@ -70,7 +70,7 @@
             "properties": {
               "port": {
                 "type": "number",
-                "description": "Port of `emu8086-dap --port <n> <file.asm>` on this computer.",
+                "description": "Port of `retroproc-dap --port <n> <file.asm>` on this computer.",
                 "default": 4711
               },
               "state": { "type": "string", "description": "State file saved by the emulator window; used without a port." },
@@ -79,16 +79,16 @@
           }
         },
         "initialConfigurations": [
-          { "type": "emu8086", "request": "launch", "name": "Debug 8086 program", "program": "${file}" }
+          { "type": "retroproc", "request": "launch", "name": "Debug 8086 program", "program": "${file}" }
         ],
         "configurationSnippets": [
           {
-            "label": "emu8086: launch",
-            "body": { "type": "emu8086", "request": "launch", "name": "Debug 8086 program", "program": "^\"\\${file}\"" }
+            "label": "RetroProc: launch",
+            "body": { "type": "retroproc", "request": "launch", "name": "Debug 8086 program", "program": "^\"\\${file}\"" }
           },
           {
-            "label": "emu8086: attach",
-            "body": { "type": "emu8086", "request": "attach", "name": "Attach to emu8086-dap", "port": 4711 }
+            "label": "RetroProc: attach",
+            "body": { "type": "retroproc", "request": "attach", "name": "Attach to retroproc-dap", "port": 4711 }
           }
         ]
       }

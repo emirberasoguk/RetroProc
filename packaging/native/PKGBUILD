@@ -1,4 +1,4 @@
-pkgname=emu8086-native
+pkgname=retroproc
 pkgver=0.3.0
 pkgrel=1
 pkgdesc="Cross-Platform Bit-for-Bit emu8086 v4.08 Microprocessor Assembler & Emulator (Native GTK3/Cairo Win95 GUI + LSP + DAP)"
@@ -8,13 +8,13 @@ depends=('gtk3' 'cairo' 'glib2')
 makedepends=('cargo' 'pkgconf')
 
 build() {
-  cargo build --release --locked -p emu8086-native -p emu8086-lsp -p emu8086-dap
+  cargo build --release --locked -p retroproc -p retroproc-lsp -p retroproc-dap
 }
 
 package() {
-  install -Dm755 target/release/emu8086-native "$pkgdir/usr/bin/emu8086-native"
-  install -Dm755 target/release/emu8086-lsp "$pkgdir/usr/bin/emu8086-lsp"
-  install -Dm755 target/release/emu8086-dap "$pkgdir/usr/bin/emu8086-dap"
-  install -Dm644 packaging/native/emu8086-native.desktop "$pkgdir/usr/share/applications/emu8086-native.desktop"
-  install -Dm644 packaging/native/emu8086-native.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/emu8086-native.svg"
+  install -Dm755 target/release/retroproc "$pkgdir/usr/bin/retroproc"
+  install -Dm755 target/release/retroproc-lsp "$pkgdir/usr/bin/retroproc-lsp"
+  install -Dm755 target/release/retroproc-dap "$pkgdir/usr/bin/retroproc-dap"
+  install -Dm644 packaging/native/retroproc.desktop "$pkgdir/usr/share/applications/retroproc.desktop"
+  install -Dm644 packaging/native/retroproc.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/retroproc.svg"
 }

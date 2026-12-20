@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use emu8086_core::{assist, format, lint, snippets};
+use retroproc_core::{assist, format, lint, snippets};
 use lsp_types::*;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -209,7 +209,7 @@ pub fn extra_diagnostics(doc: &mut Document, encoding: PositionEncoding) -> Vec<
         .into_iter()
         .filter_map(|l| {
             let text = lines.get(l.line.checked_sub(1)?)?;
-            let code = emu8086_core::assembler::lexer::strip_comments(text).trim_end();
+            let code = retroproc_core::assembler::lexer::strip_comments(text).trim_end();
             let start = code.len() - code.trim_start().len();
             let line = l.line as u32 - 1;
             let at = |col| Position::new(line, byte_col_to_lsp_col(text, col, encoding));
@@ -217,7 +217,7 @@ pub fn extra_diagnostics(doc: &mut Document, encoding: PositionEncoding) -> Vec<
                 range: Range::new(at(start), at(code.len())),
                 severity: Some(DiagnosticSeverity::WARNING),
                 code: Some(NumberOrString::String(l.code.to_string())),
-                source: Some("emu8086-lsp".to_string()),
+                source: Some("retroproc-lsp".to_string()),
                 message: l.message(),
                 tags: (l.code == "unreachable").then(|| vec![DiagnosticTag::UNNECESSARY]),
                 ..Default::default()
@@ -242,7 +242,7 @@ pub fn extra_completions(
         .map(|s| CompletionItem {
             label: s.prefix.to_string(),
             kind: Some(CompletionItemKind::SNIPPET),
-            detail: Some(emu8086_core::i18n::t(s.title).into_owned()),
+            detail: Some(retroproc_core::i18n::t(s.title).into_owned()),
             insert_text: Some(snippets::expand(s.body).0),
             insert_text_format: Some(InsertTextFormat::PLAIN_TEXT),
             insert_text_mode: Some(InsertTextMode::AS_IS),

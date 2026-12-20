@@ -4,7 +4,7 @@
 use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_change};
 use crate::gui::gtk_ffi::*;
 use crate::gui::{with_app, with_app_mut};
-use emu8086_editor::encoding::{Encoding, ExternalChange, FileMeta};
+use retroproc_editor::encoding::{Encoding, ExternalChange, FileMeta};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
@@ -71,7 +71,7 @@ unsafe extern "C" fn on_check(_d: gpointer) -> gboolean {
     } else {
         format!("{title} was changed by another program.\n\nReload it?")
     };
-    if ask_dialog(parent, "emu8086", &text, &[("Reload", 1), ("Keep Mine", 2)]) == 1 {
+    if ask_dialog(parent, "RetroProc", &text, &[("Reload", 1), ("Keep Mine", 2)]) == 1 {
         reload(&path);
     }
     GFALSE

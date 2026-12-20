@@ -9,8 +9,8 @@ use crate::gui::nav_list::{Mark, Row};
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{nav_actions, nav_complete, nav_gutter, nav_lsp, nav_panels, nav_rename, nav_search, with_app_mut, NativeGuiApp};
 use crate::types::AssemblerResult;
-use emu8086_editor::nav::{LineEdit, Loc, NavHistory};
-use emu8086_editor::tabs::EditorTab;
+use retroproc_editor::nav::{LineEdit, Loc, NavHistory};
+use retroproc_editor::tabs::EditorTab;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

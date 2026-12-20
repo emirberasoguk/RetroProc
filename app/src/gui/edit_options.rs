@@ -3,7 +3,7 @@
 use crate::gui::edit_gtk::*;
 use crate::gui::gtk_ffi::*;
 use crate::gui::NativeGuiApp;
-use emu8086_editor::CursorStyle;
+use retroproc_editor::CursorStyle;
 
 pub struct OptionsUi {
     use_spaces: *mut GtkWidget,
@@ -155,7 +155,7 @@ unsafe extern "C" fn on_font_changed(entry: *mut GtkWidget, css: gpointer) {
     let css = css as *mut GtkCssProvider;
     let text = format!(
         "#emu8086-font-preview {{ font-family: {}; }}",
-        emu8086_editor::settings::css_font_stack(&get_entry_text(entry))
+        retroproc_editor::settings::css_font_stack(&get_entry_text(entry))
     );
     gtk_css_provider_load_from_data(css, cstr(&text).as_ptr(), -1, std::ptr::null_mut());
 }

@@ -1,5 +1,5 @@
 //! Values that do not fit. The lists are the answers of the original emu8086 v4.08.
-use emu8086_core::assembler::assemble;
+use retroproc_core::assembler::assemble;
 
 fn source(line: &str) -> String {
     let data = if line.starts_with("v ") { format!("ret\n{line}\n") } else { format!("{line}\nret\n") };

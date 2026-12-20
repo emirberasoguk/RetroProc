@@ -17,7 +17,7 @@ extern "C" {
 const G_USER_DIRECTORY_DOCUMENTS: i32 = 1;
 const RESPONSE_OK: i32 = 1;
 
-/// Default projects folder: <Documents>/emu8086, falling back to $HOME/emu8086.
+/// Default projects folder: <Documents>/RetroProc, falling back to $HOME/RetroProc.
 pub fn default_projects_dir() -> String {
     let docs = unsafe {
         let p = g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS);
@@ -28,7 +28,7 @@ pub fn default_projects_dir() -> String {
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(Into::into))
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    base.join("emu8086").to_string_lossy().into_owned()
+    base.join("RetroProc").to_string_lossy().into_owned()
 }
 
 /// Configured projects folder, created if it was removed. None when unset.

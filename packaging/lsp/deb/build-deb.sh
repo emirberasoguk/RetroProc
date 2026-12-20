@@ -14,16 +14,16 @@ case "$(uname -m)" in
     ;;
 esac
 
-cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --release -p emu8086-lsp
+cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --release -p retroproc-lsp
 
 PKG_DIR="$(mktemp -d)"
 trap 'rm -rf "$PKG_DIR"' EXIT
 
 mkdir -p "$PKG_DIR/DEBIAN" "$PKG_DIR/usr/bin"
-install -m 755 "$REPO_ROOT/target/release/emu8086-lsp" "$PKG_DIR/usr/bin/emu8086-lsp"
+install -m 755 "$REPO_ROOT/target/release/retroproc-lsp" "$PKG_DIR/usr/bin/retroproc-lsp"
 
 cat > "$PKG_DIR/DEBIAN/control" <<EOF
-Package: emu8086-lsp
+Package: retroproc-lsp
 Version: $VERSION
 Section: devel
 Priority: optional
@@ -32,6 +32,6 @@ Maintainer: Emir Bera Soguk <emir@localhost>
 Description: Language Server Protocol server for 8086 / emu8086 assembly
 EOF
 
-OUT_DEB="$REPO_ROOT/emu8086-lsp_${VERSION}_${ARCH}.deb"
+OUT_DEB="$REPO_ROOT/retroproc-lsp_${VERSION}_${ARCH}.deb"
 dpkg-deb --build "$PKG_DIR" "$OUT_DEB"
 echo "Built $OUT_DEB"

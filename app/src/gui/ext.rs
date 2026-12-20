@@ -6,8 +6,8 @@ use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{asm_ext, debug_ext, edit_ext, nav_ext, with_app, with_app_mut, NativeGuiApp};
 use crate::types::AssemblerResult;
-use emu8086_editor::session::{read_capped, write_atomic};
-use emu8086_editor::{CommandMeta, CommandRegistry, KeyStroke, KeyTrie};
+use retroproc_editor::session::{read_capped, write_atomic};
+use retroproc_editor::{CommandMeta, CommandRegistry, KeyStroke, KeyTrie};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 
@@ -89,7 +89,7 @@ pub fn register(registry: &mut CommandRegistry, keymap: &mut KeyTrie) {
             shortcut_label: keys_label(c.keys),
         });
         if let Some(ks) = parse_keys(c.keys) {
-            keymap.bind(&[ks], c.id, emu8086_editor::commands::WhenExpr::Always);
+            keymap.bind(&[ks], c.id, retroproc_editor::commands::WhenExpr::Always);
         }
     }
 }
@@ -270,8 +270,8 @@ mod tests {
             assert!(seen.insert(c.id), "duplicate command {}", c.id);
             if let Some(ks) = parse_keys(c.keys) {
                 let hit = keymap.resolve(&[ks.clone()], &Default::default());
-                assert_eq!(hit, emu8086_editor::commands::KeyResolveResult::NoMatch, "{} is taken", c.keys);
-                keymap.bind(&[ks], c.id, emu8086_editor::commands::WhenExpr::Always);
+                assert_eq!(hit, retroproc_editor::commands::KeyResolveResult::NoMatch, "{} is taken", c.keys);
+                keymap.bind(&[ks], c.id, retroproc_editor::commands::WhenExpr::Always);
             }
         }
         register(&mut registry, &mut keymap);

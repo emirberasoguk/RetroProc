@@ -1,14 +1,14 @@
 //! Main Native Win95 IDE Window: `frmMain`
-//! Title: "emu8086 - assembler and microprocessor emulator 4.08"
+//! Title: "RetroProc - assembler and microprocessor emulator 4.08"
 //! Includes: Win95 MenuBar, Cairo-icon Toolbar, Monospace Code Editor,
 //! Compiler Output pane, Status Bar, and Win95 Open/Minimized Windows Taskbar Strip.
 
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
-use emu8086_editor::commands::KeyResolveResult;
-use emu8086_editor::ops as ed_ops;
-use emu8086_editor::{
+use retroproc_editor::commands::KeyResolveResult;
+use retroproc_editor::ops as ed_ops;
+use retroproc_editor::{
     CommandRegistry, EditSource, EditorSettings, KeyStroke, KeyTrie, LspClient, TabManager, WhenContext,
 };
 
@@ -27,7 +27,7 @@ mov ah, 4Ch
 mov al, 0
 int 21h
 
-msg db 'Hello from Native Rust Win95 emu8086 v4.08!$'
+msg db 'Hello from RetroProc!$'
 "#;
 
 pub const EXAMPLES: [(&str, &str); 8] = [
@@ -107,7 +107,7 @@ impl MainWindow {
     pub unsafe fn new(on_state_change: fn()) -> Self {
         let win = Win95Window::new(
             "main",
-            "emu8086 - assembler and microprocessor emulator",
+            "RetroProc - assembler and microprocessor emulator",
             960,
             660,
             true,
@@ -206,7 +206,7 @@ impl MainWindow {
         let sw_ed = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
         gtk_scrolled_window_set_policy(sw_ed, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
         let editor_tv = gtk_text_view_new();
-        gtk_widget_set_name(editor_tv, cstr("emu8086-editor").as_ptr());
+        gtk_widget_set_name(editor_tv, cstr("retroproc-editor").as_ptr());
         gtk_text_view_set_monospace(editor_tv, GTRUE);
         gtk_text_view_set_editable(editor_tv, GTRUE);
         gtk_text_view_set_wrap_mode(editor_tv, GTK_WRAP_NONE);
@@ -223,7 +223,7 @@ impl MainWindow {
         gtk_widget_set_size_request(sw_ln, 44, -1);
         add_class(sw_ln, "win95-gutter-wrap");
         let line_num_tv = gtk_text_view_new();
-        gtk_widget_set_name(line_num_tv, cstr("emu8086-editor").as_ptr());
+        gtk_widget_set_name(line_num_tv, cstr("retroproc-editor").as_ptr());
         add_class(line_num_tv, "win95-gutter");
         gtk_text_view_set_monospace(line_num_tv, GTRUE);
         gtk_text_view_set_editable(line_num_tv, GFALSE);
@@ -308,7 +308,7 @@ impl MainWindow {
         gtk_text_view_set_monospace(output_tv, GTRUE);
         gtk_text_view_set_editable(output_tv, GFALSE);
         let ready_msg = crate::i18n::tf(
-            "emu8086-native v{} Win95 IDE ready.\n",
+            "RetroProc v{} Win95 IDE ready.\n",
             &[env!("CARGO_PKG_VERSION")],
         );
         set_text_view_text(output_tv, &ready_msg);
@@ -730,7 +730,7 @@ impl MainWindow {
                 "Help",
                 vec![
                     ("Documentation & 8086 Reference (F1)", 11),
-                    ("About emu8086", 10),
+                    ("About RetroProc", 10),
                 ],
             ),
         ];
@@ -846,12 +846,12 @@ impl MainWindow {
     /// Font, spacing and caret of the editor and its gutter, from the settings.
     pub unsafe fn apply_zoom_css(&self) {
         let st = &self.settings;
-        let hide_caret = if st.cursor_style == emu8086_editor::CursorStyle::Bar { "" } else { " caret-color: transparent;" };
+        let hide_caret = if st.cursor_style == retroproc_editor::CursorStyle::Bar { "" } else { " caret-color: transparent;" };
         let css = format!(
-            "#emu8086-editor, #emu8086-editor text {{ font-size: {}px; font-family: {}; letter-spacing: {}px; }} \
-             #emu8086-editor, #emu8086-editor text {{{} }}",
+            "#retroproc-editor, #retroproc-editor text {{ font-size: {}px; font-family: {}; letter-spacing: {}px; }} \
+             #retroproc-editor, #retroproc-editor text {{{} }}",
             st.effective_font_px(),
-            emu8086_editor::settings::css_font_stack(&st.font_family),
+            retroproc_editor::settings::css_font_stack(&st.font_family),
             st.letter_spacing,
             hide_caret,
         );
@@ -1162,8 +1162,8 @@ unsafe extern "C" fn on_main_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
 }
 
 /// Reads a source file: UTF-8 (with or without BOM), else Windows-1254; line ends become `\n`.
-pub(crate) fn read_asm_file_meta(path: &str) -> Result<(String, emu8086_editor::FileMeta), String> {
-    emu8086_editor::FileMeta::read(std::path::Path::new(path))
+pub(crate) fn read_asm_file_meta(path: &str) -> Result<(String, retroproc_editor::FileMeta), String> {
+    retroproc_editor::FileMeta::read(std::path::Path::new(path))
 }
 
 pub(crate) fn read_asm_file(path: &str) -> Result<String, String> {
@@ -1190,7 +1190,7 @@ unsafe fn open_file_in_tab(
     app: &mut crate::gui::NativeGuiApp,
     path: &str,
     content: &str,
-    meta: emu8086_editor::FileMeta,
+    meta: retroproc_editor::FileMeta,
 ) {
     let title = std::path::Path::new(path)
         .file_name()
@@ -1211,7 +1211,7 @@ unsafe fn open_file_in_tab(
             .main_win
             .saved_histories
             .get(path)
-            .and_then(|v| emu8086_editor::session::matching_recording(v, content))
+            .and_then(|v| retroproc_editor::session::matching_recording(v, content))
         {
             tab.recording = rec;
         }
@@ -1309,7 +1309,7 @@ unsafe extern "C" fn on_new_template_pick(_w: *mut GtkWidget, data: gpointer) {
 /// Saves tab `idx`: straight to its file, or through Save As when it has none or `save_as` is set.
 /// Returns false when the user cancelled or the write failed.
 pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
-    let mut info: Option<(*mut GtkWindow, Option<String>, String, String, emu8086_editor::FileMeta)> = None;
+    let mut info: Option<(*mut GtkWindow, Option<String>, String, String, retroproc_editor::FileMeta)> = None;
     with_app(|app| {
         if let Some(tab) = app.main_win.tabs.tabs.get(idx) {
             info = Some((app.main_win.win.window, tab.path.clone(), tab.title.clone(), tab.text(), tab.file.clone()));
@@ -1350,7 +1350,7 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
             }
         }
     };
-    use emu8086_editor::encoding::{Encoding, ExternalChange};
+    use retroproc_editor::encoding::{Encoding, ExternalChange};
     // Never overwrite what another program wrote since this tab read or saved the file.
     if reuse_path.as_deref() == Some(path.as_str())
         && meta.external_change(std::path::Path::new(&path)) == ExternalChange::Modified
@@ -1358,7 +1358,7 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
         crate::gui::disk_watch::mark_asked(&path);
         match ask_dialog(
             parent,
-            "emu8086",
+            "RetroProc",
             &format!("{title} was changed by another program since it was opened or saved."),
             &[("Overwrite", 1), ("Save As...", 2), ("Cancel", GTK_RESPONSE_CANCEL)],
         ) {
@@ -1372,7 +1372,7 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
         let list: Vec<String> = lost.iter().take(12).map(|c| c.to_string()).collect();
         match ask_dialog(
             parent,
-            "emu8086",
+            "RetroProc",
             &format!("{} cannot store these characters: {}", meta.encoding.label(), list.join(" ")),
             &[("Save as UTF-8", 1), ("Replace with ?", 2), ("Cancel", GTK_RESPONSE_CANCEL)],
         ) {
@@ -1386,9 +1386,9 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
     with_app(|app| backup = crate::gui::ext::enabled(app, "backup_on_save"));
     if backup {
         let dir = crate::platform::config_dir().join("backups");
-        let _ = emu8086_editor::encoding::backup_file(std::path::Path::new(&path), &dir, 5);
+        let _ = retroproc_editor::encoding::backup_file(std::path::Path::new(&path), &dir, 5);
     }
-    if let Err(e) = emu8086_editor::session::write_atomic(path.as_ref(), &bytes) {
+    if let Err(e) = retroproc_editor::session::write_atomic(path.as_ref(), &bytes) {
         show_error_dialog(parent, "Save File Error", &e.to_string());
         return false;
     }
@@ -2002,7 +2002,7 @@ unsafe fn apply_syntax_highlighting(buf: *mut GtkTextBuffer) {
 /// Colours the lines that changed since the last call; the others kept their tags.
 unsafe fn highlight_changes(buf: *mut GtkTextBuffer, src: &str) {
     use crate::gui::nav_gtk::iter_at;
-    use emu8086_editor::nav::LineEdit;
+    use retroproc_editor::nav::LineEdit;
     let old = HIGHLIGHTED.with(|h| h.borrow_mut().replace(src.to_string()));
     let (first, count) = match &old {
         None => (0, usize::MAX),
@@ -2287,10 +2287,10 @@ unsafe extern "C" fn on_editor_paste_done(
 }
 
 /// What the find window asks for: the query and the characters it is limited to.
-unsafe fn find_request(app: &crate::gui::NativeGuiApp) -> (emu8086_editor::search::Query, Option<(usize, usize)>) {
+unsafe fn find_request(app: &crate::gui::NativeGuiApp) -> (retroproc_editor::search::Query, Option<(usize, usize)>) {
     let on = |cb| gtk_toggle_button_get_active(cb) != 0;
     let mw = &app.main_win;
-    let query = emu8086_editor::search::Query {
+    let query = retroproc_editor::search::Query {
         pattern: get_entry_text(mw.find_entry),
         case: on(mw.find_case_cb),
         regex: on(mw.find_regex_cb),
@@ -2367,7 +2367,7 @@ unsafe fn perform_find(app: &mut crate::gui::NativeGuiApp, back: bool) {
         let off = crate::gui::nav_gtk::cursor_offset(app);
         (off, off)
     });
-    let matches = emu8086_editor::search::find(&app.main_win.tabs.active().text(), &re, within);
+    let matches = retroproc_editor::search::find(&app.main_win.tabs.active().text(), &re, within);
     if matches.is_empty() {
         return set_label_text(status, "Not found");
     }
@@ -2425,7 +2425,7 @@ unsafe extern "C" fn on_replace_all_clicked(_w: *mut GtkWidget, _data: gpointer)
         let by = get_entry_text(app.main_win.replace_entry);
         let text = app.main_win.tabs.active().text();
         let status = app.main_win.find_status_lbl;
-        match emu8086_editor::search::plan_replace(&text, &query, &by, within) {
+        match retroproc_editor::search::plan_replace(&text, &query, &by, within) {
             Ok(edits) if edits.is_empty() => set_label_text(status, "Not found"),
             Ok(edits) => {
                 let title = crate::i18n::tf("Replace \"{}\" with \"{}\"", &[&query.pattern, &by]);
@@ -2486,7 +2486,7 @@ unsafe fn run_print_source(parent: *mut GtkWindow, editor_tv: *mut GtkWidget) {
     if op.is_null() {
         return;
     }
-    gtk_print_operation_set_job_name(op, cstr("emu8086 Assembly Source").as_ptr());
+    gtk_print_operation_set_job_name(op, cstr("RetroProc Assembly Source").as_ptr());
     let pages = ((lines.len().max(1) + 54) / 55) as libc::c_int;
     gtk_print_operation_set_n_pages(op, pages);
     let raw = Box::into_raw(lines);
@@ -2695,7 +2695,7 @@ unsafe extern "C" fn on_tab_close_clicked(_w: *mut GtkWidget, _data: gpointer) {
         // A saved file keeps its code history for the next time it is opened.
         if let Some(tab) = app.main_win.tabs.tabs.get(idx).filter(|t| !t.is_dirty()) {
             if let Some(path) = &tab.path {
-                emu8086_editor::session::insert_history(
+                retroproc_editor::session::insert_history(
                     &mut app.main_win.saved_histories,
                     path,
                     tab.recording.to_value(&tab.title),

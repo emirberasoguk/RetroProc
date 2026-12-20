@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>emu8086 Native</string>
+  <string>RetroProc</string>
   <key>CFBundleDisplayName</key>
-  <string>emu8086 Native (v4.08)</string>
+  <string>RetroProc</string>
   <key>CFBundleIdentifier</key>
-  <string>io.github.cyber0prime.emu8086-native</string>
+  <string>io.github.cyber0prime.retroproc</string>
   <key>CFBundleVersion</key>
   <string>0.3.0</string>
   <key>CFBundleShortVersionString</key>
   <string>0.3.0</string>
   <key>CFBundleExecutable</key>
-  <string>emu8086-native</string>
+  <string>retroproc</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>NSHighResolutionCapable</key>

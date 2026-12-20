@@ -164,7 +164,7 @@ pub unsafe fn start(app: &mut NativeGuiApp) {
     };
     nav_complete::hide(app);
     // Undo puts the cursor back here.
-    app.main_win.tabs.active_mut().selection = emu8086_editor::Selection::point(cursor);
+    app.main_win.tabs.active_mut().selection = retroproc_editor::Selection::point(cursor);
     let name: Vec<char> = word.chars().collect();
     app.nav_ext.names.flash = None;
     app.nav_ext.names.live =

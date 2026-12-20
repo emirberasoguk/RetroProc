@@ -7,12 +7,12 @@ use std::net::{Shutdown, TcpListener};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use emu8086_core::assembler::assemble;
-use emu8086_core::cpu::breakpoints::{code_lines, nearest_code_line, BreakpointRule, Goal, Stop};
-use emu8086_core::cpu::disassembler::disassemble_range;
-use emu8086_core::cpu::expr::{parse_mem_ref, Place};
-use emu8086_core::cpu::Cpu8086;
-use emu8086_core::types::{phys_addr, AssemblerResult};
+use retroproc_core::assembler::assemble;
+use retroproc_core::cpu::breakpoints::{code_lines, nearest_code_line, BreakpointRule, Goal, Stop};
+use retroproc_core::cpu::disassembler::disassemble_range;
+use retroproc_core::cpu::expr::{parse_mem_ref, Place};
+use retroproc_core::cpu::Cpu8086;
+use retroproc_core::types::{phys_addr, AssemblerResult};
 use serde_json::{json, Value};
 
 /// Instructions between two looks at the request queue.
@@ -252,7 +252,7 @@ impl Session {
             self.out_len = self.cpu.screen.stdout_log.len();
         }
         if self.prog.is_none() {
-            return Err("No program to attach to. Start `emu8086-dap --port <n> <file.asm>`, or pass 'state'.".into());
+            return Err("No program to attach to. Start `retroproc-dap --port <n> <file.asm>`, or pass 'state'.".into());
         }
         self.stop_on_entry = true;
         Ok(())

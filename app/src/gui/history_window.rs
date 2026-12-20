@@ -3,7 +3,7 @@
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
-use emu8086_editor::{EditKind, EditorTab, Origin, Recording, Replay, TabManager};
+use retroproc_editor::{EditKind, EditorTab, Origin, Recording, Replay, TabManager};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -557,7 +557,7 @@ unsafe extern "C" fn on_open_json(_w: *mut GtkWidget, _data: gpointer) {
     let Some(path) = chosen else {
         return;
     };
-    let loaded = emu8086_editor::session::read_capped(std::path::Path::new(&path))
+    let loaded = retroproc_editor::session::read_capped(std::path::Path::new(&path))
         .and_then(|json| Recording::from_json(&json));
     match loaded {
         Ok((title, rec)) => with_app_mut(|app| {
@@ -576,7 +576,7 @@ unsafe extern "C" fn on_open_json(_w: *mut GtkWidget, _data: gpointer) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use emu8086_editor::EditSource;
+    use retroproc_editor::EditSource;
 
     #[test]
     fn timeline_groups_typing_and_isolates_pastes() {

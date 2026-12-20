@@ -1,9 +1,0 @@
-[Desktop Entry]
-Name=emu8086 Native (v4.08)
-Comment=8086 Microprocessor Emulator, Assembler & Debugger (Win95 GTK3)
-Exec=emu8086-native
-Icon=emu8086-native
-Terminal=false
-Type=Application
-Categories=Development;IDE;
-Keywords=8086;assembly;emulator;microprocessor;emu8086;

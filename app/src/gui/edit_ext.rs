@@ -8,8 +8,8 @@ use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut, NativeGuiApp};
 use crate::types::AssemblerResult;
-use emu8086_editor::editing::{self, Edit, Transform};
-use emu8086_editor::encoding::{Encoding, Eol};
+use retroproc_editor::editing::{self, Edit, Transform};
+use retroproc_editor::encoding::{Encoding, Eol};
 use serde_json::Value;
 
 pub const COMMANDS: &[Cmd] = &[
@@ -122,20 +122,20 @@ unsafe fn cursor_line(mw: &MainWindow) -> usize {
 // ---- Keymap: defaults plus the user's overrides, in the trie, the palette and the menus ----
 
 /// Entries of every command, with the user's changes applied.
-pub fn key_entries(settings: &emu8086_editor::EditorSettings, registry: &emu8086_editor::CommandRegistry) -> Vec<emu8086_editor::keymap::KeyEntry> {
-    use emu8086_editor::keymap;
+pub fn key_entries(settings: &retroproc_editor::EditorSettings, registry: &retroproc_editor::CommandRegistry) -> Vec<retroproc_editor::keymap::KeyEntry> {
+    use retroproc_editor::keymap;
     let defaults = keymap::default_entries(crate::gui::ext::commands().map(|c| (c.id, c.keys)));
     let ids: Vec<&'static str> = registry.list().iter().map(|m| m.id).collect();
     keymap::apply_overrides(defaults, &settings.keymap, &ids)
 }
 
-pub fn default_key_entries(registry: &emu8086_editor::CommandRegistry) -> Vec<emu8086_editor::keymap::KeyEntry> {
+pub fn default_key_entries(registry: &retroproc_editor::CommandRegistry) -> Vec<retroproc_editor::keymap::KeyEntry> {
     key_entries(&Default::default(), registry)
 }
 
 /// Rebuilds the key trie, the palette labels and the menu labels from the settings.
 pub unsafe fn apply_keymap(app: &mut NativeGuiApp) {
-    use emu8086_editor::keymap;
+    use retroproc_editor::keymap;
     let entries = key_entries(&app.main_win.settings, &app.main_win.commands);
     app.main_win.keymap = keymap::build_trie(&entries);
     let metas: Vec<_> = app.main_win.commands.list().into_iter().cloned().collect();
@@ -148,7 +148,7 @@ pub unsafe fn apply_keymap(app: &mut NativeGuiApp) {
 
 /// Menu items end with their default shortcut, "Undo (Ctrl+Z)"; swap it for the current one.
 unsafe fn relabel_menus(app: &NativeGuiApp) {
-    use emu8086_editor::keymap;
+    use retroproc_editor::keymap;
     let defaults = default_key_entries(&app.main_win.commands);
     let now = key_entries(&app.main_win.settings, &app.main_win.commands);
     let bar = {
@@ -195,10 +195,10 @@ fn cstr_raw(s: &str) -> std::ffi::CString {
 /// "Undo (Ctrl+Z)" -> "Undo (Ctrl+Q)" when Undo was moved; `None` when nothing changes.
 pub fn relabeled(
     label: &str,
-    defaults: &[emu8086_editor::keymap::KeyEntry],
-    now: &[emu8086_editor::keymap::KeyEntry],
+    defaults: &[retroproc_editor::keymap::KeyEntry],
+    now: &[retroproc_editor::keymap::KeyEntry],
 ) -> Option<String> {
-    use emu8086_editor::keymap;
+    use retroproc_editor::keymap;
     let open = label.rfind(" (")?;
     let inner = label[open + 2..].strip_suffix(')')?;
     let ks = keymap::parse_keys(inner)?;
@@ -241,9 +241,9 @@ pub unsafe fn run(id: &str) -> bool {
         "edit.blockComment" => with_app_mut(|app| {
             let (s, e, _) = selection(&app.main_win);
             let src = get_text_view_text(app.main_win.editor_tv);
-            let first = emu8086_editor::ops::line_col_from_char_offset(&src, s).0;
+            let first = retroproc_editor::ops::line_col_from_char_offset(&src, s).0;
             let end = if e > s { e - 1 } else { e };
-            let last = emu8086_editor::ops::line_col_from_char_offset(&src, end).0;
+            let last = retroproc_editor::ops::line_col_from_char_offset(&src, end).0;
             let new = editing::comment_lines(&src, first, last);
             crate::gui::frm_main::replace_text_command(app, &new, s);
             if e > s {
@@ -456,7 +456,7 @@ unsafe fn reopen_with_encoding() {
         let tab = app.main_win.tabs.active_mut();
         let Some(path) = tab.path.clone() else { return };
         // Read from disk: the stored bytes may be older than the file.
-        let Ok((_, disk)) = emu8086_editor::FileMeta::read(std::path::Path::new(&path)) else { return };
+        let Ok((_, disk)) = retroproc_editor::FileMeta::read(std::path::Path::new(&path)) else { return };
         match disk.reinterpret(enc) {
             Some((text, meta)) => {
                 tab.file = meta;
@@ -658,7 +658,7 @@ pub unsafe fn after_check(_app: &mut NativeGuiApp, _src: &str, _asm: &AssemblerR
 
 pub unsafe fn cursor_moved(app: &mut NativeGuiApp) {
     let mw = &app.main_win;
-    if mw.settings.cursor_style != emu8086_editor::CursorStyle::Bar {
+    if mw.settings.cursor_style != retroproc_editor::CursorStyle::Bar {
         gtk_widget_queue_draw(mw.editor_tv);
     }
     if on(mw, "relative_line_numbers") {
@@ -725,13 +725,13 @@ pub unsafe fn status_parts(mw: &MainWindow) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use emu8086_editor::CommandRegistry;
+    use retroproc_editor::CommandRegistry;
 
     #[test]
     fn menu_labels_follow_the_keymap() {
         let reg = CommandRegistry::default_ide_registry();
         let defaults = default_key_entries(&reg);
-        let mut st = emu8086_editor::EditorSettings::default();
+        let mut st = retroproc_editor::EditorSettings::default();
         st.keymap.insert("edit.undo".into(), vec!["ctrl+q".into()]);
         st.keymap.insert("edit.joinLines".into(), vec![]);
         let now = key_entries(&st, &reg);
@@ -750,11 +750,11 @@ mod tests {
         // Add the commands of this module to the registry the way the app does.
         let mut r2 = reg;
         for c in COMMANDS {
-            r2.register(emu8086_editor::CommandMeta { id: c.id, title: c.title.into(), category: c.menu.into(), shortcut_label: String::new() });
+            r2.register(retroproc_editor::CommandMeta { id: c.id, title: c.title.into(), category: c.menu.into(), shortcut_label: String::new() });
         }
         all = key_entries(&Default::default(), &r2);
         let ours: Vec<_> = COMMANDS.iter().map(|c| c.id).collect();
-        for (k, ids) in emu8086_editor::keymap::conflicts(&all) {
+        for (k, ids) in retroproc_editor::keymap::conflicts(&all) {
             assert!(!ids.iter().any(|i| ours.contains(i)), "{k} is shared by {ids:?}");
         }
     }

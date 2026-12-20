@@ -4,9 +4,9 @@
 //! - 8086 CPU edge-case parity (BCD, PUSH SP, DIV/IDIV, NEG 80h, REPZ CMPSB)
 //! - Assembler error & bare size-override parity (undeclared identifier, cannot find label, duplicate declaration, BYTE [...])
 
-use emu8086_core::assembler::assemble;
-use emu8086_core::cpu::Cpu8086;
-use emu8086_core::types::{flag_masks, CpuStatus};
+use retroproc_core::assembler::assemble;
+use retroproc_core::cpu::Cpu8086;
+use retroproc_core::types::{flag_masks, CpuStatus};
 use std::path::Path;
 
 const MYBUILD_DIR: &str =

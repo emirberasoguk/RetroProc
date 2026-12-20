@@ -1,4 +1,4 @@
-# `emu8086-native` Editör, IDE ve Kaynak Analizi Özellik Planı
+# `retroproc` Editör, IDE ve Kaynak Analizi Özellik Planı
 
 > Aşama 1-4 (2026-12-20) sonrası güncel durum `plan_asamalar.md` dosyasında; buradaki işaretler 2026-12-18 tarihli.
 
@@ -21,15 +21,15 @@
 | Gezinme | `Ctrl+G`, `F12`, outline (`Ctrl+Shift+O`), komut paleti (`Ctrl+Shift+P`) | Referanslar, geri/ileri geçmişi, quick open yok. |
 | Görünüm | Zoom %50–300, kelime kaydırma (`Alt+Z`), sözdizimi renkleri | Font ailesi, satır aralığı ve tema seçimi yok. |
 | Klavye | Merkezi komut kaydı ve keymap ([commands.rs](../../crates/editor/src/commands.rs)) | Kısayol düzenleyici yok. |
-| LSP | `emu8086-lsp` süreci başlatılıyor: tamamlama, tanıma git, yeniden adlandırma ([lsp_client.rs](../../crates/editor/src/lsp_client.rs)) | Hover, referanslar, semantik renkler, inlay hints, code actions arayüze bağlı değil. |
-| DAP | `emu8086-dap` (stdio): launch, satır breakpoint'i, step/stepBack, variables, bellek, disassemble ([server.rs](../../crates/dap/src/server.rs)) | Attach, TCP, step out, koşullu breakpoint yok. |
+| LSP | `retroproc-lsp` süreci başlatılıyor: tamamlama, tanıma git, yeniden adlandırma ([lsp_client.rs](../../crates/editor/src/lsp_client.rs)) | Hover, referanslar, semantik renkler, inlay hints, code actions arayüze bağlı değil. |
+| DAP | `retroproc-dap` (stdio): launch, satır breakpoint'i, step/stepBack, variables, bellek, disassemble ([server.rs](../../crates/dap/src/server.rs)) | Attach, TCP, step out, koşullu breakpoint yok. |
 | Oturum | Açık sekmeler, imleç, zoom, kod geçmişi ve son dosyalar kalıcı; 30 saniyede bir çökme kurtarma kaydı | Breakpoint ve panel düzeni geri yüklenmiyor. |
 
 ---
 
 ## 2. Tasarım İlkeleri
 
-1. **Editör çekirdeği UI'dan ayrılsın.** `crates/editor` (veya `emu8086-editor-core`) saf Rust olsun: buffer, seçim, komutlar, keymap, undo, arama, snippet, LSP istemcisi. GTK3, egui ve rune bu çekirdeği paylaşsın.
+1. **Editör çekirdeği UI'dan ayrılsın.** `crates/editor` (veya `retroproc-editor-core`) saf Rust olsun: buffer, seçim, komutlar, keymap, undo, arama, snippet, LSP istemcisi. GTK3, egui ve rune bu çekirdeği paylaşsın.
 2. **Her özellik tek bir command registry'den geçsin.** Menü, kısayol, command palette ve test aynı komut kimliğini kullansın (`editor.undo`, `view.zoomIn`, `editor.toggleComment` gibi).
 3. **VS Code'dan alınacaklar:** command palette, quick open, problems/outline, split, breadcrumbs, error lens, breakpoint kenarı, satır içi debug değerleri, `settings.json` + keybindings.
 4. **Neovim'den alınacaklar:** opsiyonel Vim modu, `:` komutları, leader, mark/macro/register, dot-repeat, klavye önceliği. Varsayılan kapalı; öğrenciyi ürkütmesin.
@@ -44,7 +44,7 @@
 
 ```mermaid
 flowchart TD
-    subgraph Core["emu8086-editor-core (saf Rust)"]
+    subgraph Core["retroproc-editor-core (saf Rust)"]
         B["Buffer / Rope + Seçim + Çoklu İmleç"]
         C["Command Registry + Keymap"]
         U["Undo Tree + Oturum"]
@@ -59,8 +59,8 @@ flowchart TD
     end
 
     subgraph Services["Servisler"]
-        LSP["emu8086-lsp"]
-        DAP["emu8086-dap (yeni)"]
+        LSP["retroproc-lsp"]
+        DAP["retroproc-dap (yeni)"]
         ASM["assembler + oracle"]
         CPU["CPU / emülatör çekirdeği"]
     end
@@ -173,16 +173,16 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ### 4.6 LSP entegrasyonu (editör içi)
 
-- [~] **P0 — LSP istemcisi:** `emu8086-lsp` sürecini başlat (veya kütüphane olarak göm), JSON-RPC stdio, incremental document sync, istek iptali, yeniden başlatma. — *Süreç ve stdio JSON-RPC var; senkron tam metinle, istek iptali yok.*
+- [~] **P0 — LSP istemcisi:** `retroproc-lsp` sürecini başlat (veya kütüphane olarak göm), JSON-RPC stdio, incremental document sync, istek iptali, yeniden başlatma. — *Süreç ve stdio JSON-RPC var; senkron tam metinle, istek iptali yok.*
 - [~] **P0 — Mevcut yetenekleri bağla:** diagnostics, hover, completion, definition, references, document symbols, rename + prepareRename, semantic tokens, inlay hints, folding, code actions. — *Completion, definition ve rename bağlı; `hover` ve `cached_diagnostics` istemcide yazılı ama arayüz kullanmıyor.*
 - [ ] **P1 — Eksik LSP yetenekleri:** formatting/range formatting, workspace symbols, selection range, document highlights, code lens (Assemble/Run), executeCommand (`emu8086.assemble`, `emu8086.run`, `emu8086.debug`), didChangeConfiguration (locale, include yolları, dialect).
-- [~] **P1 — Editör dışı kullanım:** Neovim `nvim-lspconfig` ve VS Code eklentisi için hazır config; LSP'yi bağımsız kullanma dokümantasyonu. — *Neovim hazır ([LSP](../../packaging/lsp/nvim/emu8086_lsp.lua), [LSP + DAP](../../docs/neovim-lsp-dap.lua)); VS Code eklentisi yok.*
+- [~] **P1 — Editör dışı kullanım:** Neovim `nvim-lspconfig` ve VS Code eklentisi için hazır config; LSP'yi bağımsız kullanma dokümantasyonu. — *Neovim hazır ([LSP](../../packaging/lsp/nvim/retroproc_lsp.lua), [LSP + DAP](../../docs/neovim-lsp-dap.lua)); VS Code eklentisi yok.*
 - [ ] **P1 — Performans:** debounce, istek iptali, artımlı parse, sembol önbelleği; büyük dosyada tamamlama gecikmesi < 100 ms.
 - [ ] **P2 — Çoklu workspace:** birden fazla klasör, include path çözümleme, dosya başına dialect (`.8086`, `.286`, `.model`).
 
 ### 4.7 DAP — Debug Adapter Protocol
 
-- [~] **P0 — `emu8086-dap` sunucusu:** ayrı binary/crate; launch + attach; stdio ve TCP; VS Code `launch.json` ve Neovim `nvim-dap` ile uyum. — *Launch ve stdio var; attach ve TCP yok.*
+- [~] **P0 — `retroproc-dap` sunucusu:** ayrı binary/crate; launch + attach; stdio ve TCP; VS Code `launch.json` ve Neovim `nvim-dap` ile uyum. — *Launch ve stdio var; attach ve TCP yok.*
 - [~] **P0 — Breakpoint'ler:** kaynak satırı, koşullu (`AX == 5`), hit count, logpoint; kalıcılık; gutter'dan ekleme/kaldırma; geçersiz breakpoint uyarısı. — *Kaynak satırı ve geçersiz satır bildirimi var; koşul, hit count ve logpoint yok.*
 - [~] **P0 — Adımlama:** continue, pause, step over (`F10`), step in (`F11`), step out (`Shift+F11`), restart (`Ctrl+Shift+F5`), stop (`Shift+F5`); step back varsa DAP `stepBack`. — *continue, next, stepIn, stepBack var; step out ve restart yok. `pause`, `continue` sürerken işlenemiyor.*
 - [~] **P0 — Durum görünümü:** threads, stackTrace, scopes (Registers, Flags, Segments, Stack), variables (register, memory), evaluate (`?AX`, `[DS:SI]`, `BYTE PTR [BX]`), setVariable. — *Registers, Segments ve Flags var; `evaluate` yalnız yazmaç adı tanıyor, Stack scope'u yok.*
@@ -256,7 +256,7 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 - [ ] Performans ve hata toleransı.
 
 ### Faz E4 — Debug ve DAP (2–3 hafta)
-- [~] `emu8086-dap` sunucusu; breakpoint, step, stack, variables, evaluate, memory. — *Eksikler §4.7'de.*
+- [~] `retroproc-dap` sunucusu; breakpoint, step, stack, variables, evaluate, memory. — *Eksikler §4.7'de.*
 - [ ] Editör içi debug UI: satır oku, inline değerler, watch, debug console.
 - [ ] VS Code ve Neovim ile uçtan uca doğrulama.
 
@@ -343,5 +343,5 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 - **Buffer ve Undo:** Helix modeli (`ropey::Rope` + `Transaction` + `History` undo ağacı) seçildi; VS Code PieceTree ve Neovim C bağlı liste karmaşıklığı olmadan undo/redo ve artımlı senkronizasyonu tek modelde toplar.
 - **Komut ve Keymap:** VS Code `CommandRegistry` + `when` context ile Helix `KeyTrieNode` birleştirilecek (`F5` derle vs debug continue çakışması `when: debugActive` ile çözülür).
-- **LSP Entegrasyonu:** `crates/lsp` analiz çekirdeği GUI editöre in-process gömülecek (0 ms gecikme); `emu8086-lsp` stdio binary'si Neovim/VS Code için korunacak.
-- **GTK3 Sınırları:** Özel Cairo imleç animasyonu, çoklu imleç, blok seçim ve minimap `main` GTK3'te zorlanmayacak; `emu8086-editor` çekirdeği çoklu `Selection`'ı destekleyecek, UI tarafı GPU tabanlı `rune` dalında açılacak. Tam Vim emülasyonu yerine `nvim` LSP/DAP yapılandırması öncelikli tutulacak.
+- **LSP Entegrasyonu:** `crates/lsp` analiz çekirdeği GUI editöre in-process gömülecek (0 ms gecikme); `retroproc-lsp` stdio binary'si Neovim/VS Code için korunacak.
+- **GTK3 Sınırları:** Özel Cairo imleç animasyonu, çoklu imleç, blok seçim ve minimap `main` GTK3'te zorlanmayacak; `retroproc-editor` çekirdeği çoklu `Selection`'ı destekleyecek, UI tarafı GPU tabanlı `rune` dalında açılacak. Tam Vim emülasyonu yerine `nvim` LSP/DAP yapılandırması öncelikli tutulacak.

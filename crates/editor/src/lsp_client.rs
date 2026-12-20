@@ -107,16 +107,16 @@ impl LspClient {
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
                 let candidate = dir.join(if cfg!(windows) {
-                    "emu8086-lsp.exe"
+                    "retroproc-lsp.exe"
                 } else {
-                    "emu8086-lsp"
+                    "retroproc-lsp"
                 });
                 if candidate.is_file() {
                     return Some(candidate);
                 }
             }
         }
-        Some(PathBuf::from("emu8086-lsp"))
+        Some(PathBuf::from("retroproc-lsp"))
     }
 
     pub fn spawn_auto() -> Result<Self, String> {
@@ -125,7 +125,7 @@ impl LspClient {
 
     /// Like `spawn_auto`, passing `--locale <en|tr>` to the server when given.
     pub fn spawn_auto_with_locale(locale: Option<&str>) -> Result<Self, String> {
-        let bin = Self::find_binary().ok_or_else(|| "emu8086-lsp not found".to_string())?;
+        let bin = Self::find_binary().ok_or_else(|| "retroproc-lsp not found".to_string())?;
         Self::spawn_with_args(&bin, locale)
     }
 

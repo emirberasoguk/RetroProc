@@ -1,9 +1,9 @@
 use std::str::FromStr;
 
-use emu8086_lsp::analysis;
-use emu8086_lsp::document::{position_to_offset, Document, PositionEncoding};
-use emu8086_lsp::knowledge::Locale;
-use emu8086_lsp::server;
+use retroproc_lsp::analysis;
+use retroproc_lsp::document::{position_to_offset, Document, PositionEncoding};
+use retroproc_lsp::knowledge::Locale;
+use retroproc_lsp::server;
 use lsp_server::{Connection, Message, Notification, Request, RequestId};
 use lsp_types::{CodeActionOrCommand, HoverContents, Position, Range, SemanticTokensResult, Uri};
 use serde_json::{json, Value};

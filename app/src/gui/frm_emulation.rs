@@ -623,7 +623,7 @@ impl EmulationWindow {
                 "Help",
                 vec![
                     ("Documentation & 8086 Reference", 91),
-                    ("About emu8086", 90),
+                    ("About RetroProc", 90),
                 ],
             ),
         ];

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use emu8086_editor::session::{matching_recording, recovery_snapshot};
-use emu8086_editor::{EditSource, EditorSettings, Recording, Session, TabManager};
+use retroproc_editor::session::{matching_recording, recovery_snapshot};
+use retroproc_editor::{EditSource, EditorSettings, Recording, Session, TabManager};
 
 #[test]
 fn recording_json_round_trip() {
@@ -33,7 +33,7 @@ fn session_round_trip_restores_tabs_cursor_and_settings() {
     tabs.active_mut().apply_text_replace("mov ax, 12\n", 9, true);
     tabs.active_mut().mark_saved(None, None);
     tabs.new_tab("lab.asm", Some("/lab.asm".into()), "hlt\n");
-    tabs.active_mut().selection = emu8086_editor::Selection::point(2);
+    tabs.active_mut().selection = retroproc_editor::Selection::point(2);
     let mut settings = EditorSettings::default();
     settings.zoom_percent = 150;
     settings.word_wrap = true;
@@ -94,7 +94,7 @@ fn recovery_snapshot_has_only_dirty_tabs() {
 
 #[test]
 fn recording_folds_oldest_events_when_over_the_event_cap() {
-    use emu8086_editor::recording::MAX_EVENTS;
+    use retroproc_editor::recording::MAX_EVENTS;
     let mut rec = Recording::new("");
     let mut text = String::new();
     for i in 0..MAX_EVENTS + 5 {
@@ -111,7 +111,7 @@ fn recording_folds_oldest_events_when_over_the_event_cap() {
 
 #[test]
 fn recording_folds_when_over_the_byte_cap() {
-    use emu8086_editor::recording::MAX_INSERTED_BYTES;
+    use retroproc_editor::recording::MAX_INSERTED_BYTES;
     let mut rec = Recording::new("");
     let mut text = String::new();
     let chunk = "x".repeat(MAX_INSERTED_BYTES / 4);
@@ -126,7 +126,7 @@ fn recording_folds_when_over_the_byte_cap() {
 
 #[test]
 fn oversized_recordings_are_refused_on_load() {
-    use emu8086_editor::recording::MAX_EVENTS;
+    use retroproc_editor::recording::MAX_EVENTS;
     let ev = serde_json::json!({"t_ms":0,"kind":"typed","pos":0,"removed":"","inserted":""});
     let doc = serde_json::json!({
         "format": "emu8086-code-history", "initial_text": "",
@@ -137,7 +137,7 @@ fn oversized_recordings_are_refused_on_load() {
 
 #[test]
 fn stored_histories_keep_the_most_recent_and_drop_oversized() {
-    use emu8086_editor::session::{insert_history, MAX_STORED_HISTORIES};
+    use retroproc_editor::session::{insert_history, MAX_STORED_HISTORIES};
     let mut map = BTreeMap::new();
     for i in 0..MAX_STORED_HISTORIES + 3 {
         let v = Recording::new("x").to_value("t");
@@ -148,17 +148,17 @@ fn stored_histories_keep_the_most_recent_and_drop_oversized() {
     assert_eq!(map.len(), MAX_STORED_HISTORIES);
     assert!(!map.contains_key("f000") && !map.contains_key("f002") && map.contains_key("f003"));
     map.insert("bad".into(), serde_json::json!({"format": "emu8086-code-history"}));
-    emu8086_editor::session::trim_histories(&mut map);
+    retroproc_editor::session::trim_histories(&mut map);
     assert!(!map.contains_key("bad"));
 }
 
 #[test]
 fn oversized_files_are_refused_before_reading() {
-    use emu8086_editor::recording::MAX_FILE_BYTES;
+    use retroproc_editor::recording::MAX_FILE_BYTES;
     let path = std::env::temp_dir().join(format!("emu8086_big_{}.json", std::process::id()));
     let f = std::fs::File::create(&path).unwrap();
     f.set_len(MAX_FILE_BYTES + 1).unwrap(); // sparse, nothing is really written
-    let err = emu8086_editor::session::read_capped(&path).unwrap_err();
+    let err = retroproc_editor::session::read_capped(&path).unwrap_err();
     std::fs::remove_file(&path).ok();
     assert!(err.contains("too large"));
     assert!(Session::from_json(&" ".repeat(MAX_FILE_BYTES as usize + 1)).is_none());
@@ -169,8 +169,8 @@ fn write_atomic_replaces_and_leaves_no_temp_file() {
     let dir = std::env::temp_dir().join(format!("emu8086-atomic-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a.asm");
-    emu8086_editor::session::write_atomic(&file, b"old").unwrap();
-    emu8086_editor::session::write_atomic(&file, b"new").unwrap();
+    retroproc_editor::session::write_atomic(&file, b"old").unwrap();
+    retroproc_editor::session::write_atomic(&file, b"new").unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), b"new");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
 
@@ -180,7 +180,7 @@ fn write_atomic_replaces_and_leaves_no_temp_file() {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
         let link = dir.join("link.asm");
         std::os::unix::fs::symlink(&file, &link).unwrap();
-        emu8086_editor::session::write_atomic(&link, b"via link").unwrap();
+        retroproc_editor::session::write_atomic(&link, b"via link").unwrap();
         assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read(&file).unwrap(), b"via link");
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);

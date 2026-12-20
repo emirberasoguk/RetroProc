@@ -1,5 +1,5 @@
 [package]
-name = "emu8086-native"
+name = "retroproc"
 version = "0.3.0"
 edition = "2021"
 license = "AGPL-3.0-only"
@@ -7,28 +7,28 @@ authors = ["Emir Bera Soguk"]
 description = "Cross-Platform Bit-for-Bit emu8086 v4.08 Microprocessor Assembler & Emulator (Rust + Native GTK3/Cairo Win95 Multi-Window GUI)"
 
 [package.metadata.deb]
-name = "emu8086-native"
+name = "retroproc"
 maintainer = "Emir Bera Soguk <emir@local>"
 copyright = "2026, Emir Bera Soguk"
 section = "devel"
 priority = "optional"
 depends = "libgtk-3-0, libcairo2, libglib2.0-0"
 assets = [
-    ["target/release/emu8086-native", "usr/bin/emu8086-native", "755"],
-    ["target/release/emu8086-lsp", "usr/bin/emu8086-lsp", "755"],
-    ["target/release/emu8086-dap", "usr/bin/emu8086-dap", "755"],
-    ["../packaging/native/emu8086-native.desktop", "usr/share/applications/emu8086-native.desktop", "644"],
-    ["../packaging/native/emu8086-native.svg", "usr/share/icons/hicolor/scalable/apps/emu8086-native.svg", "644"],
+    ["target/release/retroproc", "usr/bin/retroproc", "755"],
+    ["target/release/retroproc-lsp", "usr/bin/retroproc-lsp", "755"],
+    ["target/release/retroproc-dap", "usr/bin/retroproc-dap", "755"],
+    ["../packaging/native/retroproc.desktop", "usr/share/applications/retroproc.desktop", "644"],
+    ["../packaging/native/retroproc.svg", "usr/share/icons/hicolor/scalable/apps/retroproc.svg", "644"],
 ]
 
 [package.metadata.generate-rpm]
 auto-req = "auto"
 assets = [
-    { source = "target/release/emu8086-native", dest = "/usr/bin/emu8086-native", mode = "755" },
-    { source = "target/release/emu8086-lsp", dest = "/usr/bin/emu8086-lsp", mode = "755" },
-    { source = "target/release/emu8086-dap", dest = "/usr/bin/emu8086-dap", mode = "755" },
-    { source = "../packaging/native/emu8086-native.desktop", dest = "/usr/share/applications/emu8086-native.desktop", mode = "644" },
-    { source = "../packaging/native/emu8086-native.svg", dest = "/usr/share/icons/hicolor/scalable/apps/emu8086-native.svg", mode = "644" },
+    { source = "target/release/retroproc", dest = "/usr/bin/retroproc", mode = "755" },
+    { source = "target/release/retroproc-lsp", dest = "/usr/bin/retroproc-lsp", mode = "755" },
+    { source = "target/release/retroproc-dap", dest = "/usr/bin/retroproc-dap", mode = "755" },
+    { source = "../packaging/native/retroproc.desktop", dest = "/usr/share/applications/retroproc.desktop", mode = "644" },
+    { source = "../packaging/native/retroproc.svg", dest = "/usr/share/icons/hicolor/scalable/apps/retroproc.svg", mode = "644" },
 ]
 
 [features]
@@ -36,11 +36,11 @@ default = ["gtk-gui"]
 gtk-gui = ["dep:libc"]
 
 [lib]
-name = "emu8086_core"
+name = "retroproc_core"
 path = "src/lib.rs"
 
 [[bin]]
-name = "emu8086-native"
+name = "retroproc"
 path = "src/main.rs"
 required-features = ["gtk-gui"]
 
@@ -49,7 +49,7 @@ name = "gui_smoke"
 harness = false
 
 [dependencies]
-emu8086-editor = { path = "../crates/editor" }
+retroproc-editor = { path = "../crates/editor" }
 libc = { version = "0.2", optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

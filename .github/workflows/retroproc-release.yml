@@ -1,4 +1,4 @@
-name: CI & Release emu8086-native (GTK3 Linux, Windows, macOS)
+name: CI & Release retroproc (GTK3 Linux, Windows, macOS)
 
 on:
   push:
@@ -26,21 +26,21 @@ jobs:
           tool: cargo-deb,cargo-generate-rpm
       - name: Run workspace tests
         env:
-          EMU8086_REQUIRE_GUI: 1
+          RETROPROC_REQUIRE_GUI: 1
         run: xvfb-run -a cargo test --workspace
       - name: Build release binaries
-        run: RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
+        run: RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
       - name: Package .deb, .rpm, and .tar.gz
         run: |
           mkdir -p dist
-          cargo deb -p emu8086-native --no-build --output dist/emu8086-native-linux-x86_64.deb
-          cargo generate-rpm -p app -o dist/emu8086-native-linux-x86_64.rpm
-          tar -czf dist/emu8086-native-linux-x86_64.tar.gz -C target/release emu8086-native emu8086-lsp emu8086-dap
+          cargo deb -p retroproc --no-build --output dist/retroproc-linux-x86_64.deb
+          cargo generate-rpm -p app -o dist/retroproc-linux-x86_64.rpm
+          tar -czf dist/retroproc-linux-x86_64.tar.gz -C target/release retroproc retroproc-lsp retroproc-dap
           cp packaging/native/install-linux.sh dist/install-linux.sh
           chmod +x dist/install-linux.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: emu8086-native-linux
+          name: retroproc-linux
           path: dist/*
 
   windows:
@@ -62,18 +62,18 @@ jobs:
             mingw-w64-ucrt-x86_64-adwaita-icon-theme
       - name: Run workspace tests
         env:
-          EMU8086_REQUIRE_GUI: 1
+          RETROPROC_REQUIRE_GUI: 1
         run: cargo test --workspace
       - name: Build Windows GTK3 binaries (UCRT64)
         run: |
-          RUSTFLAGS="--remap-path-prefix=$(pwd -W)=/src --remap-path-prefix=$(pwd)=/src" cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
+          RUSTFLAGS="--remap-path-prefix=$(pwd -W)=/src --remap-path-prefix=$(pwd)=/src" cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
       - name: Bundle GTK3 DLLs, schemas, pixbuf loaders & icons
         run: |
           mkdir -p dist/win-bundle/bin dist/win-bundle/share/glib-2.0 dist/win-bundle/lib dist/win-bundle/share/icons dist/win-bundle/etc/gtk-3.0
-          cp target/release/emu8086-native.exe dist/win-bundle/bin/
-          cp target/release/emu8086-lsp.exe dist/win-bundle/bin/
-          cp target/release/emu8086-dap.exe dist/win-bundle/bin/
-          ldd target/release/emu8086-native.exe | awk '/\/ucrt64\/bin\// {print $3}' | sort -u | xargs -I{} cp -v "{}" dist/win-bundle/bin/
+          cp target/release/retroproc.exe dist/win-bundle/bin/
+          cp target/release/retroproc-lsp.exe dist/win-bundle/bin/
+          cp target/release/retroproc-dap.exe dist/win-bundle/bin/
+          ldd target/release/retroproc.exe | awk '/\/ucrt64\/bin\// {print $3}' | sort -u | xargs -I{} cp -v "{}" dist/win-bundle/bin/
           cp -r /ucrt64/share/glib-2.0/schemas dist/win-bundle/share/glib-2.0/
           cp -r /ucrt64/lib/gdk-pixbuf-2.0 dist/win-bundle/lib/
           cp -r /ucrt64/share/icons/hicolor dist/win-bundle/share/icons/ || true
@@ -83,12 +83,12 @@ jobs:
       - name: Build Inno Setup installer (.exe) and portable (.zip)
         shell: pwsh
         run: |
-          iscc packaging/native/emu8086-native.iss
+          iscc packaging/native/retroproc.iss
           Move-Item packaging/native/Output/*.exe dist/
-          Compress-Archive -Path dist/win-bundle/* -DestinationPath dist/emu8086-native-windows-x86_64-portable.zip
+          Compress-Archive -Path dist/win-bundle/* -DestinationPath dist/retroproc-windows-x86_64-portable.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: emu8086-native-windows
+          name: retroproc-windows
           path: |
             dist/*.exe
             dist/*.zip
@@ -103,7 +103,7 @@ jobs:
           brew install gtk+3 pkg-config dylibbundler
       - name: Run workspace tests
         env:
-          EMU8086_REQUIRE_GUI: 1
+          RETROPROC_REQUIRE_GUI: 1
         run: |
           BREW_PREFIX="$(brew --prefix)"
           export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig"
@@ -112,19 +112,19 @@ jobs:
         run: |
           BREW_PREFIX="$(brew --prefix)"
           export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig"
-          RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
+          RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
       - name: Bundle .app (with dylibs, GTK3 schemas, gdk-pixbuf loaders & icons) and create .dmg
         run: |
           BREW_PREFIX="$(brew --prefix)"
-          APP="dist/emu8086-native.app"
+          APP="dist/retroproc.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/share/glib-2.0" "$APP/Contents/Resources/share/icons" "$APP/Contents/Resources/lib/gdk-pixbuf-2.0/loaders"
-          cp target/release/emu8086-native "$APP/Contents/MacOS/emu8086-native-bin"
-          cp target/release/emu8086-lsp "$APP/Contents/MacOS/emu8086-lsp"
-          cp target/release/emu8086-dap "$APP/Contents/MacOS/emu8086-dap"
-          cp packaging/native/macos-launcher.sh "$APP/Contents/MacOS/emu8086-native"
-          chmod +x "$APP/Contents/MacOS/emu8086-native"
+          cp target/release/retroproc "$APP/Contents/MacOS/retroproc-bin"
+          cp target/release/retroproc-lsp "$APP/Contents/MacOS/retroproc-lsp"
+          cp target/release/retroproc-dap "$APP/Contents/MacOS/retroproc-dap"
+          cp packaging/native/macos-launcher.sh "$APP/Contents/MacOS/retroproc"
+          chmod +x "$APP/Contents/MacOS/retroproc"
           cp packaging/native/Info.plist "$APP/Contents/Info.plist"
-          dylibbundler -od -b -x "$APP/Contents/MacOS/emu8086-native-bin" -d "$APP/Contents/Frameworks" -p @executable_path/../Frameworks/
+          dylibbundler -od -b -x "$APP/Contents/MacOS/retroproc-bin" -d "$APP/Contents/Frameworks" -p @executable_path/../Frameworks/
           cp -R "$BREW_PREFIX/share/glib-2.0/schemas" "$APP/Contents/Resources/share/glib-2.0/"
           if [ -d "$BREW_PREFIX/share/icons/hicolor" ]; then
             cp -R "$BREW_PREFIX/share/icons/hicolor" "$APP/Contents/Resources/share/icons/"
@@ -139,10 +139,10 @@ jobs:
               gdk-pixbuf-query-loaders | sed "s|$PWD/$APP/Contents|__CONTENTS__|g; s|$APP/Contents|__CONTENTS__|g" \
               > "$APP/Contents/Resources/lib/gdk-pixbuf-2.0/loaders.cache.in" || true
           fi
-          hdiutil create -volname "emu8086 Native" -srcfolder "$APP" -ov -format UDZO dist/emu8086-native-macos-arm64.dmg
+          hdiutil create -volname "RetroProc" -srcfolder "$APP" -ov -format UDZO dist/retroproc-macos-arm64.dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: emu8086-native-macos
+          name: retroproc-macos
           path: dist/*.dmg
 
   publish:

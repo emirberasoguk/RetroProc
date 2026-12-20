@@ -2,8 +2,8 @@
 
 use std::process::ExitCode;
 
-use emu8086_lsp::knowledge::Locale;
-use emu8086_lsp::server;
+use retroproc_lsp::knowledge::Locale;
+use retroproc_lsp::server;
 
 fn main() -> ExitCode {
     let mut locale = Locale::from_env_or_default();
@@ -13,13 +13,13 @@ fn main() -> ExitCode {
         match arg.as_str() {
             "--stdio" => {}
             "-V" | "--version" => {
-                println!("emu8086-lsp {}", env!("CARGO_PKG_VERSION"));
+                println!("retroproc-lsp {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
             "-h" | "--help" => {
                 println!(
-                    "emu8086-lsp {} - LSP 3.17 language server for 8086/emu8086 assembly\n\
-                     USAGE:\n  emu8086-lsp [--stdio] [--locale en|tr] [--version] [--help]",
+                    "retroproc-lsp {} - LSP 3.17 language server for 8086/emu8086 assembly\n\
+                     USAGE:\n  retroproc-lsp [--stdio] [--locale en|tr] [--version] [--help]",
                     env!("CARGO_PKG_VERSION")
                 );
                 return ExitCode::SUCCESS;
@@ -40,12 +40,12 @@ fn main() -> ExitCode {
     }
 
     // Linter messages are translated in the core crate.
-    emu8086_core::i18n::set_lang(match locale {
-        Locale::Tr => emu8086_core::i18n::Lang::Tr,
-        Locale::En => emu8086_core::i18n::Lang::En,
+    retroproc_core::i18n::set_lang(match locale {
+        Locale::Tr => retroproc_core::i18n::Lang::Tr,
+        Locale::En => retroproc_core::i18n::Lang::En,
     });
     if let Err(err) = server::run_stdio(locale) {
-        eprintln!("emu8086-lsp error: {err}");
+        eprintln!("retroproc-lsp error: {err}");
         return ExitCode::FAILURE;
     }
 

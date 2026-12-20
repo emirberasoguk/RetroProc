@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Checks GitHub Releases for a newer emu8086-native release (via gh CLI for private
+# Checks GitHub Releases for a newer retroproc release (via gh CLI for private
 # repos, falling back to public HTTPS), verifies SHA256SUMS-native.txt, and atomically
 # updates ~/.local/bin/.
 
-REPO="${EMU8086_REPO:-emirberasoguk/emu8086-native}"
+REPO="${EMU8086_REPO:-emirberasoguk/retroproc}"
 BIN_DIR="${HOME}/.local/bin"
 ARCH="$(uname -m)"
 FORCE=0
@@ -34,8 +34,8 @@ fi
 
 REMOTE_VER="${TAG#v}"
 LOCAL_VER="0.0.0"
-if [ -x "${BIN_DIR}/emu8086-native" ]; then
-  LOCAL_RAW="$("${BIN_DIR}/emu8086-native" --version 2>/dev/null || true)"
+if [ -x "${BIN_DIR}/retroproc" ]; then
+  LOCAL_RAW="$("${BIN_DIR}/retroproc" --version 2>/dev/null || true)"
   if [[ "$LOCAL_RAW" =~ v([0-9]+\.[0-9]+\.[0-9]+) ]]; then
     LOCAL_VER="${BASH_REMATCH[1]}"
   fi
@@ -54,7 +54,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-TARBALL="emu8086-native-linux-x86_64.tar.gz"
+TARBALL="retroproc-linux-x86_64.tar.gz"
 if [ "$USE_GH" -eq 1 ]; then
   gh release download "$TAG" --repo "$REPO" \
     --pattern "$TARBALL" --pattern "SHA256SUMS-native.txt" --dir "$TMP_DIR"
@@ -72,11 +72,11 @@ fi
 tar -xzf "${TMP_DIR}/${TARBALL}" -C "$TMP_DIR"
 mkdir -p "$BIN_DIR"
 
-for bin in emu8086-native emu8086-lsp emu8086-dap; do
+for bin in retroproc retroproc-lsp retroproc-dap; do
   if [ -f "${TMP_DIR}/${bin}" ]; then
     install -m 755 "${TMP_DIR}/${bin}" "${BIN_DIR}/${bin}.tmp.$$"
     mv -f "${BIN_DIR}/${bin}.tmp.$$" "${BIN_DIR}/${bin}"
   fi
 done
 
-echo "[OK] Updated emu8086-native ${LOCAL_VER} -> ${REMOTE_VER} (${TAG})"
+echo "[OK] Updated retroproc ${LOCAL_VER} -> ${REMOTE_VER} (${TAG})"

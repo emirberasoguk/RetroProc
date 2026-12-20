@@ -1,4 +1,4 @@
-name: emu8086-lsp Release
+name: retroproc-lsp Release
 
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p emu8086-lsp
+      - run: cargo test -p retroproc-lsp
 
   build:
     needs: test
@@ -60,9 +60,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.use_cross }}" = "true" ]; then
-            cross build --release --locked --target ${{ matrix.target }} -p emu8086-lsp
+            cross build --release --locked --target ${{ matrix.target }} -p retroproc-lsp
           else
-            cargo build --release --locked --target ${{ matrix.target }} -p emu8086-lsp
+            cargo build --release --locked --target ${{ matrix.target }} -p retroproc-lsp
           fi
 
       - name: Package archive (Unix)
@@ -70,21 +70,21 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/emu8086-lsp" dist/
-          tar -C dist -czf "emu8086-lsp-${{ matrix.target }}.tar.gz" emu8086-lsp
+          cp "target/${{ matrix.target }}/release/retroproc-lsp" dist/
+          tar -C dist -czf "retroproc-lsp-${{ matrix.target }}.tar.gz" retroproc-lsp
 
       - name: Package archive (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/emu8086-lsp.exe" dist/
-          Compress-Archive -Path dist/emu8086-lsp.exe -DestinationPath "emu8086-lsp-${{ matrix.target }}.zip"
+          Copy-Item "target/${{ matrix.target }}/release/retroproc-lsp.exe" dist/
+          Compress-Archive -Path dist/retroproc-lsp.exe -DestinationPath "retroproc-lsp-${{ matrix.target }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: emu8086-lsp-${{ matrix.target }}
-          path: emu8086-lsp-${{ matrix.target }}.${{ matrix.archive }}
+          name: retroproc-lsp-${{ matrix.target }}
+          path: retroproc-lsp-${{ matrix.target }}.${{ matrix.archive }}
 
   release:
     needs: build
@@ -101,7 +101,7 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           cd artifacts
-          sha256sum emu8086-lsp-* > SHA256SUMS.txt
+          sha256sum retroproc-lsp-* > SHA256SUMS.txt
 
       - uses: softprops/action-gh-release@v2
         with:

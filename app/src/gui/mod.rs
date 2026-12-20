@@ -332,7 +332,7 @@ impl NativeGuiApp {
             return;
         }
 
-        let output = emu8086_editor::lsp_client::background_command(&fasm_bin)
+        let output = retroproc_editor::lsp_client::background_command(&fasm_bin)
             .arg(&src_path)
             .arg(&out_path)
             .output();
@@ -674,7 +674,7 @@ unsafe extern "C" fn on_show_runtime_error_dialog(_data: gpointer) -> gboolean {
         }
     });
     if let Some((parent, err)) = err_info {
-        show_error_dialog(parent, "emu8086 Runtime Error", &err);
+        show_error_dialog(parent, "RetroProc Runtime Error", &err);
     }
     GFALSE
 }

@@ -1,12 +1,12 @@
 use std::time::{Duration, Instant};
 
-use emu8086_editor::commands::{KeyResolveResult, WhenExpr};
-use emu8086_editor::ops::{
+use retroproc_editor::commands::{KeyResolveResult, WhenExpr};
+use retroproc_editor::ops::{
     delete_line, duplicate_line, find_all_matches, find_matching_bracket, indent_lines,
     join_lines, line_col_from_char_offset, move_lines_down, move_lines_up, outdent_lines,
     replace_all_matches, toggle_comment_lines,
 };
-use emu8086_editor::{
+use retroproc_editor::{
     CommandRegistry, EditorSettings, History, KeyStroke, KeyTrie, Selection, TabManager,
     Transaction, WhenContext,
 };

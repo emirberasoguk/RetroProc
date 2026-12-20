@@ -1,4 +1,4 @@
-# emu8086-native
+# RetroProc
 
 [English](#english) | [Türkçe](#türkçe)
 
@@ -6,7 +6,7 @@
 
 ## English
 
-Bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, CPU emulator, virtual hardware devices, LSP server, and MCP toolkit. This `main` branch holds the native Rust GTK3/Cairo Win95 desktop application.
+RetroProc is a Win95-style assembler, emulator and IDE for microprocessors (formerly `emu8086-native`). It starts with the 8086; more processors are planned. Today it is a bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, CPU emulator, virtual hardware devices, LSP server, and MCP toolkit. This `main` branch holds the native Rust GTK3/Cairo Win95 desktop application.
 
 The interface and the built-in help are available in Turkish and English; choose the language in Options or View > Language (a restart applies it).
 
@@ -14,7 +14,7 @@ The interface and the built-in help are available in Turkish and English; choose
 
 | Branch | UI / Stack | Contents |
 | :--- | :--- | :--- |
-| **`main`** *(this branch)* | Native Rust + GTK3/Cairo | Primary release: `emu8086-native` Win95 desktop app, `emu8086_core`, `emu8086-lsp`, `emu8086-mcp` |
+| **`main`** *(this branch)* | Native Rust + GTK3/Cairo | Primary release: `retroproc` Win95 desktop app, `retroproc_core`, `retroproc-lsp`, MCP server (`mcp/`) |
 | `egui` | Pure Rust (`eframe`/`egui`) | Cross-platform desktop IDE without GTK dependencies (`crates/emu8086-gui`), `emu8086_core`, `emu8086-lsp` |
 | `rune` | Pure Rust (`anomalyco/rune` GPU) | GPU-rendered IDE (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
 | `javascript` | React 19 + Vite + TypeScript | Standalone web IDE, virtual devices, and CLI (`src/`, `tests/`) |
@@ -23,11 +23,11 @@ The interface and the built-in help are available in Turkish and English; choose
 
 | Path | Contents | Status |
 | :--- | :--- | :--- |
-| `app/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 multi-window app and CLI) | Active core. |
+| `app/` | Native Rust (`retroproc_core` + `retroproc` GTK3/Cairo Win95 multi-window app and CLI) | Active core. |
 | `crates/lsp/` | Pure-Rust 8086 language server (LSP 3.17) | Active component. |
 | `crates/editor/` | UI-independent editor core: undo tree, tabs, commands, code history, LSP client | Active component. |
 | `crates/dap/` | Debug Adapter Protocol server for Neovim and other DAP clients | Included in every release package. |
-| `packaging/vscode/` | VS Code extension that starts `emu8086-lsp` and `emu8086-dap` | Built from source; see its README. |
+| `packaging/vscode/` | VS Code extension that starts `retroproc-lsp` and `retroproc-dap` | Built from source; see its README. |
 | `mcp/` | Python MCP server, course/assignment linter, and `emu8086.exe` oracle tools | Active toolkit. |
 | `docs/specs/` | Reverse-engineering specifications for `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT`, and VB6 forms; feature plans (`plan_*.md`) | Reference docs. |
 | `docs/neovim-lsp-dap.lua` | Neovim LSP + DAP configuration | Setup example. |
@@ -36,9 +36,9 @@ The interface and the built-in help are available in Turkish and English; choose
 
 ### Verified Parity & Quality
 
-- **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `emu8086-native` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
+- **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `retroproc` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
 - **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
-- **Tests:** all 282 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
+- **Tests:** all 283 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
 
 ### Editor and Debugger
 
@@ -84,58 +84,58 @@ On first launch the app asks which folder to keep your programs in (default: `Do
 
 ### Installation (by OS and Distribution)
 
-Prebuilt installers and archives are published on [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest). Every package includes **`emu8086-native`** (GTK3/Cairo Win95 GUI + CLI), **`emu8086-lsp`** and **`emu8086-dap`** (debug adapter).
+Prebuilt installers and archives are published on [GitHub Releases](https://github.com/emirberasoguk/retroproc/releases/latest). Every package includes **`retroproc`** (GTK3/Cairo Win95 GUI + CLI), **`retroproc-lsp`** and **`retroproc-dap`** (debug adapter).
 
 #### Windows 10 / 11 (x86_64)
 
 No external dependencies (GTK, MSYS2, etc.) are required; all DLLs, themes, and schemas are bundled.
 
 **Option 1: Installer (Recommended)**
-1. Download **`emu8086-native-windows-x86_64-setup.exe`** from Releases.
+1. Download **`retroproc-windows-x86_64-setup.exe`** from Releases.
 2. Run the installer (if Windows SmartScreen prompts, choose *More info → Run anyway*).
-3. Launch **emu8086 Native** from the Start Menu or Desktop shortcut.
+3. Launch **RetroProc** from the Start Menu or Desktop shortcut.
 
 **Option 2: Portable Archive**
-1. Download **`emu8086-native-windows-x86_64-portable.zip`** and extract it.
-2. Run `bin\emu8086-native.exe` directly.
+1. Download **`retroproc-windows-x86_64-portable.zip`** and extract it.
+2. Run `bin\retroproc.exe` directly.
 
 #### macOS (Apple Silicon — M1 / M2 / M3 / M4)
 
 All GTK3/Cairo `.dylib` libraries are bundled inside the `.app` package; Homebrew is not required.
 
-1. Download and open **`emu8086-native-macos-arm64.dmg`** from Releases.
-2. Drag **`emu8086-native.app`** into **Applications**.
+1. Download and open **`retroproc-macos-arm64.dmg`** from Releases.
+2. Drag **`retroproc.app`** into **Applications**.
 3. Since the app is not notarized with an Apple Developer certificate, clear the quarantine flag once if Gatekeeper blocks launch:
    ```bash
-   xattr -cr /Applications/emu8086-native.app
+   xattr -cr /Applications/retroproc.app
    ```
-4. Open **emu8086 Native** from Applications.
+4. Open **RetroProc** from Applications.
 
 #### Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)
 
-1. Download **`emu8086-native-linux-x86_64.deb`** from Releases.
+1. Download **`retroproc-linux-x86_64.deb`** from Releases.
 2. Install via `apt` (resolves GTK3 dependencies automatically):
    ```bash
    sudo apt update
-   sudo apt install ./emu8086-native-linux-x86_64.deb
+   sudo apt install ./retroproc-linux-x86_64.deb
    ```
-3. Launch **emu8086 Native** from your application menu or run `emu8086-native`.
+3. Launch **RetroProc** from your application menu or run `retroproc`.
 
 #### Fedora / RHEL / Rocky / AlmaLinux (`.rpm`)
 
-1. Download **`emu8086-native-linux-x86_64.rpm`** from Releases.
+1. Download **`retroproc-linux-x86_64.rpm`** from Releases.
 2. Install via `dnf` (installs `gtk3` and `cairo` automatically):
    ```bash
-   sudo dnf install ./emu8086-native-linux-x86_64.rpm
+   sudo dnf install ./retroproc-linux-x86_64.rpm
    ```
-3. Launch from your application menu or run `emu8086-native`.
+3. Launch from your application menu or run `retroproc`.
 
 #### openSUSE Tumbleweed / Leap (`.rpm`)
 
-1. Download **`emu8086-native-linux-x86_64.rpm`**.
+1. Download **`retroproc-linux-x86_64.rpm`**.
 2. Install via `zypper`:
    ```bash
-   sudo zypper install --allow-unsigned-rpm ./emu8086-native-linux-x86_64.rpm
+   sudo zypper install --allow-unsigned-rpm ./retroproc-linux-x86_64.rpm
    ```
 
 #### Arch Linux / CachyOS / Manjaro / EndeavourOS (`PKGBUILD`)
@@ -143,8 +143,8 @@ All GTK3/Cairo `.dylib` libraries are bundled inside the `.app` package; Homebre
 Build and install directly using `packaging/native/PKGBUILD`:
 
 ```bash
-git clone https://github.com/emirberasoguk/emu8086-native.git
-cd emu8086-native
+git clone https://github.com/emirberasoguk/retroproc.git
+cd retroproc
 makepkg -si -p packaging/native/PKGBUILD
 ```
 
@@ -153,26 +153,26 @@ Or use the generic `.tar.gz` archive below after installing `sudo pacman -S gtk3
 #### Other Linux Distributions (`.tar.gz`)
 
 1. Ensure GTK3 and Cairo runtime libraries are installed (`gtk3` / `libgtk-3-0`).
-2. Download and install **`emu8086-native-linux-x86_64.tar.gz`**:
+2. Download and install **`retroproc-linux-x86_64.tar.gz`**:
    ```bash
-   tar -xzf emu8086-native-linux-x86_64.tar.gz
-   install -Dm755 emu8086-native ~/.local/bin/emu8086-native
-   install -Dm755 emu8086-lsp ~/.local/bin/emu8086-lsp
-   install -Dm755 emu8086-dap ~/.local/bin/emu8086-dap
+   tar -xzf retroproc-linux-x86_64.tar.gz
+   install -Dm755 retroproc ~/.local/bin/retroproc
+   install -Dm755 retroproc-lsp ~/.local/bin/retroproc-lsp
+   install -Dm755 retroproc-dap ~/.local/bin/retroproc-dap
    ```
 3. Optionally install the desktop launcher and icon:
    ```bash
-   install -Dm644 packaging/native/emu8086-native.svg ~/.local/share/icons/hicolor/scalable/apps/emu8086-native.svg
-   install -Dm644 packaging/native/emu8086-native.desktop ~/.local/share/applications/emu8086-native.desktop
+   install -Dm644 packaging/native/retroproc.svg ~/.local/share/icons/hicolor/scalable/apps/retroproc.svg
+   install -Dm644 packaging/native/retroproc.desktop ~/.local/share/applications/retroproc.desktop
    update-desktop-database ~/.local/share/applications
    ```
 
-#### Standalone 8086 Language Server (`emu8086-lsp`)
+#### Standalone 8086 Language Server (`retroproc-lsp`)
 
 For 8086 diagnostics and editor support in VS Code, Neovim, Helix, or Zed without the desktop GUI:
-- **Linux (`x86_64` / `aarch64`):** `emu8086-lsp-*-unknown-linux-musl.tar.gz` (static musl build, zero dependencies)
-- **Windows (`x86_64` / `aarch64`):** `emu8086-lsp-*-pc-windows-msvc.zip`
-- **macOS (`x86_64` / `aarch64`):** `emu8086-lsp-*-apple-darwin.tar.gz`
+- **Linux (`x86_64` / `aarch64`):** `retroproc-lsp-*-unknown-linux-musl.tar.gz` (static musl build, zero dependencies)
+- **Windows (`x86_64` / `aarch64`):** `retroproc-lsp-*-pc-windows-msvc.zip`
+- **macOS (`x86_64` / `aarch64`):** `retroproc-lsp-*-apple-darwin.tar.gz`
 
 #### Verify Downloads (SHA256)
 
@@ -189,29 +189,29 @@ sha256sum -c SHA256SUMS-native.txt --ignore-missing
 # Arch/CachyOS:  sudo pacman -S gtk3 cairo pkgconf
 
 cargo test --workspace
-cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
-./target/release/emu8086-native
+cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
+./target/release/retroproc
 ```
 
 #### Windows (MSYS2 UCRT64)
 ```bash
 pacman -S mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc
-cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
-./target/release/emu8086-native.exe
+cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
+./target/release/retroproc.exe
 ```
 
 #### macOS (Homebrew)
 ```bash
 brew install gtk+3 pkg-config
 export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
-cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
-./target/release/emu8086-native
+cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
+./target/release/retroproc
 ```
 
 #### Web IDE / TypeScript Version (`javascript` Branch)
 Switch to the `javascript` branch (`git checkout javascript`) for the React/Vite web IDE and TypeScript CLI.
 
-#### `emu8086-mcp` Tests
+#### MCP Server Tests
 ```bash
 python3 mcp/tests/test_engine.py
 ```
@@ -224,7 +224,7 @@ This project is dual-licensed under [AGPL-3.0](LICENSE) or a commercial license;
 
 ## Türkçe
 
-Bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları, LSP sunucusu ve MCP araç takımı. Bu `main` dalı GTK3/Cairo Win95 masaüstü uygulamasını içerir.
+RetroProc, mikroişlemciler için Win95 görünümlü bir assembler, emülatör ve IDE'dir (eski adı `emu8086-native`). 8086 ile başlar, başka işlemciler de eklenecek. Bugün bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları, LSP sunucusu ve MCP araç takımı. Bu `main` dalı GTK3/Cairo Win95 masaüstü uygulamasını içerir.
 
 Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenekler'den veya Görünüm > Dil menüsünden seçilir (değişiklik yeniden başlatınca uygulanır).
 
@@ -232,7 +232,7 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 
 | Dal | Arayüz / Teknoloji | İçerik |
 | :--- | :--- | :--- |
-| **`main`** *(bu dal)* | Native Rust + GTK3/Cairo | Ana sürüm: `emu8086-native` Win95 masaüstü uygulaması, `emu8086_core`, `emu8086-lsp`, `emu8086-mcp` |
+| **`main`** *(bu dal)* | Native Rust + GTK3/Cairo | Ana sürüm: `retroproc` Win95 masaüstü uygulaması, `retroproc_core`, `retroproc-lsp`, MCP server (`mcp/`) |
 | `egui` | Saf Rust (`eframe`/`egui`) | GTK bağımlılığı olmayan çapraz platform arayüz (`crates/emu8086-gui`), `emu8086_core`, `emu8086-lsp` |
 | `rune` | Saf Rust (`anomalyco/rune` GPU) | GPU hızlandırmalı arayüz (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
 | `javascript` | React 19 + Vite + TypeScript | Bağımsız web IDE, sanal aygıtlar ve CLI (`src/`, `tests/`) |
@@ -241,11 +241,11 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 
 | Dizin / Dosya | İçerik | Durum |
 | :--- | :--- | :--- |
-| `app/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
+| `app/` | Native Rust (`retroproc_core` + `retroproc` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
 | `crates/lsp/` | Saf Rust 8086 dil sunucusu (LSP 3.17) | Aktif bileşen. |
 | `crates/editor/` | Arayüzden bağımsız editör çekirdeği: undo ağacı, sekmeler, komutlar, kod geçmişi, LSP istemcisi | Aktif bileşen. |
 | `crates/dap/` | Neovim ve diğer DAP istemcileri için hata ayıklama (DAP) sunucusu | Tüm sürüm paketlerine dahildir. |
-| `packaging/vscode/` | `emu8086-lsp` ve `emu8086-dap` sunucularını başlatan VS Code eklentisi | Kaynaktan kurulur; kendi README'sine bakın. |
+| `packaging/vscode/` | `retroproc-lsp` ve `retroproc-dap` sunucularını başlatan VS Code eklentisi | Kaynaktan kurulur; kendi README'sine bakın. |
 | `mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı. |
 | `docs/specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri; özellik planları (`plan_*.md`) | Referans dokümantasyon. |
 | `docs/neovim-lsp-dap.lua` | Neovim LSP + DAP yapılandırması | Kurulum örneği. |
@@ -254,9 +254,9 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 
 ### Doğrulanmış Parite ve Kalite Durumu
 
-- **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `emu8086-native` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
+- **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `retroproc` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
-- **Testler:** 282 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
+- **Testler:** 283 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
 
 ### Editör ve Hata Ayıklama
 
@@ -302,58 +302,58 @@ Uygulama ilk açılışta programlarınızın hangi klasörde tutulacağını so
 
 ### Kurulum (İşletim Sistemi ve Dağıtıma Göre)
 
-Tüm hazır kurulum paketleri [GitHub Releases](https://github.com/emirberasoguk/emu8086-native/releases/latest) sayfasında yayınlanır. Paketlerin tamamı **`emu8086-native`** (GTK3/Cairo Win95 arayüzü + CLI), **`emu8086-lsp`** ve **`emu8086-dap`** (hata ayıklama sunucusu) içerir.
+Tüm hazır kurulum paketleri [GitHub Releases](https://github.com/emirberasoguk/retroproc/releases/latest) sayfasında yayınlanır. Paketlerin tamamı **`retroproc`** (GTK3/Cairo Win95 arayüzü + CLI), **`retroproc-lsp`** ve **`retroproc-dap`** (hata ayıklama sunucusu) içerir.
 
 #### Windows 10 / 11 (x86_64)
 
 Ekstra hiçbir kütüphane (GTK, MSYS2 vb.) kurmanız gerekmez; tüm DLL, tema ve şema dosyaları paketin içindedir.
 
 **Seçenek 1: Kurulum Sihirbazı (Önerilen)**
-1. Releases sayfasından **`emu8086-native-windows-x86_64-setup.exe`** dosyasını indirin.
+1. Releases sayfasından **`retroproc-windows-x86_64-setup.exe`** dosyasını indirin.
 2. Dosyayı çalıştırın (Windows SmartScreen uyarısı çıkarsa *Ek bilgi → Yine de çalıştır* seçin).
-3. Kurulum bittiğinde Başlat Menüsü veya Masaüstü kısayolundan **emu8086 Native** uygulamasını açın.
+3. Kurulum bittiğinde Başlat Menüsü veya Masaüstü kısayolundan **RetroProc** uygulamasını açın.
 
 **Seçenek 2: Kurulumsuz Taşınabilir Sürüm (Portable)**
-1. **`emu8086-native-windows-x86_64-portable.zip`** dosyasını indirip bir klasöre çıkarın.
-2. `bin\emu8086-native.exe` dosyasını doğrudan çalıştırın.
+1. **`retroproc-windows-x86_64-portable.zip`** dosyasını indirip bir klasöre çıkarın.
+2. `bin\retroproc.exe` dosyasını doğrudan çalıştırın.
 
 #### macOS (Apple Silicon — M1 / M2 / M3 / M4)
 
 Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homebrew kurmanız gerekmez.
 
-1. Releases sayfasından **`emu8086-native-macos-arm64.dmg`** dosyasını indirip açın.
-2. **`emu8086-native.app`** uygulamasını **Applications (Uygulamalar)** klasörüne sürükleyin.
+1. Releases sayfasından **`retroproc-macos-arm64.dmg`** dosyasını indirip açın.
+2. **`retroproc.app`** uygulamasını **Applications (Uygulamalar)** klasörüne sürükleyin.
 3. Uygulama Apple Developer sertifikasıyla imzalanmadığı için ilk açılışta Gatekeeper engellerse Terminal'de şu komutu bir kez çalıştırın:
    ```bash
-   xattr -cr /Applications/emu8086-native.app
+   xattr -cr /Applications/retroproc.app
    ```
-4. Uygulamalar klasöründen **emu8086 Native**'i açın.
+4. Uygulamalar klasöründen **RetroProc**'i açın.
 
 #### Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)
 
-1. Releases sayfasından **`emu8086-native-linux-x86_64.deb`** dosyasını indirin.
+1. Releases sayfasından **`retroproc-linux-x86_64.deb`** dosyasını indirin.
 2. Terminalde kurun (`apt` eksik GTK3 bağımlılıklarını otomatik yükler):
    ```bash
    sudo apt update
-   sudo apt install ./emu8086-native-linux-x86_64.deb
+   sudo apt install ./retroproc-linux-x86_64.deb
    ```
-3. Uygulama menüsünden **emu8086 Native**'i açın veya terminalden `emu8086-native` yazın.
+3. Uygulama menüsünden **RetroProc**'i açın veya terminalden `retroproc` yazın.
 
 #### Fedora / RHEL / Rocky / AlmaLinux (`.rpm`)
 
-1. Releases sayfasından **`emu8086-native-linux-x86_64.rpm`** dosyasını indirin.
+1. Releases sayfasından **`retroproc-linux-x86_64.rpm`** dosyasını indirin.
 2. Terminalde kurun (`dnf` gereken `gtk3` ve `cairo` paketlerini otomatik kurar):
    ```bash
-   sudo dnf install ./emu8086-native-linux-x86_64.rpm
+   sudo dnf install ./retroproc-linux-x86_64.rpm
    ```
-3. Uygulama menüsünden veya `emu8086-native` komutuyla başlatın.
+3. Uygulama menüsünden veya `retroproc` komutuyla başlatın.
 
 #### openSUSE Tumbleweed / Leap (`.rpm`)
 
-1. **`emu8086-native-linux-x86_64.rpm`** dosyasını indirin.
+1. **`retroproc-linux-x86_64.rpm`** dosyasını indirin.
 2. Terminalde kurun:
    ```bash
-   sudo zypper install --allow-unsigned-rpm ./emu8086-native-linux-x86_64.rpm
+   sudo zypper install --allow-unsigned-rpm ./retroproc-linux-x86_64.rpm
    ```
 
 #### Arch Linux / CachyOS / Manjaro / EndeavourOS (`PKGBUILD`)
@@ -361,8 +361,8 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
 Depo içindeki `packaging/native/PKGBUILD` ile doğrudan paket oluşturup kurabilirsiniz:
 
 ```bash
-git clone https://github.com/emirberasoguk/emu8086-native.git
-cd emu8086-native
+git clone https://github.com/emirberasoguk/retroproc.git
+cd retroproc
 makepkg -si -p packaging/native/PKGBUILD
 ```
 
@@ -371,26 +371,26 @@ Ya da derlemeden kurmak isterseniz aşağıdaki genel `.tar.gz` yöntemini kulla
 #### Diğer Tüm Linux Dağıtımları (`.tar.gz`)
 
 1. Sisteminizde GTK3 ve Cairo kütüphanelerinin kurulu olduğundan emin olun (`gtk3` / `libgtk-3-0`).
-2. **`emu8086-native-linux-x86_64.tar.gz`** dosyasını indirip kurun:
+2. **`retroproc-linux-x86_64.tar.gz`** dosyasını indirip kurun:
    ```bash
-   tar -xzf emu8086-native-linux-x86_64.tar.gz
-   install -Dm755 emu8086-native ~/.local/bin/emu8086-native
-   install -Dm755 emu8086-lsp ~/.local/bin/emu8086-lsp
-   install -Dm755 emu8086-dap ~/.local/bin/emu8086-dap
+   tar -xzf retroproc-linux-x86_64.tar.gz
+   install -Dm755 retroproc ~/.local/bin/retroproc
+   install -Dm755 retroproc-lsp ~/.local/bin/retroproc-lsp
+   install -Dm755 retroproc-dap ~/.local/bin/retroproc-dap
    ```
 3. İsteğe bağlı olarak uygulama menüsü kısayolunu ekleyin:
    ```bash
-   install -Dm644 packaging/native/emu8086-native.svg ~/.local/share/icons/hicolor/scalable/apps/emu8086-native.svg
-   install -Dm644 packaging/native/emu8086-native.desktop ~/.local/share/applications/emu8086-native.desktop
+   install -Dm644 packaging/native/retroproc.svg ~/.local/share/icons/hicolor/scalable/apps/retroproc.svg
+   install -Dm644 packaging/native/retroproc.desktop ~/.local/share/applications/retroproc.desktop
    update-desktop-database ~/.local/share/applications
    ```
 
-#### Yalnızca 8086 Dil Sunucusu (`emu8086-lsp`)
+#### Yalnızca 8086 Dil Sunucusu (`retroproc-lsp`)
 
-VS Code, Neovim, Helix veya Zed içinde 8086 sözdizimi/hata denetimi için masaüstü uygulaması olmadan tek başına `emu8086-lsp` indirilebilir:
-- **Linux (`x86_64` / `aarch64`):** `emu8086-lsp-*-unknown-linux-musl.tar.gz` (statik derleme, bağımlılık yok)
-- **Windows (`x86_64` / `aarch64`):** `emu8086-lsp-*-pc-windows-msvc.zip`
-- **macOS (`x86_64` / `aarch64`):** `emu8086-lsp-*-apple-darwin.tar.gz`
+VS Code, Neovim, Helix veya Zed içinde 8086 sözdizimi/hata denetimi için masaüstü uygulaması olmadan tek başına `retroproc-lsp` indirilebilir:
+- **Linux (`x86_64` / `aarch64`):** `retroproc-lsp-*-unknown-linux-musl.tar.gz` (statik derleme, bağımlılık yok)
+- **Windows (`x86_64` / `aarch64`):** `retroproc-lsp-*-pc-windows-msvc.zip`
+- **macOS (`x86_64` / `aarch64`):** `retroproc-lsp-*-apple-darwin.tar.gz`
 
 #### İndirme Bütünlüğü Doğrulama (SHA256)
 
@@ -407,29 +407,29 @@ sha256sum -c SHA256SUMS-native.txt --ignore-missing
 # Arch/CachyOS:  sudo pacman -S gtk3 cairo pkgconf
 
 cargo test --workspace
-cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
-./target/release/emu8086-native
+cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
+./target/release/retroproc
 ```
 
 #### Windows (MSYS2 UCRT64)
 ```bash
 pacman -S mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-gcc
-cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
-./target/release/emu8086-native.exe
+cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
+./target/release/retroproc.exe
 ```
 
 #### macOS (Homebrew)
 ```bash
 brew install gtk+3 pkg-config
 export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
-cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
-./target/release/emu8086-native
+cargo build --release -p retroproc -p retroproc-lsp -p retroproc-dap
+./target/release/retroproc
 ```
 
 #### Web IDE / TypeScript Sürümü (`javascript` Dalı)
 Web arayüzü ve TypeScript CLI için `javascript` dalına geçin (`git checkout javascript`).
 
-#### `emu8086-mcp` Testleri
+#### MCP Sunucusu Testleri
 ```bash
 python3 mcp/tests/test_engine.py
 ```

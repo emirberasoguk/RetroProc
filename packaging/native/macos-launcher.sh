@@ -12,4 +12,4 @@ if [ -f "$CONTENTS_DIR/Resources/lib/gdk-pixbuf-2.0/loaders.cache.in" ]; then
   export GDK_PIXBUF_MODULE_FILE="$CACHE_OUT"
 fi
 export DYLD_FALLBACK_LIBRARY_PATH="$CONTENTS_DIR/Frameworks:${DYLD_FALLBACK_LIBRARY_PATH:-}"
-exec "$CONTENTS_DIR/MacOS/emu8086-native-bin" "$@"
+exec "$CONTENTS_DIR/MacOS/retroproc-bin" "$@"

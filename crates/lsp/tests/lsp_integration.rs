@@ -1,12 +1,12 @@
 use std::path::Path;
 use std::str::FromStr;
 
-use emu8086_lsp::analysis;
-use emu8086_lsp::document::{
+use retroproc_lsp::analysis;
+use retroproc_lsp::document::{
     path_to_uri, position_to_offset, uri_to_path, Document, PositionEncoding,
 };
-use emu8086_lsp::knowledge::Locale;
-use emu8086_lsp::server;
+use retroproc_lsp::knowledge::Locale;
+use retroproc_lsp::server;
 use lsp_server::{Connection, Message, Notification, Request, RequestId};
 use lsp_types::{
     notification::{DidOpenTextDocument, Initialized, Notification as _},

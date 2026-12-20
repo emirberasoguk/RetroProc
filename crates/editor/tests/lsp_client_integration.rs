@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use emu8086_editor::LspClient;
+use retroproc_editor::LspClient;
 
 fn server() -> Option<PathBuf> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -10,7 +10,7 @@ fn server() -> Option<PathBuf> {
         .unwrap()
         .parent()
         .unwrap()
-        .join("target/debug/emu8086-lsp");
+        .join("target/debug/retroproc-lsp");
     if !bin.is_file() {
         eprintln!("Skipping: {:?} not built", bin);
         return None;
@@ -19,7 +19,7 @@ fn server() -> Option<PathBuf> {
 }
 
 /// The answer, or a panic after 10 seconds.
-fn wait(call: &emu8086_editor::lsp_client::LspCall) -> Result<serde_json::Value, String> {
+fn wait(call: &retroproc_editor::lsp_client::LspCall) -> Result<serde_json::Value, String> {
     let end = Instant::now() + Duration::from_secs(10);
     while Instant::now() < end {
         if let Some(r) = call.poll() {
@@ -87,10 +87,10 @@ fn a_killed_server_ends_requests_at_once() {
 }
 
 #[test]
-fn lsp_client_stdio_roundtrip_with_emu8086_lsp() {
+fn lsp_client_stdio_roundtrip_with_retroproc_lsp() {
     let Some(bin) = server() else { return };
 
-    let mut client = LspClient::spawn(&bin).expect("spawn emu8086-lsp");
+    let mut client = LspClient::spawn(&bin).expect("spawn retroproc-lsp");
     let uri = "file:///tmp/test_8086.asm";
     let src = "org 100h\nmov ax, val1\nhlt\nval1 dw 42\n";
     client.did_open(uri, src).expect("did_open");

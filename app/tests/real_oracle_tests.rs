@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::Path;
 
-use emu8086_core::assembler::assemble;
-use emu8086_core::cpu::disassembler::disassemble_one;
+use retroproc_core::assembler::assemble;
+use retroproc_core::cpu::disassembler::disassemble_one;
 
 const MYBUILD_DIR: &str =
     "/home/emir/.var/app/com.usebottles.bottles/data/bottles/bottles/Emu8086/drive_c/emu8086/MyBuild";
@@ -210,7 +210,7 @@ fn jcxz_long_jump_offset_bracket_dd_and_named_endm_parity() {
 
 #[test]
 fn fpu_step_back_and_da_m32_and_disasm() {
-    use emu8086_core::cpu::Cpu8086;
+    use retroproc_core::cpu::Cpu8086;
 
     let src = r#"
         ORG 100h

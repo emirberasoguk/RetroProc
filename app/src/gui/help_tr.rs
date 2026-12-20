@@ -34,7 +34,7 @@ Intel 8086, 20 bitlik adres yoluna (1 MB RAM) sahip 16 bitlik bir mikroişlemcid
 
 Fiziksel Adres = (Bölüm * 16) + Ofset  (örn. 0700:0100 -> 07100h)
 
-## emu8086'da Hızlı Çalışma Akışı
+## RetroProc'ta Hızlı Çalışma Akışı
   1. Kodu yazın veya Yeni'ye tıklayıp COM / EXE / BIN / BOOT şablonunu seçin.
   2. Derlemek ve emülatörü açmak için Öykün'e (veya Derle'ye) tıklayın.
   3. Adım, Geri Adım, Çalıştır'ı kullanın ya da kırmızı kesme noktası için bir satıra tıklayın.",

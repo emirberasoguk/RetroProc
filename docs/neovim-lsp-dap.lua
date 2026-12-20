@@ -1,6 +1,6 @@
--- Neovim 0.11+ / 0.12+ configuration for emu8086-lsp & emu8086-dap
+-- Neovim 0.11+ / 0.12+ configuration for retroproc-lsp & retroproc-dap
 -- Build the binaries first: cargo build --release --workspace
--- Then copy target/release/emu8086-lsp and target/release/emu8086-dap to a directory in PATH.
+-- Then copy target/release/retroproc-lsp and target/release/retroproc-dap to a directory in PATH.
 
 vim.filetype.add({
   extension = {
@@ -9,23 +9,23 @@ vim.filetype.add({
   },
 })
 
--- 1. LSP (emu8086-lsp)
-vim.lsp.config('emu8086_lsp', {
-  cmd = { 'emu8086-lsp', '--locale', 'tr' },
+-- 1. LSP (retroproc-lsp)
+vim.lsp.config('retroproc_lsp', {
+  cmd = { 'retroproc-lsp', '--locale', 'tr' },
   filetypes = { 'asm8086' },
   root_markers = { '.git', 'emu8086.inc' },
 })
-vim.lsp.enable('emu8086_lsp')
+vim.lsp.enable('retroproc_lsp')
 
--- 2. DAP (emu8086-dap) with nvim-dap
+-- 2. DAP (retroproc-dap) with nvim-dap
 local ok, dap = pcall(require, 'dap')
 if ok then
   dap.adapters.emu8086 = function(callback, config)
     if config.request == 'attach' then
-      -- Start it first: emu8086-dap --port 4711 program.asm
+      -- Start it first: retroproc-dap --port 4711 program.asm
       callback({ type = 'server', host = '127.0.0.1', port = config.port or 4711 })
     else
-      callback({ type = 'executable', command = 'emu8086-dap' })
+      callback({ type = 'executable', command = 'retroproc-dap' })
     end
   end
   dap.configurations.asm8086 = {
@@ -41,7 +41,7 @@ if ok then
     {
       type = 'emu8086',
       request = 'attach',
-      name = 'Attach to emu8086-dap on port 4711',
+      name = 'Attach to retroproc-dap on port 4711',
       port = 4711,
     },
   }

@@ -1,9 +1,9 @@
 [package]
-name = "emu8086-editor"
+name = "retroproc-editor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure-Rust editor core (rope buffer, undo tree, commands, keymap, settings, tabs, LSP client) for emu8086-native"
+description = "Pure-Rust editor core (rope buffer, undo tree, commands, keymap, settings, tabs, LSP client) for retroproc"
 
 [dependencies]
 regex = "1"

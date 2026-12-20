@@ -33,46 +33,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
-name = "emu8086-dap"
-version = "0.3.0"
-dependencies = [
- "emu8086-native",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "emu8086-editor"
-version = "0.3.0"
-dependencies = [
- "regex",
- "ropey",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "emu8086-lsp"
-version = "0.3.0"
-dependencies = [
- "emu8086-native",
- "lsp-server",
- "lsp-types",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "emu8086-native"
-version = "0.3.0"
-dependencies = [
- "emu8086-editor",
- "libc",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "fluent-uri"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -177,6 +137,46 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "retroproc"
+version = "0.3.0"
+dependencies = [
+ "libc",
+ "retroproc-editor",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "retroproc-dap"
+version = "0.3.0"
+dependencies = [
+ "retroproc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "retroproc-editor"
+version = "0.3.0"
+dependencies = [
+ "regex",
+ "ropey",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "retroproc-lsp"
+version = "0.3.0"
+dependencies = [
+ "lsp-server",
+ "lsp-types",
+ "retroproc",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "ropey"
