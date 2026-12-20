@@ -2445,6 +2445,11 @@ unsafe fn clear_box_children(box_w: *mut GtkWidget) {
     }
 }
 
+/// Lower case for matching: I, İ, ı and i are the same letter, so "izleme" finds "İzleme".
+fn fold_tr(s: &str) -> String {
+    s.replace(['I', 'İ', 'ı'], "i").to_lowercase()
+}
+
 unsafe fn rebuild_palette_list(app: &mut crate::gui::NativeGuiApp) {
     clear_box_children(app.main_win.palette_list_box);
     let q = get_entry_text(app.main_win.palette_entry).to_ascii_lowercase();
@@ -2454,8 +2459,8 @@ unsafe fn rebuild_palette_list(app: &mut crate::gui::NativeGuiApp) {
     if crate::i18n::is_tr() && !q.is_empty() {
         // Also match the Turkish titles shown in the palette.
         for meta in app.main_win.commands.list() {
-            let tr_title = crate::i18n::t(&meta.title).to_lowercase();
-            if tr_title.contains(&q) && !found.iter().any(|m| m.id == meta.id) {
+            let tr_title = fold_tr(&crate::i18n::t(&meta.title));
+            if tr_title.contains(&fold_tr(&q)) && !found.iter().any(|m| m.id == meta.id) {
                 found.push(meta);
             }
         }
@@ -3004,7 +3009,13 @@ unsafe extern "C" fn on_editor_mark_set(
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_inactive_line_errors, line_char_range, normalize_tab_title};
+    use super::{filter_inactive_line_errors, fold_tr, line_char_range, normalize_tab_title};
+
+    #[test]
+    fn palette_search_ignores_turkish_i_forms() {
+        assert_eq!(fold_tr("İzleme"), fold_tr("izleme"));
+        assert_eq!(fold_tr("YIĞIN"), fold_tr("yığın"));
+    }
 
     #[test]
     fn normalize_tab_title_appends_asm_when_missing() {
