@@ -10,10 +10,13 @@ use lsp_types::{
     TextEdit, WorkspaceEdit,
 };
 
+use emu8086_core::asm_scan::{self, SymKind};
+
 use crate::document::{
     byte_col_to_lsp_col, make_range, path_to_uri, position_to_offset, uri_to_path, Document,
     PositionEncoding,
 };
+use crate::instr_info;
 use crate::knowledge::{
     self, Locale, DIRECTIVES, INSTRUCTIONS, INT21H_FUNCTIONS, INTERRUPTS, MACROS, REGISTERS,
     VIRTUAL_PORTS,
@@ -27,6 +30,10 @@ pub const SEMANTIC_TOKEN_TYPES: &[SemanticTokenType] = &[
     SemanticTokenType::STRING,   // 4
     SemanticTokenType::COMMENT,  // 5
     SemanticTokenType::FUNCTION, // 6
+    SemanticTokenType::new("label"), // 7
+    SemanticTokenType::PROPERTY, // 8
+    SemanticTokenType::ENUM_MEMBER, // 9
+    SemanticTokenType::NAMESPACE, // 10
 ];
 
 const TOK_KEYWORD: u32 = 0;
@@ -36,6 +43,10 @@ const TOK_NUMBER: u32 = 3;
 const TOK_STRING: u32 = 4;
 const TOK_COMMENT: u32 = 5;
 const TOK_FUNCTION: u32 = 6;
+const TOK_LABEL: u32 = 7;
+const TOK_DATA: u32 = 8;
+const TOK_CONST: u32 = 9;
+const TOK_SEGMENT: u32 = 10;
 
 pub fn diagnostics(doc: &mut Document, encoding: PositionEncoding) -> Vec<Diagnostic> {
     let text = doc.text.clone();
@@ -84,10 +95,24 @@ pub fn semantic_tokens(doc: &Document, encoding: PositionEncoding) -> SemanticTo
     let mut data = Vec::new();
     let mut prev_line = 0u32;
     let mut prev_start = 0u32;
+    let names: HashMap<String, u32> = asm_scan::scan(&doc.text)
+        .into_iter()
+        .map(|s| {
+            let tok = match s.kind {
+                SymKind::Segment => TOK_SEGMENT,
+                SymKind::Proc => TOK_FUNCTION,
+                SymKind::Macro => TOK_MACRO,
+                SymKind::Label => TOK_LABEL,
+                SymKind::Data => TOK_DATA,
+                SymKind::Const => TOK_CONST,
+            };
+            (s.name.to_ascii_uppercase(), tok)
+        })
+        .collect();
 
     for (line_idx, raw_line) in doc.text.split('\n').enumerate() {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-        let spans = lex_line_tokens(line);
+        let spans = lex_line_tokens(line, &names);
         for (start_byte, len_byte, tok_type) in spans {
             let start_col = byte_col_to_lsp_col(line, start_byte, encoding);
             let end_col = byte_col_to_lsp_col(line, start_byte + len_byte, encoding);
@@ -120,7 +145,7 @@ pub fn semantic_tokens(doc: &Document, encoding: PositionEncoding) -> SemanticTo
     })
 }
 
-fn lex_line_tokens(line: &str) -> Vec<(usize, usize, u32)> {
+fn lex_line_tokens(line: &str, names: &HashMap<String, u32>) -> Vec<(usize, usize, u32)> {
     let bytes = line.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -160,10 +185,10 @@ fn lex_line_tokens(line: &str) -> Vec<(usize, usize, u32)> {
                 TOK_VARIABLE
             } else if knowledge::is_macro(word) {
                 TOK_MACRO
-            } else if bytes.get(i) == Some(&b':') {
-                TOK_FUNCTION
+            } else if let Some(&tok) = names.get(&word.to_ascii_uppercase()) {
+                tok
             } else {
-                TOK_FUNCTION
+                continue;
             };
             out.push((start, i - start, tok));
             continue;
@@ -227,30 +252,47 @@ pub fn hover(
         }
     }
 
-    if let Some(md) = knowledge::hover_doc(&word, locale) {
+    if let Some(mut md) = knowledge::hover_doc(&word, locale) {
+        if let Some((desc, flags)) = instr_info::lookup(&word, locale) {
+            if !desc.is_empty() {
+                md = md.split("\n\n").next().unwrap_or_default().to_string() + "\n\n" + desc;
+            }
+            md.push_str("\n\n");
+            md.push_str(&flags);
+        }
         return Some(markdown_hover(md, Some(range)));
     }
 
+    let tr = locale == Locale::Tr;
     let asm = doc.assembly();
     if let Some(sym) = asm
         .symbols
         .iter()
         .find(|s| s.name.eq_ignore_ascii_case(&word))
     {
-        let mut md = format!("**`{}`** *({})*\n\n", sym.name, sym.kind);
-        md.push_str(&format!(
-            "- **Address:** `{:04X}:{:04X}` (phys `0x{:05X}`)\n",
-            sym.segment, sym.offset, sym.phys_addr
-        ));
-        md.push_str(&format!("- **Size:** {} byte(s)\n", sym.size));
-        if let Some(val) = sym.value {
-            md.push_str(&format!("- **Value:** `{val}` (`0x{val:X}`)\n"));
+        let [addr, size, value, line] = if tr {
+            ["Adres", "Boyut", "Değer", "Tanımlandığı satır"]
+        } else {
+            ["Address", "Size", "Value", "Defined at line"]
+        };
+        let mut md = format!("**`{word}`** *({})*\n\n", sym.kind);
+        if sym.kind != "equ" {
+            md.push_str(&format!(
+                "- **{addr}:** `{:04X}:{:04X}` (`0x{:05X}`)\n- **{size}:** {} byte\n",
+                sym.segment, sym.offset, sym.phys_addr, sym.size
+            ));
         }
-        md.push_str(&format!("- **Defined at line:** {}", sym.line));
+        if let Some(val) = sym.value {
+            md.push_str(&format!("- **{value}:** `{val}` (`0x{val:X}`)\n"));
+        }
+        md.push_str(&format!("- **{line}:** {}", sym.line));
         return Some(markdown_hover(md, Some(range)));
     }
 
-    None
+    let sym = asm_scan::scan(&text).into_iter().find(|s| s.name.eq_ignore_ascii_case(&word))?;
+    let at = if tr { "Tanımlandığı satır" } else { "Defined at line" };
+    let md = format!("**`{word}`** *({})*\n\n- **{at}:** {}", sym.kind.name(), sym.line + 1);
+    Some(markdown_hover(md, Some(range)))
 }
 
 fn markdown_hover(value: String, range: Option<Range>) -> Hover {
@@ -273,10 +315,23 @@ pub fn completion(
     let offset = position_to_offset(&text, pos, encoding);
     let line = line_at_offset(&text, offset);
     let col = offset_in_line(&text, offset).min(line.len());
-    let before = strip_comment(&line[..col]).trim_end().to_ascii_uppercase();
+    if is_inside_comment_or_string(line, col) {
+        return Vec::new();
+    }
+    let before = line[..col].to_ascii_uppercase();
+    // The statement after `label:`, as its first word and, once a space follows it, the rest.
+    let stmt = match before.split_once(':') {
+        Some((l, r)) if l.trim().chars().all(asm_scan::is_ident) => r,
+        _ => &before,
+    }
+    .trim_start();
+    let (first, rest) = match stmt.split_once(char::is_whitespace) {
+        Some((f, r)) => (f, Some(r)),
+        None => (stmt, None),
+    };
 
     // Context 1: after INT
-    if before.ends_with("INT") || before.contains("INT ") && ends_with_partial_after(&before, "INT ") {
+    if first == "INT" && rest.is_some() {
         return INTERRUPTS
             .iter()
             .map(|i| CompletionItem {
@@ -292,7 +347,7 @@ pub fn completion(
     }
 
     // Context 2: after MOV AH,
-    if before.contains("MOV AH,") || before.contains("MOV AH ,") {
+    if first == "MOV" && rest.and_then(|r| r.split_once(',')).is_some_and(|(dst, _)| dst.trim() == "AH") {
         return INT21H_FUNCTIONS
             .iter()
             .map(|f| CompletionItem {
@@ -308,10 +363,7 @@ pub fn completion(
     }
 
     // Context 3: after IN / OUT port
-    if before.ends_with("OUT")
-        || (before.contains("OUT ") && !before.contains(','))
-        || (before.contains("IN ") && before.contains(','))
-    {
+    if rest.is_some_and(|r| (first == "OUT" && !r.contains(',')) || (first == "IN" && r.contains(','))) {
         return VIRTUAL_PORTS
             .iter()
             .map(|p| CompletionItem {
@@ -328,66 +380,70 @@ pub fn completion(
 
     let mut items = Vec::new();
 
-    // User symbols
-    let asm = doc.assembly();
-    for sym in &asm.symbols {
-        let kind = match sym.kind.as_str() {
-            "proc" => CompletionItemKind::FUNCTION,
-            "equ" => CompletionItemKind::CONSTANT,
-            "var" => CompletionItemKind::VARIABLE,
-            "segment" => CompletionItemKind::MODULE,
-            _ => CompletionItemKind::REFERENCE,
+    // `mov ax, |`: an operand. `count |`: only a directive can follow an unknown first word.
+    let prefix = matches!(first, "LOCK" | "REP" | "REPE" | "REPZ" | "REPNE" | "REPNZ");
+    let operand = rest.is_some() && !prefix;
+
+    // User symbols, spelled as in the source
+    let addresses: HashMap<String, String> = doc
+        .assembly()
+        .symbols
+        .iter()
+        .map(|s| (s.name.to_ascii_uppercase(), format!("{:04X}:{:04X}", s.segment, s.offset)))
+        .collect();
+    for sym in asm_scan::scan(&text) {
+        if items.iter().any(|i: &CompletionItem| i.label.eq_ignore_ascii_case(&sym.name)) {
+            continue;
+        }
+        let kind = match sym.kind {
+            SymKind::Proc | SymKind::Macro => CompletionItemKind::FUNCTION,
+            SymKind::Const => CompletionItemKind::CONSTANT,
+            SymKind::Data => CompletionItemKind::VARIABLE,
+            SymKind::Segment => CompletionItemKind::MODULE,
+            SymKind::Label => CompletionItemKind::REFERENCE,
+        };
+        let detail = match addresses.get(&sym.name.to_ascii_uppercase()) {
+            Some(a) if sym.kind != SymKind::Const => format!("{} ({a})", sym.kind.name()),
+            _ => sym.kind.name().to_string(),
         };
         items.push(CompletionItem {
-            label: sym.name.clone(),
+            label: sym.name,
             kind: Some(kind),
-            detail: Some(format!("{} ({:04X}:{:04X})", sym.kind, sym.segment, sym.offset)),
+            detail: Some(detail),
             ..Default::default()
         });
     }
 
-    for &kw in INSTRUCTIONS {
-        items.push(CompletionItem {
-            label: kw.to_string(),
-            kind: Some(CompletionItemKind::KEYWORD),
-            detail: Some("8086 instruction".to_string()),
-            ..Default::default()
-        });
+    let [instruction, register, directive, macro_] = match locale {
+        Locale::En => ["8086 instruction", "8086 register", "Assembler directive", "emu8086.inc macro"],
+        Locale::Tr => ["8086 komutu", "8086 yazmacı", "Derleyici yönergesi", "emu8086.inc makrosu"],
+    };
+    if !operand {
+        items.extend(INSTRUCTIONS.iter().map(|kw| keyword(kw, CompletionItemKind::KEYWORD, instruction)));
     }
-    for &reg in REGISTERS {
-        items.push(CompletionItem {
-            label: reg.to_string(),
-            kind: Some(CompletionItemKind::VARIABLE),
-            detail: Some("8086 register".to_string()),
-            ..Default::default()
-        });
+    if operand {
+        items.extend(REGISTERS.iter().map(|r| keyword(r, CompletionItemKind::VARIABLE, register)));
     }
-    for &dir in DIRECTIVES {
-        items.push(CompletionItem {
-            label: dir.to_string(),
-            kind: Some(CompletionItemKind::KEYWORD),
-            detail: Some("Assembler directive".to_string()),
-            ..Default::default()
-        });
+    let in_instruction = operand && knowledge::is_instruction(first);
+    for dir in DIRECTIVES {
+        let operand_word = matches!(*dir, "OFFSET" | "PTR" | "BYTE" | "WORD" | "DWORD" | "NEAR" | "FAR" | "SHORT");
+        if !in_instruction || operand_word {
+            items.push(keyword(dir, CompletionItemKind::KEYWORD, directive));
+        }
     }
-    for &mac in MACROS {
-        items.push(CompletionItem {
-            label: mac.to_string(),
-            kind: Some(CompletionItemKind::FUNCTION),
-            detail: Some("emu8086.inc macro".to_string()),
-            ..Default::default()
-        });
+    if !operand {
+        items.extend(MACROS.iter().map(|m| keyword(m, CompletionItemKind::FUNCTION, macro_)));
     }
 
     items
 }
 
-fn ends_with_partial_after(upper_before: &str, prefix: &str) -> bool {
-    if let Some(idx) = upper_before.rfind(prefix) {
-        let tail = &upper_before[idx + prefix.len()..];
-        !tail.contains(' ') && !tail.contains(',')
-    } else {
-        false
+fn keyword(label: &str, kind: CompletionItemKind, detail: &str) -> CompletionItem {
+    CompletionItem {
+        label: label.to_string(),
+        kind: Some(kind),
+        detail: Some(detail.to_string()),
+        ..Default::default()
     }
 }
 
@@ -535,31 +591,27 @@ pub fn references(
 pub fn document_symbols(doc: &mut Document, encoding: PositionEncoding) -> DocumentSymbolResponse {
     let text = doc.text.clone();
     let uri = doc.uri.clone();
-    let asm = doc.assembly();
+    let scanned = asm_scan::scan(&text);
     let mut syms = Vec::new();
 
-    for sym in &asm.symbols {
-        let line_idx = sym.line.saturating_sub(1);
-        let range = find_symbol_def_range_on_line(&text, line_idx, &sym.name, encoding)
-            .unwrap_or_else(|| Range::new(Position::new(line_idx as u32, 0), Position::new(line_idx as u32, 0)));
-        let kind = match sym.kind.as_str() {
-            "proc" => SymbolKind::FUNCTION,
-            "equ" => SymbolKind::CONSTANT,
-            "var" => SymbolKind::VARIABLE,
-            "segment" => SymbolKind::NAMESPACE,
-            _ => SymbolKind::KEY,
+    for sym in &scanned {
+        let range = find_symbol_def_range_on_line(&text, sym.line, &sym.name, encoding)
+            .unwrap_or_else(|| Range::new(Position::new(sym.line as u32, 0), Position::new(sym.line as u32, 0)));
+        let kind = match sym.kind {
+            SymKind::Proc | SymKind::Macro => SymbolKind::FUNCTION,
+            SymKind::Const => SymbolKind::CONSTANT,
+            SymKind::Data => SymbolKind::VARIABLE,
+            SymKind::Segment => SymbolKind::NAMESPACE,
+            SymKind::Label => SymbolKind::KEY,
         };
+        let container = scanned.iter().rev().find(|s| s.line < sym.line && s.end > sym.line);
         syms.push(SymbolInformation {
             name: sym.name.clone(),
             kind,
             tags: None,
             deprecated: None,
             location: Location::new(uri.clone(), range),
-            container_name: if sym.segment_name.is_empty() {
-                None
-            } else {
-                Some(sym.segment_name.clone())
-            },
+            container_name: container.map(|c| c.name.clone()),
         });
     }
 
@@ -691,42 +743,10 @@ fn make_inlay_hint(position: Position, label: String) -> InlayHint {
 }
 
 pub fn folding_ranges(doc: &Document) -> Vec<FoldingRange> {
-    let mut ranges = Vec::new();
-    let mut stack: Vec<(&'static str, u32)> = Vec::new();
-
-    for (line_idx, raw_line) in doc.text.split('\n').enumerate() {
-        let code = strip_comment(raw_line.strip_suffix('\r').unwrap_or(raw_line))
-            .trim()
-            .to_ascii_uppercase();
-        if code.is_empty() {
-            continue;
-        }
-        let tokens: Vec<&str> = code.split_whitespace().collect();
-        if tokens.iter().any(|&t| t == "PROC") {
-            stack.push(("PROC", line_idx as u32));
-        } else if tokens.iter().any(|&t| t == "MACRO") {
-            stack.push(("MACRO", line_idx as u32));
-        } else if tokens.iter().any(|&t| t == "SEGMENT") {
-            stack.push(("SEGMENT", line_idx as u32));
-        } else if tokens.iter().any(|&t| t == "ENDP") {
-            if let Some(pos) = stack.iter().rposition(|(k, _)| *k == "PROC") {
-                let (_, start) = stack.remove(pos);
-                ranges.push(make_fold(start, line_idx as u32));
-            }
-        } else if tokens.iter().any(|&t| t == "ENDM") {
-            if let Some(pos) = stack.iter().rposition(|(k, _)| *k == "MACRO") {
-                let (_, start) = stack.remove(pos);
-                ranges.push(make_fold(start, line_idx as u32));
-            }
-        } else if tokens.iter().any(|&t| t == "ENDS") {
-            if let Some(pos) = stack.iter().rposition(|(k, _)| *k == "SEGMENT") {
-                let (_, start) = stack.remove(pos);
-                ranges.push(make_fold(start, line_idx as u32));
-            }
-        }
-    }
-
-    ranges
+    asm_scan::folds(&doc.text)
+        .into_iter()
+        .map(|(start, end)| make_fold(start as u32, end as u32))
+        .collect()
 }
 
 fn make_fold(start_line: u32, end_line: u32) -> FoldingRange {
@@ -740,83 +760,158 @@ fn make_fold(start_line: u32, end_line: u32) -> FoldingRange {
     }
 }
 
-pub fn code_actions(
-    doc: &Document,
-    _range: Range,
-    _encoding: PositionEncoding,
-) -> Vec<CodeActionOrCommand> {
+pub fn code_actions(doc: &Document, range: Range, encoding: PositionEncoding) -> Vec<CodeActionOrCommand> {
     let mut actions = Vec::new();
-    let up = doc.text.to_ascii_uppercase();
-
-    if !up.contains("ORG ") && !up.contains("SEGMENT") {
-        let mut changes = HashMap::new();
-        changes.insert(
-            doc.uri.clone(),
-            vec![TextEdit {
-                range: Range::new(Position::new(0, 0), Position::new(0, 0)),
-                new_text: "ORG 100h\n".to_string(),
-            }],
-        );
+    let lines: Vec<&str> = doc.text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    // Code without comments and strings, upper case, split into words.
+    let words: Vec<Vec<String>> = lines.iter().map(|l| code_words(l)).collect();
+    let has = |w: &str| words.iter().flatten().any(|x| x == w);
+    let eol = if doc.text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lower = {
+        let letters = |f: fn(&u8) -> bool| lines.iter().flat_map(|l| strip_comment(l).bytes()).filter(f).count();
+        letters(u8::is_ascii_lowercase) > letters(u8::is_ascii_uppercase)
+    };
+    let style = |s: &str| if lower { s.to_ascii_lowercase() } else { s.to_string() };
+    let end_of = |l: usize| Position::new(l as u32, byte_col_to_lsp_col(lines[l], lines[l].len(), encoding));
+    let mut add = |title: String, at: Position, text: String| {
+        let edit = TextEdit { range: Range::new(at, at), new_text: text };
         actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-            title: "Insert ORG 100h".to_string(),
+            title,
             kind: Some(CodeActionKind::QUICKFIX),
-            diagnostics: None,
             edit: Some(WorkspaceEdit {
-                changes: Some(changes),
-                document_changes: None,
-                change_annotations: None,
+                changes: Some(HashMap::from([(doc.uri.clone(), vec![edit])])),
+                ..Default::default()
             }),
-            command: None,
-            is_preferred: Some(true),
-            disabled: None,
-            data: None,
+            ..Default::default()
         }));
+    };
+
+    // Operand size of `[bx]`, on the lines asked about
+    let last = (range.end.line as usize).min(lines.len().saturating_sub(1));
+    for l in (range.start.line as usize)..=last {
+        if let Some((col, byte_fits)) = unsized_memory_operand(lines[l]) {
+            let at = Position::new(l as u32, byte_col_to_lsp_col(lines[l], col, encoding));
+            for size in ["BYTE PTR", "WORD PTR"].into_iter().skip(usize::from(!byte_fits)) {
+                add(format!("Add {size}"), at, style(size) + " ");
+            }
+        }
     }
 
-    let definable_macros = [
-        "GET_STRING",
-        "PRINT_STRING",
-        "CLEAR_SCREEN",
-        "SCAN_NUM",
-        "PRINT_NUM",
-        "PRINT_NUM_UNS",
-    ];
-    let lines: Vec<&str> = doc.text.split('\n').collect();
-    let last_line = lines.len().saturating_sub(1) as u32;
-    let last_col = lines.last().map(|l| l.len()).unwrap_or(0) as u32;
+    // PROC around the cursor that runs into ENDP
+    let syms = asm_scan::scan(&doc.text);
+    let here = range.start.line as usize;
+    for p in syms.iter().filter(|s| s.kind == SymKind::Proc && s.end > s.line && s.line <= here && here <= s.end) {
+        if let Some(l) = last_open_instruction(&words, p.line + 1, p.end) {
+            add(format!("Insert RET at the end of {}", p.name), end_of(l), format!("{eol}{}", style("RET")));
+        }
+    }
 
-    for mac in definable_macros {
+    // A .COM program: no segments and no other output format
+    let com = !has("SEGMENT") && !has(".MODEL") && !["MAKE_EXE", "MAKE_BIN", "MAKE_BOOT"].iter().any(|m| has(m));
+    if com && words.iter().any(|w| w.iter().any(|x| knowledge::is_instruction(x))) {
+        if !has("ORG") {
+            let header = |l: &&str| l.trim_start().starts_with('#') || code_words(l).first().is_some_and(|w| w == "NAME");
+            let at = lines.iter().rposition(|l| header(&l)).map_or(0, |i| i + 1);
+            if at < lines.len() {
+                add("Insert ORG 100h".into(), Position::new(at as u32, 0), format!("{} 100h{eol}", style("ORG")));
+            }
+        }
+        let main_end = syms
+            .iter()
+            .find(|s| s.kind == SymKind::Proc && s.end > s.line)
+            .map(|s| s.line)
+            .into_iter()
+            .chain(words.iter().position(|w| w.first().is_some_and(|x| x == "END")))
+            .min()
+            .unwrap_or(lines.len());
+        if let Some(l) = last_open_instruction(&words, 0, main_end) {
+            add("Insert RET at the end of the program".into(), end_of(l), format!("{eol}{}", style("RET")));
+        }
+    }
+
+    for mac in ["GET_STRING", "PRINT_STRING", "CLEAR_SCREEN", "SCAN_NUM", "PRINT_NUM", "PRINT_NUM_UNS"] {
         let def = format!("DEFINE_{mac}");
-        if up.contains(mac) && !up.contains(&def) {
-            let mut changes = HashMap::new();
-            changes.insert(
-                doc.uri.clone(),
-                vec![TextEdit {
-                    range: Range::new(
-                        Position::new(last_line, last_col),
-                        Position::new(last_line, last_col),
-                    ),
-                    new_text: format!("\n{def}\n"),
-                }],
-            );
-            actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                title: format!("Insert {def}"),
-                kind: Some(CodeActionKind::QUICKFIX),
-                diagnostics: None,
-                edit: Some(WorkspaceEdit {
-                    changes: Some(changes),
-                    document_changes: None,
-                    change_annotations: None,
-                }),
-                command: None,
-                is_preferred: Some(false),
-                disabled: None,
-                data: None,
-            }));
+        if has(mac) && !has(&def) {
+            let (at, text) = match words.iter().position(|w| w.first().is_some_and(|x| x == "END")) {
+                Some(l) => (Position::new(l as u32, 0), format!("{def}{eol}")),
+                None => (end_of(lines.len() - 1), format!("{eol}{def}{eol}")),
+            };
+            add(format!("Insert {def}"), at, text);
         }
     }
 
     actions
+}
+
+/// Words of a line in upper case, without comments and strings.
+fn code_words(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut quote = None;
+    let mut cur = String::new();
+    for c in line.chars().chain([' ']) {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if asm_scan::is_ident(c) => cur.push(c.to_ascii_uppercase()),
+            None => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                match c {
+                    ';' => break,
+                    '\'' | '"' => quote = Some(c),
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The last instruction in `from..to` when execution would run past it.
+fn last_open_instruction(words: &[Vec<String>], from: usize, to: usize) -> Option<usize> {
+    // `name db ..` is data even when a word in it looks like an instruction.
+    let data = |w: &Vec<String>| w.iter().take(2).any(|x| matches!(x.as_str(), "DB" | "DW" | "DD" | "EQU" | "MACRO"));
+    let code = |l: &usize| !data(&words[*l]) && words[*l].iter().any(|x| knowledge::is_instruction(x) || knowledge::is_macro(x));
+    let l = (from..to.min(words.len())).rev().find(code)?;
+    let w = &words[l];
+    let ends = w.iter().any(|x| matches!(x.as_str(), "RET" | "RETF" | "IRET" | "HLT" | "JMP"));
+    let int = |n: u32| w.iter().position(|x| x == "INT").and_then(|i| w.get(i + 1)).and_then(|x| parse_asm_number(x)) == Some(n);
+    // INT 21h ends the program when AH=4Ch was set just before it.
+    let exit = int(0x21)
+        && words[l.saturating_sub(4).max(from)..l]
+            .iter()
+            .any(|w| w.iter().any(|x| matches!(parse_asm_number(x), Some(0x4C | 0x4C00..=0x4CFF))));
+    (!ends && !int(0x20) && !exit).then_some(l)
+}
+
+/// Column of a memory operand such as `[bx]` whose size nothing on the line gives, and whether a
+/// byte can hold the immediate used with it.
+fn unsized_memory_operand(line: &str) -> Option<(usize, bool)> {
+    let code = strip_comment(line);
+    let mnemonic = code_words(code).into_iter().find(|w| knowledge::is_instruction(w))?;
+    let after = find_word_ci(code, &mnemonic)? + mnemonic.len();
+    let (first, second) = match code[after..].split_once(',') {
+        Some((a, b)) => (a, Some(b.trim())),
+        None => (&code[after..], None),
+    };
+    let col = after + first.len() - first.trim_start().len();
+    let operand = first.trim();
+    let segment = operand.get(..2).is_some_and(|s| knowledge::is_register(s)) && operand[2..].trim_start().starts_with(':');
+    if !(operand.starts_with('[') || segment) {
+        return None;
+    }
+    match (mnemonic.as_str(), second) {
+        ("INC" | "DEC" | "NEG" | "NOT" | "MUL" | "IMUL" | "DIV" | "IDIV", None) => Some((col, true)),
+        ("SHL" | "SAL" | "SHR" | "SAR" | "ROL" | "ROR" | "RCL" | "RCR", Some(_)) => Some((col, true)),
+        ("MOV" | "ADD" | "ADC" | "SUB" | "SBB" | "CMP" | "AND" | "OR" | "XOR" | "TEST", Some(src)) => {
+            let quoted = src.starts_with(['\'', '"']);
+            let number = src.trim_start_matches('-');
+            (quoted || number.starts_with(|c: char| c.is_ascii_digit()))
+                .then(|| (col, quoted || parse_asm_number(number).is_none_or(|n| n <= 0xFF)))
+        }
+        _ => None,
+    }
 }
 
 // --- Helpers ---

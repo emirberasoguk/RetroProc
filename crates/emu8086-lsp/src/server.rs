@@ -1,15 +1,17 @@
+use std::collections::VecDeque;
 use std::error::Error;
+use std::sync::mpsc;
 
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::{
     notification::{
-        DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument,
-        Notification as _, PublishDiagnostics,
+        Cancel, DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument,
+        Exit, Notification as _, PublishDiagnostics,
     },
     request::{
         CodeActionRequest, Completion, DocumentDiagnosticRequest, DocumentSymbolRequest,
         FoldingRangeRequest, GotoDefinition, HoverRequest, InlayHintRequest, PrepareRenameRequest,
-        References, Rename, Request as _, SemanticTokensFullRequest,
+        References, Rename, Request as _, SemanticTokensFullRequest, Shutdown,
     },
     CodeActionProviderCapability, CompletionOptions, CompletionResponse, DiagnosticOptions,
     DiagnosticServerCapabilities, DocumentDiagnosticReport, DocumentDiagnosticReportResult,
@@ -97,22 +99,65 @@ pub fn run_connection(connection: &Connection, locale: Locale) -> Result<(), Box
 
     let mut store = DocumentStore::new();
 
-    for msg in &connection.receiver {
-        match msg {
-            Message::Request(req) => {
-                if connection.handle_shutdown(&req)? {
-                    break;
-                }
-                handle_request(connection, &mut store, encoding, locale, req)?;
+    // Everything that has arrived is read before the next message is handled, so a cancelled
+    // request is skipped and diagnostics run once for a burst of edits.
+    let (tx, rx) = mpsc::channel();
+    let receiver = connection.receiver.clone();
+    std::thread::spawn(move || {
+        for msg in receiver {
+            if tx.send(msg).is_err() {
+                break;
             }
+        }
+    });
+    let mut queue: VecDeque<Message> = VecDeque::new();
+    let mut changed: Vec<Uri> = Vec::new();
+
+    loop {
+        queue.extend(rx.try_iter());
+        let msg = match queue.pop_front() {
+            Some(msg) => msg,
+            None => {
+                if let Some(uri) = changed.pop() {
+                    if let Some(doc) = store.get_mut(&uri) {
+                        let version = doc.version;
+                        let diags = analysis::diagnostics(doc, encoding);
+                        publish_diagnostics(connection, uri, Some(version), diags)?;
+                    }
+                    continue;
+                }
+                match rx.recv() {
+                    Ok(msg) => msg,
+                    Err(_) => break,
+                }
+            }
+        };
+        match msg {
+            Message::Request(req) if req.method == Shutdown::METHOD => {
+                send_ok(connection, req.id, ())?;
+            }
+            Message::Request(req) if queue.iter().any(|m| cancels(m, &req.id)) => {
+                send_err(connection, req.id, ErrorCode::RequestCanceled, "cancelled")?;
+            }
+            Message::Request(req) => handle_request(connection, &mut store, encoding, locale, req)?,
+            Message::Notification(not) if not.method == Exit::METHOD => break,
             Message::Notification(not) => {
-                handle_notification(connection, &mut store, encoding, not)?;
+                if let Some(uri) = handle_notification(connection, &mut store, encoding, not)? {
+                    if !changed.contains(&uri) {
+                        changed.push(uri);
+                    }
+                }
             }
             Message::Response(_) => {}
         }
     }
 
     Ok(())
+}
+
+fn cancels(msg: &Message, id: &RequestId) -> bool {
+    matches!(msg, Message::Notification(n) if n.method == Cancel::METHOD
+        && serde_json::from_value::<RequestId>(n.params["id"].clone()).is_ok_and(|c| c == *id))
 }
 
 fn negotiate_encoding(params: &InitializeParams) -> PositionEncoding {
@@ -129,12 +174,13 @@ fn negotiate_encoding(params: &InitializeParams) -> PositionEncoding {
     PositionEncoding::Utf16
 }
 
+/// Returns the document whose diagnostics are out of date.
 fn handle_notification(
     connection: &Connection,
     store: &mut DocumentStore,
     encoding: PositionEncoding,
     not: Notification,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<Option<Uri>, Box<dyn Error>> {
     match not.method.as_str() {
         DidOpenTextDocument::METHOD => {
             if let Ok(params) =
@@ -153,9 +199,8 @@ fn handle_notification(
             {
                 let uri = params.text_document.uri;
                 let version = params.text_document.version;
-                if let Some(doc) = store.change(&uri, version, params.content_changes, encoding) {
-                    let diags = analysis::diagnostics(doc, encoding);
-                    publish_diagnostics(connection, uri, Some(version), diags)?;
+                if store.change(&uri, version, params.content_changes, encoding).is_some() {
+                    return Ok(Some(uri));
                 }
             }
         }
@@ -180,10 +225,9 @@ fn handle_notification(
                 publish_diagnostics(connection, uri, None, Vec::new())?;
             }
         }
-        "$/cancelRequest" => {}
         _ => {}
     }
-    Ok(())
+    Ok(None)
 }
 
 fn publish_diagnostics(

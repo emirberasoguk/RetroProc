@@ -1,3 +1,4 @@
+pub mod asm_scan;
 pub mod assembler;
 pub mod bla_shield;
 pub mod cpu;
