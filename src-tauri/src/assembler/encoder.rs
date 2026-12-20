@@ -762,6 +762,50 @@ fn check_operand_resolved(
     Ok(())
 }
 
+/// The message when `value` does not fit in `size` bytes. emu8086 v4.08 takes -128..255 for a byte
+/// and -32768..65535 for a word. NOT gives a negative number here, so it may use the full width.
+pub fn range_error(value: i64, size: u8, tokens: &[Token]) -> Option<String> {
+    let max: i64 = if size == 1 { 0xff } else { 0xffff };
+    let has_not = tokens
+        .iter()
+        .any(|t| t.kind == TokenKind::Tilde || (t.kind == TokenKind::Ident && t.upper == "NOT"));
+    let min = if has_not { -max - 1 } else { -(max / 2) - 1 };
+    if (min..=max).contains(&value) {
+        return None;
+    }
+    Some(format!("Value is over {} bits: {}", size as u32 * 8, format_tokens(tokens)))
+}
+
+/// Checks the address and the immediate of an instruction against the size they are encoded with.
+fn operand_range_error(m: &str, ops: &[ParsedOperand]) -> Option<String> {
+    for op in ops {
+        if let ParsedOperand::Mem(mem) = op {
+            // LEA wraps the address around, as the original does.
+            if m != "LEA" {
+                let e = range_error(mem.disp_value, 2, &mem.disp_expr_tokens);
+                if e.is_some() {
+                    return e;
+                }
+            }
+        }
+    }
+    let byte = match m {
+        "IN" | "OUT" => true,
+        _ if shift_group_op(m).is_some() => true,
+        _ => match ops.first() {
+            Some(ParsedOperand::Reg8 { .. }) => true,
+            Some(ParsedOperand::Mem(mem)) => mem.size == Some(1),
+            _ => false,
+        },
+    };
+    ops.iter().find_map(|op| match op {
+        ParsedOperand::Imm { value, is_relocatable_seg: false, tokens, .. } if m != "LEA" => {
+            range_error(*value, if byte { 1 } else { 2 }, tokens)
+        }
+        _ => None,
+    })
+}
+
 pub fn encode_instruction(
     mnemonic_raw: &str,
     operand_groups: &[Vec<Token>],
@@ -795,6 +839,9 @@ pub fn encode_instruction(
                     format_tokens(&operand_groups[0])
                 ));
             }
+            if let Some(e) = range_error(r.value, 1, &operand_groups[0]).filter(|_| !opts.is_pass1) {
+                return EncodeOutput::err(e);
+            }
             return EncodeOutput::ok(vec![base, lo(r.value)]);
         }
         return EncodeOutput::err(format!("{} takes at most 1 operand", m));
@@ -811,6 +858,9 @@ pub fn encode_instruction(
                 "undeclared identifier: {}",
                 format_tokens(&operand_groups[0])
             ));
+        }
+        if let Some(e) = range_error(r.value, 2, &operand_groups[0]).filter(|_| !opts.is_pass1) {
+            return EncodeOutput::err(e);
         }
         let op = if m == "RETF" || (m == "RET" && opts.in_far_proc) {
             0xca
@@ -831,6 +881,9 @@ pub fn encode_instruction(
                 "undeclared identifier: {}",
                 format_tokens(&operand_groups[0])
             ));
+        }
+        if let Some(e) = range_error(r.value, 1, &operand_groups[0]).filter(|_| !opts.is_pass1) {
+            return EncodeOutput::err(e);
         }
         let n = lo(r.value);
         if n == 3 {
@@ -857,6 +910,10 @@ pub fn encode_instruction(
                 "undeclared identifier: {}",
                 format_tokens(&operand_groups[1])
             ));
+        }
+        let range = range_error(s.value, 2, &operand_groups[0]).or(range_error(l.value, 1, &operand_groups[1]));
+        if let Some(e) = range.filter(|_| !opts.is_pass1) {
+            return EncodeOutput::err(e);
         }
         return EncodeOutput::ok(vec![0xc8, lo(s.value), hi(s.value), lo(l.value)]);
     }
@@ -1106,6 +1163,11 @@ pub fn encode_instruction(
                 ops.push(p);
             }
             Err(e) => return EncodeOutput::err(e),
+        }
+    }
+    if !opts.is_pass1 {
+        if let Some(e) = operand_range_error(m, &ops) {
+            return EncodeOutput::err(e);
         }
     }
 
@@ -1550,7 +1612,7 @@ pub fn encode_instruction(
                 }
             }
             (ParsedOperand::Mem(mem), ParsedOperand::Imm { value, .. }) => {
-                let sz = mem.size.unwrap_or(1);
+                let sz = mem.size.unwrap_or(if (-128..=255).contains(value) { 1 } else { 2 });
                 let (modrm, disp) = encode_mem_modrm(0, mem, opts.is_pass1);
                 if sz == 1 {
                     let mut body = vec![0xf6, modrm];
