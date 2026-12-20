@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod commands;
+pub mod encoding;
 pub mod history;
 pub mod lsp_client;
 pub mod ops;
@@ -12,6 +13,7 @@ pub mod tabs;
 pub mod transaction;
 
 pub use commands::{CommandId, CommandMeta, CommandRegistry, KeyStroke, KeyTrie, WhenContext};
+pub use encoding::{Encoding, Eol, FileMeta};
 pub use history::History;
 pub use lsp_client::LspClient;
 pub use recording::{EditKind, EditSource, Origin, Recording, Replay};

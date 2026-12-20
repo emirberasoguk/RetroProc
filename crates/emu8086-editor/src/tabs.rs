@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 
-use crate::{EditSource, History, Recording, Selection, Transaction};
+use crate::{EditSource, FileMeta, History, Recording, Selection, Transaction};
 
 #[derive(Debug, Clone)]
 pub struct EditorTab {
@@ -14,6 +14,8 @@ pub struct EditorTab {
     pub history: History,
     pub recording: Recording,
     pub saved_revision: usize,
+    /// How the file was stored on disk (encoding, line end).
+    pub file: FileMeta,
 }
 
 impl EditorTab {
@@ -27,6 +29,7 @@ impl EditorTab {
             history: History::default(),
             recording: Recording::new(text),
             saved_revision: 0,
+            file: FileMeta::default(),
         }
     }
 
