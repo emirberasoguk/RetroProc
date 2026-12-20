@@ -24,6 +24,7 @@ use serde::Serialize;
 use crate::analysis::{self, SEMANTIC_TOKEN_TYPES};
 use crate::document::{DocumentStore, PositionEncoding};
 use crate::knowledge::Locale;
+use crate::server_ext;
 
 pub fn run_stdio(locale: Locale) -> Result<(), Box<dyn Error>> {
     let (connection, io_threads) = Connection::stdio();
@@ -44,7 +45,7 @@ pub fn run_connection(connection: &Connection, locale: Locale) -> Result<(), Box
         PositionEncoding::Utf16 => PositionEncodingKind::UTF16,
     };
 
-    let capabilities = ServerCapabilities {
+    let mut capabilities = ServerCapabilities {
         position_encoding: Some(encoding_kind),
         text_document_sync: Some(TextDocumentSyncCapability::Kind(
             TextDocumentSyncKind::INCREMENTAL,
@@ -83,6 +84,7 @@ pub fn run_connection(connection: &Connection, locale: Locale) -> Result<(), Box
         })),
         ..Default::default()
     };
+    server_ext::extend_capabilities(&mut capabilities);
 
     let init_result = serde_json::json!({
         "capabilities": capabilities,
@@ -234,7 +236,11 @@ fn handle_request(
             let pos = params.text_document_position.position;
             let items = store
                 .get_mut(&uri)
-                .map(|doc| analysis::completion(doc, pos, encoding, locale))
+                .map(|doc| {
+                    let mut items = analysis::completion(doc, pos, encoding, locale);
+                    items.extend(server_ext::extra_completions(doc, pos, encoding, locale));
+                    items
+                })
                 .unwrap_or_default();
             send_ok(connection, id, Some(CompletionResponse::Array(items)))
         }
@@ -406,7 +412,11 @@ fn handle_request(
             ));
             send_ok(connection, id, report)
         }
-        _ => send_err(connection, id, ErrorCode::MethodNotFound, "method not found"),
+        method => match server_ext::handle(store, encoding, locale, method, &req.params) {
+            Some(Ok(v)) => send_ok(connection, id, v),
+            Some(Err(e)) => send_err(connection, id, ErrorCode::InvalidParams, &e),
+            None => send_err(connection, id, ErrorCode::MethodNotFound, "method not found"),
+        },
     }
 }
 

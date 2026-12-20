@@ -185,7 +185,7 @@ impl LspClient {
             .map_err(|e| e.to_string())
     }
 
-    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    pub fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id += 1;
         let (tx, rx): (mpsc::Sender<Value>, Receiver<Value>) = mpsc::channel();

@@ -77,6 +77,8 @@ pub struct MainWindow {
     pub tab_bar_box: *mut GtkWidget,
     pub editor_tv: *mut GtkWidget,
     pub line_num_tv: *mut GtkWidget,
+    /// Left of the line numbers; modules pack their own margin widgets here in `init`.
+    pub gutter_box: *mut GtkWidget,
     pub output_tv: *mut GtkWidget,
     pub status_lbl: *mut GtkWidget,
     pub taskbar_box: *mut GtkWidget,
@@ -242,6 +244,8 @@ impl MainWindow {
         gtk_container_add(sw_ln, line_num_tv);
 
         // Left: line numbers gutter, Right: source code editor
+        let gutter_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_box_pack_start(editor_row, gutter_box, GFALSE, GFALSE, 0);
         gtk_box_pack_start(editor_row, sw_ln, GFALSE, GFALSE, 0);
         gtk_container_add(sw_ed, editor_tv);
         gtk_box_pack_start(editor_row, sw_ed, GTRUE, GTRUE, 0);
@@ -564,6 +568,7 @@ impl MainWindow {
             tab_bar_box,
             editor_tv,
             line_num_tv,
+            gutter_box,
             output_tv,
             status_lbl,
             taskbar_box,
@@ -595,6 +600,7 @@ impl MainWindow {
         if let Some(ref mut client) = mw.lsp_client {
             let _ = client.did_open("file:///hello.asm", DEFAULT_SOURCE);
         }
+        crate::gui::ext::register(&mut mw.commands, &mut mw.keymap);
         mw.apply_zoom_css();
         mw.rebuild_tab_bar();
         mw.rebuild_recent_menu(&crate::platform::AppConfig::load().recent_files);
@@ -815,6 +821,7 @@ impl MainWindow {
                     cmd as gpointer,
                 );
             }
+            crate::gui::ext::append_menu_items(title, sub);
             gtk_menu_item_set_submenu(root, sub);
             gtk_menu_shell_append(menubar, root);
         }
@@ -1045,8 +1052,13 @@ impl MainWindow {
         set_label_text(
             self.status_lbl,
             &format!(
-                "Ln {}, Col {}  |  Zoom {}%  |  {}  |  {}",
-                ln, col, self.settings.zoom_percent, wrap_s, lsp_s
+                "Ln {}, Col {}  |  Zoom {}%  |  {}  |  {}{}",
+                ln,
+                col,
+                self.settings.zoom_percent,
+                wrap_s,
+                lsp_s,
+                crate::gui::ext::status_parts(self)
             ),
         );
     }
@@ -1237,6 +1249,7 @@ pub(crate) unsafe fn load_active_tab_into_view(app: &mut crate::gui::NativeGuiAp
     app.main_win.sync_tab_to_view();
     app.history_win.refresh(&app.main_win.tabs);
     run_live_editor_check_app(app);
+    crate::gui::ext::tab_shown(app);
     app.main_win.update_editor_status();
 }
 
@@ -2074,6 +2087,7 @@ pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiAp
     }
     app.sync_editor_exec_line();
     update_bracket_highlight(buf);
+    crate::gui::ext::after_check(app, &src, &res);
 }
 
 unsafe fn run_live_editor_check(_buf: *mut GtkTextBuffer) {
@@ -2102,6 +2116,7 @@ unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gp
             }
             app.history_win.refresh(&app.main_win.tabs);
             schedule_scroll_editor_cursor_into_view();
+            crate::gui::ext::text_changed(app);
         }
         app.main_win.update_editor_status();
     });
@@ -2919,12 +2934,12 @@ unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &st
             app.help_win.open_with_query(&word);
         }
         "file.new" | "file.open" | "file.save" => return false,
-        _ => return false,
+        _ => return crate::gui::ext::defer(cmd_id),
     }
     true
 }
 
-fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
+pub(crate) fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
     let ctrl = (st & (1 << 2)) != 0 || crate::platform::is_primary_mod(st);
     let shift = (st & (1 << 0)) != 0 || kv == 0xFE20;
     let alt = (st & (1 << 3)) != 0;
@@ -2934,7 +2949,24 @@ fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
         0xFFC0 => "f3",
         0xFFC1 => "f4",
         0xFFC2 => "f5",
+        0xFFC3 => "f6",
+        0xFFC4 => "f7",
+        0xFFC5 => "f8",
+        0xFFC6 => "f9",
+        0xFFC7 => "f10",
+        0xFFC8 => "f11",
         0xFFC9 => "f12",
+        0xFF51 => "left",
+        0xFF53 => "right",
+        0xFF50 => "home",
+        0xFF57 => "end",
+        0xFF55 => "pageup",
+        0xFF56 => "pagedown",
+        0xFF0D | 0xFF8D => "enter",
+        0x2C => ",",
+        0x2E => ".",
+        0x5B => "[",
+        0x5D => "]",
         0xFF52 => "up",
         0xFF54 => "down",
         0xFF09 | 0xFE20 => "tab",
@@ -2962,6 +2994,9 @@ unsafe extern "C" fn on_editor_key_press(
 ) -> gboolean {
     let kv = (*ev).keyval;
     let st = (*ev).state;
+    if crate::gui::ext::key_press(ev) {
+        return GTRUE;
+    }
     if let Some(ks) = gdk_keyval_to_keystroke(kv, st) {
         let mut matched_cmd: Option<&'static str> = None;
         with_app(|app| {
@@ -2981,6 +3016,9 @@ unsafe extern "C" fn on_editor_key_press(
             }
             if cmd_id == "file.save" {
                 handle_main_cmd(2);
+                return GTRUE;
+            }
+            if crate::gui::ext::run(cmd_id) {
                 return GTRUE;
             }
             let mut ran = false;
@@ -3011,6 +3049,7 @@ unsafe extern "C" fn on_editor_mark_set(
     }
     update_bracket_highlight(buf);
     schedule_scroll_editor_cursor_into_view();
+    with_app_mut(|app| crate::gui::ext::cursor_moved(app));
 }
 
 #[cfg(test)]

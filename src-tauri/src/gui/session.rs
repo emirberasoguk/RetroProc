@@ -84,6 +84,7 @@ unsafe fn confirm_unsaved() -> bool {
 }
 
 unsafe fn finish_quit() {
+    crate::gui::ext::save_layout();
     with_app_mut(|app| {
         let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
         let mut it = GtkTextIter::default();
@@ -127,6 +128,7 @@ pub unsafe fn restore_on_startup() {
             lsp_notify_open(app);
         });
     }
+    crate::gui::ext::load_layout();
     g_idle_add(on_recovery_prompt, std::ptr::null_mut());
     g_timeout_add(RECOVERY_INTERVAL_MS, on_recovery_tick, std::ptr::null_mut());
 }
@@ -178,6 +180,7 @@ unsafe extern "C" fn on_recovery_prompt(_data: gpointer) -> gboolean {
 }
 
 unsafe extern "C" fn on_recovery_tick(_data: gpointer) -> gboolean {
+    crate::gui::ext::save_layout();
     with_app(|app| {
         let snap = serde_json::to_string(&recovery_snapshot(&app.main_win.tabs)).unwrap_or_default();
         LAST_SNAPSHOT.with(|last| {

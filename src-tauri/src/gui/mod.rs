@@ -1,10 +1,14 @@
 //! 100% Pure Native Rust Win32/Win95 Multi-Window GUI Engine (GTK3 + GDK3 + Cairo FFI)
 //! ZERO WebKit, ZERO HTML/CSS/JS, ZERO HTTP server.
 
+pub mod asm_ext;
 pub mod aux_windows;
 pub mod cp437_font;
+pub mod debug_ext;
 pub mod device_windows;
+pub mod edit_ext;
 pub mod editor_ops;
+pub mod ext;
 pub mod frm_emulation;
 pub mod frm_main;
 pub mod frm_screen;
@@ -14,6 +18,7 @@ pub mod help_window;
 pub mod projects;
 pub mod session;
 pub mod history_window;
+pub mod nav_ext;
 pub mod tool_windows;
 pub mod vars_model;
 pub mod win95_dialogs;
@@ -87,6 +92,11 @@ pub struct NativeGuiApp {
     pub help_win: HelpWindow,
     pub history_win: HistoryWindow,
     pub dev_wins: DeviceWindows,
+
+    pub edit_ext: edit_ext::State,
+    pub nav_ext: nav_ext::State,
+    pub debug_ext: debug_ext::State,
+    pub asm_ext: asm_ext::State,
 }
 
 impl NativeGuiApp {
@@ -131,11 +141,15 @@ impl NativeGuiApp {
             help_win,
             history_win,
             dev_wins,
+            edit_ext: Default::default(),
+            nav_ext: Default::default(),
+            debug_ext: Default::default(),
+            asm_ext: Default::default(),
         }
     }
 
     pub unsafe fn all_windows(&self) -> Vec<&Win95Window> {
-        vec![
+        let mut wins = vec![
             &self.main_win.win,
             &self.emu_win.win,
             &self.screen_win.win,
@@ -170,7 +184,9 @@ impl NativeGuiApp {
             &self.dev_wins.printer_win,
             &self.dev_wins.simple_win,
             &self.dev_wins.vga_win,
-        ]
+        ];
+        wins.extend(ext::windows(self));
+        wins
     }
 
     pub unsafe fn present_window_by_index(&self, idx: usize) {
@@ -463,6 +479,7 @@ impl NativeGuiApp {
             .refresh(&self.cpu, self.last_asm.as_ref(), &self.last_source);
         self.dev_wins.refresh_all(&self.devices, &self.cpu);
         self.refresh_taskbar();
+        ext::cpu_refreshed(self);
         if reg_changed || aux_changed {
             if let Some(id) = self.highlight_timer_id.take() {
                 g_source_remove(id);
@@ -631,6 +648,7 @@ pub fn run_native_gui() {
         APP.with(|cell| {
             *cell.borrow_mut() = Some(app);
         });
+        ext::init();
         projects::ask_projects_dir_on_first_launch();
         session::restore_on_startup();
         gtk_main();
@@ -695,6 +713,7 @@ K EQU 42
         APP.with(|cell| {
             *cell.borrow_mut() = Some(app);
         });
+        ext::init();
 
         with_app_mut(|a| {
             a.compile_current(true);

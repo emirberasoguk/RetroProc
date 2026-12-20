@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,6 +13,8 @@ pub struct EditorSettings {
     pub word_wrap: bool,
     pub auto_indent: bool,
     pub line_numbers: bool,
+    /// On/off settings of the feature modules that differ from their default.
+    pub toggles: BTreeMap<String, bool>,
 }
 
 impl Default for EditorSettings {
@@ -24,6 +28,7 @@ impl Default for EditorSettings {
             word_wrap: false,
             auto_indent: true,
             line_numbers: true,
+            toggles: BTreeMap::new(),
         }
     }
 }

@@ -43,7 +43,8 @@ pub fn diagnostics(doc: &mut Document, encoding: PositionEncoding) -> Vec<Diagno
     let line_count = lines.len().max(1);
     let asm = doc.assembly();
 
-    asm.errors
+    let mut out: Vec<Diagnostic> = asm
+        .errors
         .iter()
         .map(|err| {
             let line_idx = err.line.saturating_sub(1).min(line_count - 1);
@@ -74,7 +75,9 @@ pub fn diagnostics(doc: &mut Document, encoding: PositionEncoding) -> Vec<Diagno
                 data: None,
             }
         })
-        .collect()
+        .collect();
+    out.extend(crate::server_ext::extra_diagnostics(doc, encoding));
+    out
 }
 
 pub fn semantic_tokens(doc: &Document, encoding: PositionEncoding) -> SemanticTokensResult {

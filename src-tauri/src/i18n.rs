@@ -7,7 +7,18 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 
-pub use crate::i18n_tr::TABLE;
+/// The main table, then one per feature module of the GUI.
+pub static TABLES: &[&[(&str, &str)]] = &[
+    crate::i18n_tr::TABLE,
+    crate::i18n_tr_edit::TABLE,
+    crate::i18n_tr_nav::TABLE,
+    crate::i18n_tr_debug::TABLE,
+    crate::i18n_tr_asm::TABLE,
+];
+
+pub fn entries() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    TABLES.iter().copied().flatten()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
@@ -100,12 +111,12 @@ pub fn code(l: Lang) -> &'static str {
 
 fn exact() -> &'static HashMap<&'static str, &'static str> {
     static M: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
-    M.get_or_init(|| TABLE.iter().copied().collect())
+    M.get_or_init(|| entries().copied().collect())
 }
 
 fn patterns() -> &'static Vec<(&'static str, &'static str)> {
     static P: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
-    P.get_or_init(|| TABLE.iter().filter(|(k, _)| k.contains("{}")).copied().collect())
+    P.get_or_init(|| entries().filter(|(k, _)| k.contains("{}")).copied().collect())
 }
 
 /// Translate a fixed English string. Returns the input when no translation exists.
@@ -210,7 +221,7 @@ mod tests {
     #[test]
     fn every_key_has_a_real_translation() {
         let mut seen = std::collections::HashSet::new();
-        for (en, tr) in TABLE {
+        for (en, tr) in entries() {
             assert!(!en.is_empty() && !tr.is_empty(), "empty entry for {en:?}");
             assert!(seen.insert(*en), "duplicate key {en:?}");
             assert_eq!(
@@ -224,7 +235,7 @@ mod tests {
     #[test]
     fn placeholder_keys_are_found_by_tf() {
         // `tf` looks its key up unformatted, so keys with `{}` must be in the exact map too.
-        for (en, tr) in TABLE {
+        for (en, tr) in entries() {
             assert_eq!(exact().get(en), Some(tr));
         }
     }
