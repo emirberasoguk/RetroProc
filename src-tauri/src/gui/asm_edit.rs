@@ -3,7 +3,7 @@
 use crate::assembler::emu8086_inc::EMU8086_INC_SOURCE;
 use crate::assembler::lexer::strip_comments;
 use crate::gui::asm_gtk::*;
-use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_open, read_asm_file};
+use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_open};
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{ext, with_app, with_app_mut, NativeGuiApp};
@@ -428,15 +428,10 @@ pub unsafe fn open_include() {
         match path.filter(|p| p.is_file()) {
             Some(p) => {
                 let p = p.to_string_lossy().into_owned();
-                match read_asm_file(&p) {
-                    Ok(text) => {
-                        app.main_win.tabs.open_or_focus(&p, &name, &text);
-                    }
-                    Err(e) => {
-                        problem = Some((parent, e));
-                        return;
-                    }
+                if let Err(e) = crate::gui::frm_main::nav_open_file(app, &p) {
+                    problem = Some((parent, e));
                 }
+                return;
             }
             None if name.eq_ignore_ascii_case("emu8086.inc") => {
                 let tabs = &mut app.main_win.tabs;
