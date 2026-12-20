@@ -216,7 +216,7 @@ unsafe fn assign(id: &'static str, ks: emu8086_editor::KeyStroke) {
     with_app(|app| {
         let entries = key_entries(&app.main_win.settings, &app.main_win.commands);
         for c in keymap::conflicts_with(&entries, id, &ks) {
-            let title = app.main_win.commands.get(c).map(|m| m.title.clone()).unwrap_or_else(|| c.to_string());
+            let title = app.main_win.commands.get(c).map(|m| crate::i18n::t_dyn(&m.title).into_owned()).unwrap_or_else(|| c.to_string());
             clash.push((c, title));
         }
     });

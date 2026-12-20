@@ -59,6 +59,7 @@ pub static TABLE: &[(&str, &str)] = &[
     ),
     ("Every command can be given another shortcut.", "Her komuta başka bir kısayol verilebilir."),
     // ---- Keyboard shortcuts window ----
+    ("shortcuts", "kısayollar"),
     ("Keyboard Shortcuts", "Klavye Kısayolları"),
     ("Click a shortcut, then press the new keys. Ctrl+Alt is kept for AltGr.", "Bir kısayola tıklayıp yeni tuşlara basın. Ctrl+Alt, AltGr için ayrılmıştır."),
     ("Import...", "İçe Aktar..."),
