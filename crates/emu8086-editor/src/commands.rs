@@ -91,7 +91,7 @@ impl CommandRegistry {
             ("edit.moveLineDown", "Edit: Move Line Down", "Edit", "Alt+Down"),
             ("edit.deleteLine", "Edit: Delete Line", "Edit", "Ctrl+Shift+K"),
             ("edit.joinLines", "Edit: Join Lines", "Edit", "Ctrl+J"),
-            ("edit.toggleComment", "Edit: Toggle Line Comment", "Edit", "Ctrl+/"),
+            ("edit.toggleComment", "Edit: Toggle Line Comment", "Edit", "Ctrl+K"),
             ("edit.indentLines", "Edit: Indent Selected Lines", "Edit", "Tab"),
             ("edit.outdentLines", "Edit: Outdent Lines", "Edit", "Shift+Tab"),
             ("edit.find", "Edit: Find / Replace", "Edit", "Ctrl+F"),
@@ -234,6 +234,8 @@ impl KeyTrie {
         km.bind(&k("down", false, false, true), "edit.moveLineDown", WhenExpr::Always);
         km.bind(&k("k", true, true, false), "edit.deleteLine", WhenExpr::Always);
         km.bind(&k("j", true, false, false), "edit.joinLines", WhenExpr::Always);
+        // Turkish keyboards type "/" as Shift+7, so Ctrl+"/" cannot be pressed there.
+        km.bind(&k("k", true, false, false), "edit.toggleComment", WhenExpr::Always);
         km.bind(&k("/", true, false, false), "edit.toggleComment", WhenExpr::Always);
         km.bind(&k("tab", false, false, false), "edit.indentLines", WhenExpr::Always);
         km.bind(&k("tab", false, true, false), "edit.outdentLines", WhenExpr::Always);

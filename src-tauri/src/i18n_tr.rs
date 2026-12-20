@@ -29,7 +29,7 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Find Next (F3)", "Sonrakini Bul (F3)"),
     ("Replace... (Ctrl+H)", "Değiştir... (Ctrl+H)"),
     ("Go to Line... (Ctrl+G)", "Satıra Git... (Ctrl+G)"),
-    ("Comment / Toggle (Ctrl+/)", "Yorum Satırı Aç/Kapat (Ctrl+/)"),
+    ("Comment / Toggle (Ctrl+K)", "Yorum Satırı Aç/Kapat (Ctrl+K)"),
     ("Uncomment Block (Ctrl+W)", "Yorumu Kaldır (Ctrl+W)"),
     ("Rename Symbol (F2)", "Simgeyi Yeniden Adlandır (F2)"),
     ("Autocomplete (Ctrl+Space)", "Otomatik Tamamla (Ctrl+Space)"),

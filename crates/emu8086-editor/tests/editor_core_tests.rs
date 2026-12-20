@@ -92,20 +92,20 @@ fn command_registry_and_keytrie_when_context_and_chords() {
     // Multi-chord binding
     km.bind(
         &[
-            KeyStroke::new("k", true, false, false),
+            KeyStroke::new("m", true, false, false),
             KeyStroke::new("c", true, false, false),
         ],
         "edit.toggleComment",
         WhenExpr::Always,
     );
     assert_eq!(
-        km.resolve(&[KeyStroke::new("k", true, false, false)], &WhenContext::default()),
+        km.resolve(&[KeyStroke::new("m", true, false, false)], &WhenContext::default()),
         KeyResolveResult::NeedMoreChords
     );
     assert_eq!(
         km.resolve(
             &[
-                KeyStroke::new("k", true, false, false),
+                KeyStroke::new("m", true, false, false),
                 KeyStroke::new("c", true, false, false),
             ],
             &WhenContext::default()

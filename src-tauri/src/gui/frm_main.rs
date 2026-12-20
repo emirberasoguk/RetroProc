@@ -686,7 +686,7 @@ impl MainWindow {
                     ("Find Next (F3)", 41),
                     ("Replace... (Ctrl+H)", 40),
                     ("Go to Line... (Ctrl+G)", 42),
-                    ("Comment / Toggle (Ctrl+/)", 43),
+                    ("Comment / Toggle (Ctrl+K)", 43),
                     ("Uncomment Block (Ctrl+W)", 44),
                     ("Rename Symbol (F2)", 65),
                     ("Autocomplete (Ctrl+Space)", 66),
