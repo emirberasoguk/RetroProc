@@ -650,6 +650,7 @@ pub fn run_native_gui() {
         install_win95_theme();
         let app = NativeGuiApp::new();
         app.main_win.win.present_at(24, 36);
+        frm_main::init_keyboard(&app.main_win);
         app.refresh_taskbar();
         APP.with(|cell| {
             *cell.borrow_mut() = Some(app);

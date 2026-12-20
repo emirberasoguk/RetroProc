@@ -309,6 +309,9 @@ extern "C" {
     pub fn gtk_entry_set_max_length(entry: *mut GtkEntry, max: c_int);
     #[link_name = "gtk_entry_set_placeholder_text"]
     pub fn gtk_entry_set_placeholder_text_raw(entry: *mut GtkEntry, text: *const c_char);
+    pub fn gtk_entry_get_type() -> usize;
+    pub fn gtk_text_view_get_type() -> usize;
+    pub fn gtk_window_get_focus(window: *mut GtkWidget) -> *mut GtkWidget;
     pub fn gtk_editable_set_editable(editable: *mut c_void, is_editable: gboolean);
     pub fn gtk_editable_select_region(editable: *mut c_void, start_pos: c_int, end_pos: c_int);
 
@@ -490,6 +493,7 @@ pub unsafe fn screen_work_area() -> (i32, i32) {
 
 #[link(name = "gobject-2.0")]
 extern "C" {
+    pub fn g_type_check_instance_is_a(instance: *mut c_void, iface_type: usize) -> gboolean;
     pub fn g_signal_connect_data(
         instance: *mut GObject,
         detailed_signal: *const c_char,

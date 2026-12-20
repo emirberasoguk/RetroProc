@@ -3020,11 +3020,51 @@ unsafe extern "C" fn on_editor_key_press(
     ev: *mut GdkEventKey,
     _data: gpointer,
 ) -> gboolean {
-    let kv = (*ev).keyval;
-    let st = (*ev).state;
     if crate::gui::ext::key_press(ev) {
         return GTRUE;
     }
+    run_shortcut((*ev).keyval, (*ev).state)
+}
+
+/// Gives the editor the keyboard and makes the shortcuts work in the whole main window.
+pub(crate) unsafe fn init_keyboard(w: &MainWindow) {
+    gtk_widget_grab_focus(w.editor_tv);
+    connect_signal(
+        w.win.window,
+        "key-press-event",
+        std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+            GCallback,
+        >(on_main_window_key_press),
+        std::ptr::null_mut(),
+    );
+}
+
+/// Shortcuts while the keyboard is outside the editor, for example on a toolbar button. Keys that
+/// type or move stay with the control, and so do Ctrl and Alt combinations in a text field.
+unsafe extern "C" fn on_main_window_key_press(
+    win: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    _data: gpointer,
+) -> gboolean {
+    let mut editor = std::ptr::null_mut();
+    with_app(|app| editor = app.main_win.editor_tv);
+    let focus = gtk_window_get_focus(win);
+    if focus == editor {
+        return GFALSE;
+    }
+    let (kv, st) = ((*ev).keyval, (*ev).state);
+    let function_key = (0xFFBE..=0xFFC9).contains(&kv);
+    let modifier = st & (1 << 2 | 1 << 3) != 0 || crate::platform::is_primary_mod(st);
+    let is_a = |ty| !focus.is_null() && g_type_check_instance_is_a(focus as _, ty) != GFALSE;
+    let in_text = is_a(gtk_entry_get_type()) || is_a(gtk_text_view_get_type());
+    if function_key || modifier && !in_text {
+        return run_shortcut(kv, st);
+    }
+    GFALSE
+}
+
+unsafe fn run_shortcut(kv: u32, st: u32) -> gboolean {
     if let Some(ks) = gdk_keyval_to_keystroke(kv, st) {
         let mut matched_cmd: Option<&'static str> = None;
         with_app(|app| {

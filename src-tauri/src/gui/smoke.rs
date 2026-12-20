@@ -17,6 +17,7 @@ fn start() -> bool {
         super::win95_theme::install_win95_theme();
         let app = NativeGuiApp::new();
         app.main_win.win.present();
+        super::frm_main::init_keyboard(&app.main_win);
         APP.with(|cell| *cell.borrow_mut() = Some(app));
         ext::init();
         flush_gtk_events();
@@ -81,6 +82,8 @@ pub fn run(dir: &Path) -> Option<Result<(), String>> {
 
 fn steps(dir: &Path) -> Result<(), String> {
     const SRC: &str = "org 100h\nmov ax, 1\nret\n";
+    let (win, editor) = get(|a| (a.main_win.win.window, a.main_win.editor_tv));
+    check("the editor has the keyboard at the start", unsafe { gtk_window_get_focus(win) } == editor)?;
     let file = dir.join("smoke.asm");
     std::fs::write(&file, SRC).map_err(|e| e.to_string())?;
 
