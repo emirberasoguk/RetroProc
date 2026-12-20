@@ -205,6 +205,44 @@ entry {
     font-size: 11px;
 }
 
+notebook, notebook > stack {
+    background-color: #C0C0C0;
+    color: #000000;
+}
+notebook {
+    border: none;
+}
+notebook > stack {
+    border-style: solid;
+    border-width: 2px;
+    border-color: #FFFFFF #404040 #404040 #FFFFFF;
+}
+notebook > header, notebook > header > tabs {
+    background: none;
+    border: none;
+    box-shadow: none;
+    margin: 0;
+    padding: 0;
+}
+notebook > header > tabs > tab, notebook > header > tabs > tab:hover {
+    background: #C0C0C0;
+    color: #000000;
+    border-style: solid;
+    border-width: 2px 2px 0 2px;
+    border-color: #FFFFFF #404040 #404040 #FFFFFF;
+    border-radius: 2px 2px 0 0;
+    box-shadow: none;
+    margin: 2px 0 0 0;
+    padding: 2px 8px;
+    min-height: 18px;
+    font-weight: normal;
+}
+notebook > header > tabs > tab:checked {
+    margin: 0;
+    padding: 3px 10px;
+    font-weight: bold;
+}
+
 textview, textview text, textview text:focus {
     background-color: #FFFFFF;
     color: #000000;

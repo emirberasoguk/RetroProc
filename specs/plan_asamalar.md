@@ -22,40 +22,40 @@
 
 ### Ayarlar
 
-- [~] P0 · **settings.json:** Ayrı, elle düzenlenebilir `settings.json`; varsayılana dönme
-- [~] P0 · **Ayar UI'ı:** Options penceresine Editör, Görünüm ve Dil sekmeleri
-- [~] P0 · **Merkezi keymap:** Kısayolları JSON olarak alma ve verme, çakışma uyarısı
-- [ ] P0 · **Kısayol düzenleyici:** Tuşa basıp kısayol atama penceresi
+- [x] P0 · **settings.json:** Ayrı, elle düzenlenebilir `settings.json`; varsayılana dönme
+- [x] P0 · **Ayar UI'ı:** Options penceresine Editör, Görünüm ve Dil sekmeleri
+- [x] P0 · **Merkezi keymap:** Kısayolları JSON olarak alma ve verme, çakışma uyarısı
+- [x] P0 · **Kısayol düzenleyici:** Tuşa basıp kısayol atama penceresi
 
 ### Görünüm
 
-- [ ] P0 · **Font büyüt/küçült:** Zoom'dan bağımsız font boyutu
-- [ ] P0 · **Font ailesi:** Font seçimi ve önizleme, font yoksa yedek
-- [ ] P0 · **Satır aralığı ve harf aralığı:** Satır aralığı ayarı; harf aralığı GTK'da kolaysa
-- [ ] P0 · **İmleç stili:** Çubuk, blok ya da alt çizgi imleç
-- [~] P1 · **Satır numaraları:** Göreli satır numarası, sütun cetveli, girinti kılavuzu
-- [~] P1 · **Durum çubuğu:** Durum çubuğunda kodlama, satır sonu ve INS/OVR
-- [ ] P1 · **Zen / tam ekran:** `F11` ile yalnız editör
+- [x] P0 · **Font büyüt/küçült:** Zoom'dan bağımsız font boyutu
+- [x] P0 · **Font ailesi:** Font seçimi ve önizleme, font yoksa yedek
+- [x] P0 · **Satır aralığı ve harf aralığı:** Satır aralığı ayarı; harf aralığı GTK'da kolaysa
+- [x] P0 · **İmleç stili:** Çubuk, blok ya da alt çizgi imleç
+- [x] P1 · **Satır numaraları:** Göreli satır numarası, sütun cetveli, girinti kılavuzu
+- [x] P1 · **Durum çubuğu:** Durum çubuğunda kodlama, satır sonu ve INS/OVR
+- [x] P1 · **Zen / tam ekran:** `F11` ile yalnız editör
 
 ### Düzenleme
 
-- [~] P0 · **Girinti:** Etiket ve PROC sonrası otomatik girinti
-- [~] P0 · **Kes / kopyala / yapıştır:** Yapıştırırken girinti uydurma, çok büyük içerikte onay
-- [~] P0 · **Yorum:** Blok yorumu
-- [~] P0 · **Parantez/köşeli parantez:** Otomatik kapatma, seçimi sarma, yanlış eşleşme uyarısı
-- [ ] P1 · **Seçim zekası:** Seçimi kelimeden bloğa büyütme ve küçültme
-- [ ] P1 · **Metin dönüşümleri:** Harf çevirme, satır sıralama, sondaki boşlukları silme
-- [~] P1 · **Sekmeler:** Sekme sıralama, sabitleme, diğerlerini kapatma
+- [x] P0 · **Girinti:** Etiket ve PROC sonrası otomatik girinti
+- [x] P0 · **Kes / kopyala / yapıştır:** Yapıştırırken girinti uydurma, çok büyük içerikte onay
+- [x] P0 · **Yorum:** Blok yorumu
+- [x] P0 · **Parantez/köşeli parantez:** Otomatik kapatma, seçimi sarma, yanlış eşleşme uyarısı
+- [x] P1 · **Seçim zekası:** Seçimi kelimeden bloğa büyütme ve küçültme
+- [x] P1 · **Metin dönüşümleri:** Harf çevirme, satır sıralama, sondaki boşlukları silme
+- [x] P1 · **Sekmeler:** Sekme sıralama, sabitleme, diğerlerini kapatma
 
 ### Dosya güvenliği
 
-- [~] P0 · **Kaydetme:** Dışarıda değişen dosyayı fark etme, yedek alma
-- [ ] P1 · **Satır sonları ve kodlama:** LF/CRLF ve UTF-8, CP437, Windows-1254 dönüşümü
+- [x] P0 · **Kaydetme:** Dışarıda değişen dosyayı fark etme, yedek alma
+- [x] P1 · **Satır sonları ve kodlama:** LF/CRLF ve UTF-8, CP437, Windows-1254 dönüşümü
 
 ### Platform denemesi
 
 - [ ] P1 · **Platform:** v0.2.1'i gerçek Windows'ta elle deneme; konsol, Türkçe açılış, yardım araması
-- [ ] P1 · **Klavye düzeni:** Türkçe Q/F ve AltGr çakışmaları
+- [x] P1 · **Klavye düzeni:** Türkçe Q/F ve AltGr çakışmaları
 
 **Bitti sayılması için:** Bütün yeni ayarlar yeniden açılışta korunuyor. CP437 ve 1254 dosyalar bozulmadan açılıp kaydediliyor. Windows denemesi yapıldı.
 
