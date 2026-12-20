@@ -3,8 +3,10 @@
 pub mod commands;
 pub mod history;
 pub mod lsp_client;
+pub mod nav;
 pub mod ops;
 pub mod recording;
+pub mod search;
 pub mod selection;
 pub mod session;
 pub mod settings;
