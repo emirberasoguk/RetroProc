@@ -170,3 +170,25 @@ fn settings_and_tabs_lifecycle() {
     assert_eq!(tm.active().title, "hello.asm");
     assert!(tm.close_tab(1));
 }
+
+/// Fast typing joins the step before it, but never a saved one or an editor command.
+#[test]
+fn typing_right_after_save_or_a_command_is_its_own_step() {
+    let mut tabs = TabManager::with_initial("a.asm", "");
+    let tab = tabs.active_mut();
+    tab.apply_text_replace("a", 1, true);
+    tab.apply_text_replace("ab", 2, true);
+    tab.mark_saved(None, None);
+    tab.apply_text_replace("abc", 3, true);
+    assert!(tab.is_dirty(), "text typed right after saving is not saved");
+    tab.undo();
+    assert!(tab.text() == "ab" && !tab.is_dirty());
+
+    tab.apply_text_replace("AB", 2, false);
+    tab.apply_text_replace("ABc", 3, true);
+    tab.apply_text_replace("ABcd", 4, true);
+    tab.undo();
+    assert_eq!(tab.text(), "AB");
+    tab.undo();
+    assert_eq!(tab.text(), "ab");
+}

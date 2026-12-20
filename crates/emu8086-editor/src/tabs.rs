@@ -18,6 +18,8 @@ pub struct EditorTab {
     pub file: FileMeta,
     /// Pinned tabs stay at the left and survive "close others".
     pub pinned: bool,
+    /// The last change was typed, so more typing may join its undo step.
+    typing: bool,
 }
 
 impl EditorTab {
@@ -33,6 +35,7 @@ impl EditorTab {
             saved_revision: 0,
             file: FileMeta::default(),
             pinned: false,
+            typing: false,
         }
     }
 
@@ -60,6 +63,20 @@ impl EditorTab {
     }
 
     pub fn apply_text_replace(&mut self, new_text: &str, cursor_after: usize, grouped: bool) {
+        // Grouped edits come from the keyboard/mouse; the rest are editor commands.
+        if grouped {
+            self.replace(new_text, cursor_after, EditSource::User, Some(Duration::from_millis(500)));
+        } else {
+            self.replace(new_text, cursor_after, EditSource::Command, None);
+        }
+    }
+
+    /// `group`: join the last undo step when it is at most this old.
+    fn replace(&mut self, new_text: &str, cursor_after: usize, source: EditSource, group: Option<Duration>) {
+        // A saved step stays as it was saved, or the tab would look saved with new text in it.
+        let group = group
+            .filter(|_| self.is_dirty())
+            .filter(|_| source != EditSource::User || self.typing);
         let tx = Transaction::from_full_replace(&self.doc, new_text);
         if tx.changes.is_empty() {
             return;
@@ -67,23 +84,19 @@ impl EditorTab {
         let before = self.doc.clone();
         let sel_before = self.selection.clone();
         tx.apply(&mut self.doc);
-        // Grouped edits come from the keyboard/mouse; the rest are editor commands.
-        let (cursor, source) = if grouped {
-            (Some(cursor_after), EditSource::User)
-        } else {
-            (None, EditSource::Command)
-        };
+        let cursor = (source == EditSource::User).then_some(cursor_after);
         self.recording.record(&before.to_string(), new_text, cursor, source);
+        self.typing = source == EditSource::User;
         let mut sel_after = Selection::point(cursor_after);
         sel_after.clamp(self.doc.len_chars());
-        if grouped {
+        if let Some(window) = group {
             self.history.commit_grouped(
                 tx,
                 &before,
                 sel_before,
                 sel_after.clone(),
                 Instant::now(),
-                Duration::from_millis(500),
+                window,
             );
         } else {
             self.history
@@ -96,6 +109,7 @@ impl EditorTab {
         let before = self.text();
         let sel = self.history.undo(&mut self.doc)?;
         self.recording.record(&before, &self.doc.to_string(), None, EditSource::Undo);
+        self.typing = false;
         self.selection = sel.clone();
         Some(sel)
     }
@@ -104,6 +118,7 @@ impl EditorTab {
         let before = self.text();
         let sel = self.history.redo(&mut self.doc)?;
         self.recording.record(&before, &self.doc.to_string(), None, EditSource::Redo);
+        self.typing = false;
         self.selection = sel.clone();
         Some(sel)
     }
