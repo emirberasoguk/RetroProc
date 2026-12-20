@@ -1,6 +1,6 @@
 //! Unsaved-changes prompts, session restore and crash recovery for the editor tabs.
 
-use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_open, read_asm_file, save_tab};
+use crate::gui::frm_main::{load_active_tab_into_view, lsp_notify_open, read_asm_file, read_asm_file_meta, save_tab};
 use crate::gui::gtk_ffi::*;
 use crate::gui::{with_app, with_app_mut};
 use emu8086_editor::session::{recovery_snapshot, write_atomic};
@@ -20,6 +20,30 @@ thread_local! {
 
 fn session_path() -> PathBuf {
     crate::platform::config_dir().join("session.json")
+}
+
+fn settings_path() -> PathBuf {
+    crate::platform::config_dir().join("settings.json")
+}
+
+thread_local! {
+    /// Text of `settings.json` as last read or written, so an unchanged one is not rewritten.
+    static LAST_SETTINGS: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Writes `settings.json` when the settings changed since it was last written.
+pub unsafe fn save_settings() {
+    with_app(|app| {
+        let text = app.main_win.settings.to_json_pretty();
+        LAST_SETTINGS.with(|last| {
+            if *last.borrow() != text {
+                let _ = std::fs::create_dir_all(crate::platform::config_dir());
+                if write_atomic(&settings_path(), text.as_bytes()).is_ok() {
+                    *last.borrow_mut() = text;
+                }
+            }
+        });
+    });
 }
 
 fn recovery_path() -> PathBuf {
@@ -85,14 +109,16 @@ unsafe fn confirm_unsaved() -> bool {
 
 unsafe fn finish_quit() {
     crate::gui::ext::save_layout();
+    save_settings();
     with_app_mut(|app| {
         let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
         let mut it = GtkTextIter::default();
         gtk_text_buffer_get_iter_at_mark(buf, &mut it, gtk_text_buffer_get_insert(buf));
         app.main_win.tabs.active_mut().selection = Selection::point(gtk_text_iter_get_offset(&it).max(0) as usize);
+        // The settings live in settings.json, not in the session.
         let session = Session::capture(
             &app.main_win.tabs,
-            &app.main_win.settings,
+            &Default::default(),
             std::mem::take(&mut app.main_win.saved_histories),
         );
         let _ = std::fs::create_dir_all(crate::platform::config_dir());
@@ -110,16 +136,44 @@ pub unsafe fn restore_on_startup() {
     let session = emu8086_editor::session::read_capped(&session_path())
         .ok()
         .and_then(|s| Session::from_json(&s));
+    // settings.json wins. Without one, the settings of an older session.json move over.
+    let loaded = emu8086_editor::settings::load_settings_file(&settings_path());
+    let settings = match (&session, loaded.found) {
+        (Some(s), false) => s.settings.clone(),
+        _ => loaded.settings.clone(),
+    };
+    let warning = loaded.warning.clone();
+    with_app_mut(|app| {
+        let mw = &mut app.main_win;
+        mw.settings = settings;
+        mw.apply_zoom_css();
+        gtk_text_view_set_wrap_mode(
+            mw.editor_tv,
+            if mw.settings.word_wrap { GTK_WRAP_WORD_CHAR } else { GTK_WRAP_NONE },
+        );
+    });
+    save_settings();
+    if let Some(w) = warning {
+        let mut parent = std::ptr::null_mut();
+        with_app(|app| parent = app.main_win.win.window);
+        show_error_dialog(parent, "Settings", &w);
+    }
     if let Some(session) = session {
         with_app_mut(|app| {
             let mw = &mut app.main_win;
-            mw.settings = session.settings.clone();
-            mw.apply_zoom_css();
             gtk_text_view_set_wrap_mode(
                 mw.editor_tv,
                 if mw.settings.word_wrap { GTK_WRAP_WORD_CHAR } else { GTK_WRAP_NONE },
             );
-            if let Some(tabs) = session.restore_tabs(|p| read_asm_file(p).ok()) {
+            if let Some(mut tabs) = session.restore_tabs(|p| read_asm_file(p).ok()) {
+                for tab in tabs.tabs.iter_mut() {
+                    // Remember how the file is stored, so saving it keeps its encoding.
+                    if let Some(Ok((text, meta))) = tab.path.as_deref().map(read_asm_file_meta) {
+                        if text == tab.text() {
+                            tab.file = meta;
+                        }
+                    }
+                }
                 mw.tabs = tabs;
             }
             mw.saved_histories = session.histories;
@@ -181,6 +235,7 @@ unsafe extern "C" fn on_recovery_prompt(_data: gpointer) -> gboolean {
 
 unsafe extern "C" fn on_recovery_tick(_data: gpointer) -> gboolean {
     crate::gui::ext::save_layout();
+    save_settings();
     with_app(|app| {
         let snap = serde_json::to_string(&recovery_snapshot(&app.main_win.tabs)).unwrap_or_default();
         LAST_SNAPSHOT.with(|last| {

@@ -712,6 +712,7 @@ impl MainWindow {
         gtk_menu_item_set_submenu(ex_root, ex_sub);
         gtk_menu_shell_append(sub_file, ex_root);
 
+        crate::gui::ext::append_menu_items("File", sub_file);
         let it_exit = new_menu_item("Exit");
         gtk_menu_shell_append(sub_file, it_exit);
         connect_signal(
@@ -897,11 +898,17 @@ impl MainWindow {
         gtk_widget_show_all(self.taskbar_box);
     }
 
+    /// Font, spacing and caret of the editor and its gutter, from the settings.
     pub unsafe fn apply_zoom_css(&self) {
-        let px = self.settings.effective_font_px();
+        let st = &self.settings;
+        let hide_caret = if st.cursor_style == emu8086_editor::CursorStyle::Bar { "" } else { " caret-color: transparent;" };
         let css = format!(
-            "#emu8086-editor, #emu8086-editor text {{ font-size: {}px; }}",
-            px
+            "#emu8086-editor, #emu8086-editor text {{ font-size: {}px; font-family: {}; letter-spacing: {}px; }} \
+             #emu8086-editor {{{} }}",
+            st.effective_font_px(),
+            emu8086_editor::settings::css_font_stack(&st.font_family),
+            st.letter_spacing,
+            hide_caret,
         );
         gtk_css_provider_load_from_data(
             self.zoom_css_provider,
@@ -909,10 +916,14 @@ impl MainWindow {
             -1,
             std::ptr::null_mut(),
         );
+        for tv in [self.editor_tv, self.line_num_tv] {
+            crate::gui::edit_gtk::set_line_spacing(tv, st.line_spacing as i32);
+        }
         gtk_button_set_label(
             self.zoom_btn,
             cstr(&format!("{}%", self.settings.zoom_percent)).as_ptr(),
         );
+        gtk_widget_queue_draw(self.editor_tv);
     }
 
     pub unsafe fn active_doc_uri(&self) -> String {
@@ -973,7 +984,8 @@ impl MainWindow {
             }
             let mark = if tab.is_dirty() { "*" } else { "" };
             let prefix = if idx == self.tabs.active_idx { "▸ " } else { "" };
-            let b = new_button(&format!("{}{}{}", prefix, tab.title, mark));
+            let pin = if tab.pinned { "◆ " } else { "" };
+            let b = new_button(&format!("{}{}{}{}", prefix, pin, tab.title, mark));
             gtk_box_pack_start(self.tab_bar_box, b, GFALSE, GFALSE, 1);
             connect_signal(
                 b,
@@ -1204,27 +1216,13 @@ unsafe extern "C" fn on_main_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
     handle_main_cmd(data as usize);
 }
 
+/// Reads a source file: UTF-8 (with or without BOM), else Windows-1254; line ends become `\n`.
+pub(crate) fn read_asm_file_meta(path: &str) -> Result<(String, emu8086_editor::FileMeta), String> {
+    emu8086_editor::FileMeta::read(std::path::Path::new(path))
+}
+
 pub(crate) fn read_asm_file(path: &str) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
-    match String::from_utf8(bytes) {
-        Ok(s) => Ok(s),
-        Err(e) => {
-            let decoded: String = e
-                .into_bytes()
-                .into_iter()
-                .map(|b| match b {
-                    0xD0 => 'Ğ',
-                    0xDD => 'İ',
-                    0xDE => 'Ş',
-                    0xF0 => 'ğ',
-                    0xFD => 'ı',
-                    0xFE => 'ş',
-                    _ => b as char,
-                })
-                .collect();
-            Ok(decoded)
-        }
-    }
+    read_asm_file_meta(path).map(|(text, _)| text)
 }
 
 pub(crate) unsafe fn lsp_notify_open(app: &mut crate::gui::NativeGuiApp) {
@@ -1235,7 +1233,7 @@ pub(crate) unsafe fn lsp_notify_open(app: &mut crate::gui::NativeGuiApp) {
     }
 }
 
-unsafe fn lsp_notify_change(app: &mut crate::gui::NativeGuiApp) {
+pub(crate) unsafe fn lsp_notify_change(app: &mut crate::gui::NativeGuiApp) {
     app.main_win.lsp_doc_version += 1;
     let ver = app.main_win.lsp_doc_version;
     let uri = app.main_win.active_doc_uri();
@@ -1253,12 +1251,20 @@ pub(crate) unsafe fn load_active_tab_into_view(app: &mut crate::gui::NativeGuiAp
     app.main_win.update_editor_status();
 }
 
-unsafe fn open_file_in_tab(app: &mut crate::gui::NativeGuiApp, path: &str, content: &str) {
+unsafe fn open_file_in_tab(
+    app: &mut crate::gui::NativeGuiApp,
+    path: &str,
+    content: &str,
+    meta: emu8086_editor::FileMeta,
+) {
     let title = std::path::Path::new(path)
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(path);
     let id = app.main_win.tabs.open_or_focus(path, title, content);
+    if let Some(tab) = app.main_win.tabs.tabs.iter_mut().find(|t| t.id == id && !t.is_dirty()) {
+        tab.file = meta;
+    }
     if let Some(tab) = app.main_win.tabs.tabs.iter_mut().find(|t| t.id == id && t.recording.events.is_empty()) {
         if let Some(rec) = app
             .main_win
@@ -1293,11 +1299,11 @@ unsafe extern "C" fn on_load_disk_example(_w: *mut GtkWidget, data: gpointer) {
     let files = crate::platform::discover_example_files();
     if let Some((name, path)) = files.get(idx) {
         let path_str = path.to_string_lossy().into_owned();
-        match read_asm_file(&path_str) {
-            Ok(content) => {
+        match read_asm_file_meta(&path_str) {
+            Ok((content, meta)) => {
                 with_app_mut(|app| {
                     app.current_file = Some(path_str.clone());
-                    open_file_in_tab(app, &path_str, &content);
+                    open_file_in_tab(app, &path_str, &content, meta);
                     set_label_text(app.main_win.status_lbl, &format!("Loaded example: {}", name));
                 });
             }
@@ -1319,14 +1325,14 @@ unsafe extern "C" fn on_open_recent(_w: *mut GtkWidget, data: gpointer) {
         }
     });
     if let Some((path, parent)) = target {
-        match read_asm_file(&path) {
-            Ok(content) => {
+        match read_asm_file_meta(&path) {
+            Ok((content, meta)) => {
                 with_app_mut(|app| {
                     app.current_file = Some(path.clone());
                     app.config.push_recent(&path);
                     let _ = app.config.save();
                     app.main_win.rebuild_recent_menu(&app.config.recent_files);
-                    open_file_in_tab(app, &path, &content);
+                    open_file_in_tab(app, &path, &content, meta);
                     set_label_text(app.main_win.status_lbl, &format!("Opened: {}", path));
                 });
             }
@@ -1355,16 +1361,17 @@ unsafe extern "C" fn on_new_template_pick(_w: *mut GtkWidget, data: gpointer) {
 /// Saves tab `idx`: straight to its file, or through Save As when it has none or `save_as` is set.
 /// Returns false when the user cancelled or the write failed.
 pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
-    let mut info: Option<(*mut GtkWindow, Option<String>, String, String)> = None;
+    let mut info: Option<(*mut GtkWindow, Option<String>, String, String, emu8086_editor::FileMeta)> = None;
     with_app(|app| {
         if let Some(tab) = app.main_win.tabs.tabs.get(idx) {
-            info = Some((app.main_win.win.window, tab.path.clone(), tab.title.clone(), tab.text()));
+            info = Some((app.main_win.win.window, tab.path.clone(), tab.title.clone(), tab.text(), tab.file.clone()));
         }
     });
-    let Some((parent, path, title, src)) = info else {
+    let Some((parent, path, title, src, mut meta)) = info else {
         return false;
     };
-    let path = match path.filter(|_| !save_as) {
+    let reuse_path = path.clone().filter(|_| !save_as);
+    let path = match reuse_path.clone() {
         Some(p) => p,
         None => {
             let dlg = gtk_file_chooser_dialog_new(
@@ -1395,10 +1402,48 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
             }
         }
     };
-    if let Err(e) = emu8086_editor::session::write_atomic(path.as_ref(), src.as_bytes()) {
+    use emu8086_editor::encoding::{Encoding, ExternalChange};
+    // Never overwrite what another program wrote since this tab read or saved the file.
+    if reuse_path.as_deref() == Some(path.as_str())
+        && meta.external_change(std::path::Path::new(&path)) == ExternalChange::Modified
+    {
+        match ask_dialog(
+            parent,
+            "emu8086",
+            &format!("{title} was changed by another program since it was opened or saved."),
+            &[("Overwrite", 1), ("Save As...", 2), ("Cancel", GTK_RESPONSE_CANCEL)],
+        ) {
+            1 => {}
+            2 => return save_tab(idx, true),
+            _ => return false,
+        }
+    }
+    let lost = meta.unrepresentable(&src);
+    if !lost.is_empty() {
+        let list: Vec<String> = lost.iter().take(12).map(|c| c.to_string()).collect();
+        match ask_dialog(
+            parent,
+            "emu8086",
+            &format!("{} cannot store these characters: {}", meta.encoding.label(), list.join(" ")),
+            &[("Save as UTF-8", 1), ("Replace with ?", 2), ("Cancel", GTK_RESPONSE_CANCEL)],
+        ) {
+            1 => meta.convert(Encoding::Utf8, meta.eol),
+            2 => {}
+            _ => return false,
+        }
+    }
+    let bytes = meta.to_bytes(&src);
+    let mut backup = false;
+    with_app(|app| backup = crate::gui::ext::enabled(app, "backup_on_save"));
+    if backup {
+        let dir = crate::platform::config_dir().join("backups");
+        let _ = emu8086_editor::encoding::backup_file(std::path::Path::new(&path), &dir, 5);
+    }
+    if let Err(e) = emu8086_editor::session::write_atomic(path.as_ref(), &bytes) {
         show_error_dialog(parent, "Save File Error", &e.to_string());
         return false;
     }
+    meta.note_saved(std::path::Path::new(&path), bytes, &src);
     with_app_mut(|app| {
         if idx == app.main_win.tabs.active_idx {
             app.current_file = Some(path.clone());
@@ -1412,6 +1457,7 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
             .map(String::from);
         if let Some(tab) = app.main_win.tabs.tabs.get_mut(idx) {
             tab.mark_saved(Some(path.clone()), title);
+            tab.file = meta;
         }
         app.main_win.rebuild_tab_bar();
         if idx == app.main_win.tabs.active_idx {
@@ -1447,13 +1493,13 @@ unsafe fn handle_main_cmd(cmd: usize) {
         }
         gtk_widget_destroy(dlg);
         if let Some(path) = chosen {
-            match read_asm_file(&path) {
-                Ok(content) => with_app_mut(|app| {
+            match read_asm_file_meta(&path) {
+                Ok((content, meta)) => with_app_mut(|app| {
                     app.current_file = Some(path.clone());
                     app.config.push_recent(&path);
                     let _ = app.config.save();
                     app.main_win.rebuild_recent_menu(&app.config.recent_files);
-                    open_file_in_tab(app, &path, &content);
+                    open_file_in_tab(app, &path, &content, meta);
                     set_label_text(app.main_win.status_lbl, &format!("Opened: {}", path));
                 }),
                 Err(e) => show_error_dialog(parent, "Open File Error", &e),
@@ -1648,7 +1694,10 @@ unsafe fn handle_main_cmd(cmd: usize) {
         6 => app.tools.evaluator.present(),
         7 => app.tools.convertor.present(),
         8 => app.tools.ascii_win.present(),
-        9 => app.tools.options_win.present(),
+        9 => {
+            crate::gui::edit_options::load(app);
+            app.tools.options_win.present();
+        }
         10 => app.tools.about_win.present(),
         11 => app.help_win.win.present(),
         20 => app.screen_win.win.present(),
@@ -1924,14 +1973,32 @@ unsafe fn apply_error_highlights(
     }
 }
 
+thread_local! {
+    /// Cursor line while relative line numbers are on; the other lines show their distance.
+    pub(crate) static RELATIVE_LINE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    static LAST_ERROR_LINES: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Redraws the gutter, e.g. after the cursor moved with relative numbers on.
+pub(crate) unsafe fn refresh_line_numbers(tv: *mut GtkWidget, src: &str) {
+    let errs = LAST_ERROR_LINES.with(|e| e.borrow().clone());
+    update_line_numbers(tv, src, &errs);
+}
+
 unsafe fn update_line_numbers(tv: *mut GtkWidget, src: &str, error_lines: &[usize]) {
+    LAST_ERROR_LINES.with(|e| *e.borrow_mut() = error_lines.to_vec());
     let line_count = src.bytes().filter(|&b| b == b'\n').count() + 1;
+    let relative = RELATIVE_LINE.with(|r| r.get());
     let mut text = String::with_capacity(line_count * 5);
     for n in 1..=line_count {
         if n > 1 {
             text.push('\n');
         }
-        text.push_str(&n.to_string());
+        let shown = match relative {
+            Some(cur) if n != cur => n.abs_diff(cur),
+            _ => n,
+        };
+        text.push_str(&shown.to_string());
     }
     if get_text_view_text(tv) != text {
         apply_text_view_diff(tv, &text);
@@ -2092,6 +2159,23 @@ pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiAp
 
 unsafe fn run_live_editor_check(_buf: *mut GtkTextBuffer) {
     with_app_mut(|app| run_live_editor_check_app(app));
+}
+
+/// Edits made through the buffer in several steps stay one change for the tab: set the guard,
+/// make the steps, clear it, then call `editor_buffer_changed` once.
+pub(crate) fn set_editor_guard(on: bool) {
+    EDITOR_SYNCING_GUARD.with(|g| g.set(on));
+}
+
+pub(crate) unsafe fn editor_buffer_changed(buf: *mut GtkTextBuffer) {
+    on_editor_buffer_changed(buf, std::ptr::null_mut());
+}
+
+/// Replaces the active tab's text from an editor command (one undo step, not typing).
+pub(crate) unsafe fn replace_text_command(app: &mut crate::gui::NativeGuiApp, new_text: &str, cursor: usize) {
+    app.main_win.tabs.active_mut().apply_text_replace(new_text, cursor, false);
+    load_active_tab_into_view(app);
+    lsp_notify_change(app);
 }
 
 unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {
@@ -2776,7 +2860,16 @@ unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &st
             lsp_notify_change(app);
         }
         "edit.toggleComment" => {
-            let updated = ed_ops::toggle_comment_lines(&src, ln1, ln1);
+            let (mut a, mut b) = (GtkTextIter::default(), GtkTextIter::default());
+            let (mut first, mut last) = (ln1, ln1);
+            if gtk_text_buffer_get_selection_bounds(buf, &mut a, &mut b) != 0 {
+                // A selection ending at the start of a line does not include that line.
+                let end = (gtk_text_iter_get_offset(&b).max(1) as usize).saturating_sub(1);
+                let start = gtk_text_iter_get_offset(&a).max(0) as usize;
+                last = ed_ops::line_col_from_char_offset(&src, end.max(start)).0;
+                first = ed_ops::line_col_from_char_offset(&src, start).0;
+            }
+            let updated = ed_ops::toggle_comment_lines(&src, first, last);
             app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
             load_active_tab_into_view(app);
             lsp_notify_change(app);
@@ -2941,6 +3034,10 @@ unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &st
 
 pub(crate) fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
     let ctrl = (st & (1 << 2)) != 0 || crate::platform::is_primary_mod(st);
+    // AltGr arrives as Ctrl+Alt on Windows: that is typing (`[`, `@`, `\`), never a shortcut.
+    if ctrl && (st & (1 << 3)) != 0 {
+        return None;
+    }
     let shift = (st & (1 << 0)) != 0 || kv == 0xFE20;
     let alt = (st & (1 << 3)) != 0;
     let name = match kv {
@@ -2973,7 +3070,7 @@ pub(crate) fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
         0x20 => "space",
         0x2B | 0xFFAB => "+",
         0x3D => "=",
-        0x2D | 0xFFAD => "-",
+        0x2D | 0xFFAD | 0x5F => "-", // `_` is Shift+- on US and Turkish keyboards
         0x30 | 0xFFB0 => "0",
         0x2F => "/",
         v if (b'a' as u32..=b'z' as u32).contains(&v) => {

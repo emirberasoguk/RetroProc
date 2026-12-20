@@ -42,6 +42,7 @@ pub struct ToolWindows {
     pub opt_fasm_entry: *mut GtkWidget,
     pub opt_projects_entry: *mut GtkWidget,
     pub opt_lang_combo: *mut GtkWidget,
+    pub edit_opts: super::edit_options::OptionsUi,
     pub opt_status_lbl: *mut GtkWidget,
     pub about_win: Win95Window,
 }
@@ -257,8 +258,8 @@ impl ToolWindows {
         let options_win = Win95Window::new(
             "options",
             "options",
-            440,
-            260,
+            580,
+            520,
             false,
             Some(on_state_change),
         );
@@ -287,8 +288,10 @@ impl ToolWindows {
             opt_auto_dev_cb,
             if init_cfg.auto_open_devices { GTRUE } else { GFALSE },
         );
-        gtk_box_pack_start(opt_box, opt_syntax_cb, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(opt_box, opt_auto_dev_cb, GFALSE, GFALSE, 2);
+        let gen_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_container_set_border_width(gen_box, 8);
+        gtk_box_pack_start(gen_box, opt_syntax_cb, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(gen_box, opt_auto_dev_cb, GFALSE, GFALSE, 2);
 
         let og = gtk_grid_new();
         gtk_grid_set_row_spacing(og, 4);
@@ -325,9 +328,16 @@ impl ToolWindows {
             opt_lang_combo,
             if crate::i18n::resolve_from_env(&init_cfg.language) == crate::i18n::Lang::Tr { 1 } else { 0 },
         );
-        gtk_grid_attach(og, new_label("Language / Dil:"), 0, 3, 1, 1);
-        gtk_grid_attach(og, opt_lang_combo, 1, 3, 1, 1);
-        gtk_box_pack_start(opt_box, og, GFALSE, GFALSE, 4);
+        gtk_box_pack_start(gen_box, og, GFALSE, GFALSE, 4);
+        let lang_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_container_set_border_width(lang_box, 8);
+        gtk_box_pack_start(lang_box, new_label("Language / Dil:"), GFALSE, GFALSE, 2);
+        gtk_box_pack_start(lang_box, opt_lang_combo, GFALSE, GFALSE, 2);
+        let notebook = super::edit_gtk::gtk_notebook_new();
+        gtk_box_pack_start(opt_box, notebook, GTRUE, GTRUE, 2);
+        super::edit_options::append_page(notebook, gen_box, "General");
+        let edit_opts = super::edit_options::build(notebook);
+        super::edit_options::append_page(notebook, lang_box, "Language");
 
         let btn_save_opt = new_button("Save Options");
         let opt_status_lbl = new_label("Config: ready");
@@ -411,6 +421,7 @@ impl ToolWindows {
             opt_fasm_entry,
             opt_projects_entry,
             opt_lang_combo,
+            edit_opts,
             opt_status_lbl,
             about_win,
         };
@@ -506,6 +517,7 @@ unsafe extern "C" fn on_save_options_clicked(_w: *mut GtkWidget, _data: gpointer
             gtk_toggle_button_get_active(app.tools.opt_auto_dev_cb) != 0;
         app.config.output_dir = get_entry_text(app.tools.opt_output_entry);
         app.config.fasm_path = get_entry_text(app.tools.opt_fasm_entry);
+        super::edit_options::apply(app);
         let pd = get_entry_text(app.tools.opt_projects_entry).trim().to_string();
         if !pd.is_empty() {
             let _ = std::fs::create_dir_all(&pd);
