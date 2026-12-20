@@ -3074,7 +3074,7 @@ pub(crate) fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
         0x3D => "=",
         0x2D | 0xFFAD | 0x5F => "-", // `_` is Shift+- on US and Turkish keyboards
         0x30 | 0xFFB0 => "0",
-        0x2F => "/",
+        0x2F | 0x3F => "/", // `?` is Shift+/ on US keyboards
         v if (b'a' as u32..=b'z' as u32).contains(&v) => {
             return Some(KeyStroke::new(&((v as u8 as char).to_string()), ctrl, shift, alt));
         }
@@ -3168,6 +3168,9 @@ mod tests {
         assert_eq!(ks(0x2B, ctrl_shift), "ctrl+shift++");
         assert_eq!(ks(0x5F, ctrl_shift), "ctrl+shift+-");
         assert_eq!(ks(0x2D, ctrl), "ctrl+-");
+        // Block comment: Ctrl+Shift+/ is "?" on US keyboards, "/" (Shift+7) on Turkish ones.
+        assert_eq!(ks(0x3F, ctrl_shift), "ctrl+shift+/");
+        assert_eq!(ks(0x2F, ctrl_shift), "ctrl+shift+/");
         // AltGr (Ctrl+Alt on Windows) is never a shortcut.
         assert!(gdk_keyval_to_keystroke(0x5B, 0b1100).is_none());
     }
