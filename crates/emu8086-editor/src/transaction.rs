@@ -65,19 +65,15 @@ impl Transaction {
     pub fn from_full_replace(doc: &Rope, new_text: &str) -> Self {
         let old_len = doc.len_chars();
         let new_chars: Vec<char> = new_text.chars().collect();
-        let mut prefix = 0usize;
-        while prefix < old_len && prefix < new_chars.len() && doc.char(prefix) == new_chars[prefix] {
-            prefix += 1;
-        }
-        let mut old_end = old_len;
-        let mut new_end = new_chars.len();
-        while old_end > prefix
-            && new_end > prefix
-            && doc.char(old_end - 1) == new_chars[new_end - 1]
-        {
-            old_end -= 1;
-            new_end -= 1;
-        }
+        let prefix = doc.chars().zip(&new_chars).take_while(|(a, b)| a == *b).count();
+        let suffix = doc
+            .chars_at(old_len)
+            .reversed()
+            .zip(new_chars.iter().rev())
+            .take(old_len.min(new_chars.len()) - prefix)
+            .take_while(|(a, b)| a == *b)
+            .count();
+        let (old_end, new_end) = (old_len - suffix, new_chars.len() - suffix);
         let inserted: String = new_chars[prefix..new_end].iter().collect();
         Self::from_change(doc, prefix, old_end, &inserted)
     }

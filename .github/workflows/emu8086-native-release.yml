@@ -20,12 +20,14 @@ jobs:
       - name: Install GTK3 + packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libcairo2-dev pkg-config
+          sudo apt-get install -y libgtk-3-dev libcairo2-dev pkg-config xvfb
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deb,cargo-generate-rpm
       - name: Run workspace tests
-        run: cargo test --workspace
+        env:
+          EMU8086_REQUIRE_GUI: 1
+        run: xvfb-run -a cargo test --workspace
       - name: Build release binaries
         run: RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/h" cargo build --release -p emu8086-native -p emu8086-lsp -p emu8086-dap
       - name: Package .deb, .rpm, and .tar.gz
@@ -59,6 +61,8 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-adwaita-icon-theme
       - name: Run workspace tests
+        env:
+          EMU8086_REQUIRE_GUI: 1
         run: cargo test --workspace
       - name: Build Windows GTK3 binaries (UCRT64)
         run: |
@@ -98,6 +102,8 @@ jobs:
         run: |
           brew install gtk+3 pkg-config dylibbundler
       - name: Run workspace tests
+        env:
+          EMU8086_REQUIRE_GUI: 1
         run: |
           BREW_PREFIX="$(brew --prefix)"
           export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig"

@@ -39,6 +39,11 @@ fn main() -> ExitCode {
         }
     }
 
+    // Linter messages are translated in the core crate.
+    emu8086_core::i18n::set_lang(match locale {
+        Locale::Tr => emu8086_core::i18n::Lang::Tr,
+        Locale::En => emu8086_core::i18n::Lang::En,
+    });
     if let Err(err) = server::run_stdio(locale) {
         eprintln!("emu8086-lsp error: {err}");
         return ExitCode::FAILURE;

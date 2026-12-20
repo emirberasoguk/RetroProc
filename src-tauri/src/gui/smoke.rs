@@ -1,0 +1,174 @@
+//! Drives the real main window: open, edit, save, find, undo, zoom, tabs, emulate.
+//! Used by `tests/gui_smoke.rs`; needs a display.
+
+use super::frm_main::{execute_editor_command, on_open_recent, save_tab};
+use super::gtk_ffi::*;
+use super::{ext, with_app, with_app_mut, NativeGuiApp, APP};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// False without a display.
+fn start() -> bool {
+    unsafe {
+        let (mut argc, mut argv) = (0, std::ptr::null_mut());
+        if gtk_init_check(&mut argc, &mut argv) == GFALSE {
+            return false;
+        }
+        super::win95_theme::install_win95_theme();
+        let app = NativeGuiApp::new();
+        app.main_win.win.present();
+        super::frm_main::init_keyboard(&app.main_win);
+        APP.with(|cell| *cell.borrow_mut() = Some(app));
+        ext::init();
+        flush_gtk_events();
+    }
+    true
+}
+
+fn get<T>(f: impl FnOnce(&NativeGuiApp) -> T) -> T {
+    let mut out = None;
+    with_app(|a| out = Some(f(a)));
+    out.expect("the app is in use")
+}
+
+fn text() -> String {
+    unsafe { get_text_view_text(get(|a| a.main_win.editor_tv)) }
+}
+
+fn command(id: &str) {
+    with_app_mut(|a| unsafe {
+        execute_editor_command(a, id);
+    });
+    unsafe { flush_gtk_events() };
+}
+
+/// Opens `path` the way the recent files menu does.
+fn open(path: &Path) {
+    with_app_mut(|a| a.config.recent_files = vec![path.to_string_lossy().into_owned()]);
+    unsafe { on_open_recent(std::ptr::null_mut(), std::ptr::null_mut()) };
+}
+
+/// Types at the end of the text. The app must not be borrowed: the change handlers need it.
+fn type_at_end(s: &str) {
+    unsafe {
+        let buf = gtk_text_view_get_buffer(get(|a| a.main_win.editor_tv));
+        let mut end = GtkTextIter::default();
+        gtk_text_buffer_get_end_iter(buf, &mut end);
+        gtk_text_buffer_insert(buf, &mut end, cstr(s).as_ptr(), -1);
+    }
+}
+
+fn selected() -> String {
+    unsafe {
+        let buf = gtk_text_view_get_buffer(get(|a| a.main_win.editor_tv));
+        let (mut a, mut b) = (GtkTextIter::default(), GtkTextIter::default());
+        if gtk_text_buffer_get_selection_bounds(buf, &mut a, &mut b) == 0 {
+            return String::new();
+        }
+        let (a, b) = (gtk_text_iter_get_offset(&a) as usize, gtk_text_iter_get_offset(&b) as usize);
+        text().chars().skip(a).take(b - a).collect()
+    }
+}
+
+fn check(what: &str, ok: bool) -> Result<(), String> {
+    println!("{} {what}", if ok { "ok  " } else { "FAIL" });
+    ok.then_some(()).ok_or_else(|| what.to_string())
+}
+
+/// `None` without a display, else the result. Files are written into `dir`.
+pub fn run(dir: &Path) -> Option<Result<(), String>> {
+    start().then(|| steps(dir))
+}
+
+fn steps(dir: &Path) -> Result<(), String> {
+    const SRC: &str = "org 100h\nmov ax, 1\nret\n";
+    let (win, editor) = get(|a| (a.main_win.win.window, a.main_win.editor_tv));
+    check("the editor has the keyboard at the start", unsafe { gtk_window_get_focus(win) } == editor)?;
+    let file = dir.join("smoke.asm");
+    std::fs::write(&file, SRC).map_err(|e| e.to_string())?;
+
+    open(&file);
+    unsafe { flush_gtk_events() };
+    check("open shows the file", text() == SRC)?;
+
+    type_at_end("nop\n");
+    unsafe { flush_gtk_events() };
+    let changed = format!("{SRC}nop\n");
+    check("typing changes the text", text() == changed && get(|a| a.main_win.tabs.active().is_dirty()))?;
+    let idx = get(|a| a.main_win.tabs.active_idx);
+    check("save succeeds", unsafe { save_tab(idx, false) })?;
+    check("save writes the file", std::fs::read_to_string(&file).is_ok_and(|s| s == changed))?;
+    check("a saved tab is clean", !get(|a| a.main_win.tabs.active().is_dirty()))?;
+
+    unsafe { set_entry_text(get(|a| a.main_win.find_entry), "ax") };
+    command("edit.findNext");
+    check("find selects the match", selected() == "ax")?;
+
+    command("edit.undo");
+    check("undo takes the typing back", text() == SRC)?;
+    command("edit.redo");
+    check("redo brings it again", text() == changed)?;
+
+    let zoom = || get(|a| a.main_win.settings.zoom_percent);
+    let before = zoom();
+    command("view.zoomIn");
+    check("zoom in", zoom() > before)?;
+    command("view.zoomReset");
+
+    let tabs = || get(|a| a.main_win.tabs.tabs.len());
+    let before = tabs();
+    command("tab.new");
+    check("new tab", tabs() == before + 1 && text() != changed)?;
+    open(&file);
+    unsafe { flush_gtk_events() };
+    check("an open file is shown again, not twice", tabs() == before + 1 && text() == changed)?;
+
+    command("build.compileAndEmulate");
+    check("emulate opens the emulator", unsafe { get(|a| a.emu_win.win.is_visible()) })
+}
+
+/// Handles everything GTK has to do right now and returns how long it took.
+fn settle(since: Instant) -> Duration {
+    unsafe {
+        while gtk_events_pending() != 0 {
+            gtk_main_iteration_do(GFALSE);
+        }
+    }
+    since.elapsed()
+}
+
+/// Prints how long opening and typing take with files of 10 000 and 100 000 lines.
+pub fn measure(dir: &Path) -> bool {
+    if !start() {
+        return false;
+    }
+    for lines in [1_000usize, 10_000, 100_000] {
+        // One instruction in eight lines, so the program fits in a segment.
+        let src: String = (0..lines)
+            .map(|i| if i % 8 == 0 { format!("    mov ax, {}   ; line {i}\n", i % 1000) } else { format!("; comment {i}\n") })
+            .collect();
+        let file = dir.join(format!("lines{lines}.asm"));
+        std::fs::write(&file, src).expect("test file");
+        let t = Instant::now();
+        open(&file);
+        let opened = settle(t);
+        unsafe { flush_gtk_events() };
+        let mut keys: Vec<Duration> = (0..20)
+            .map(|_| {
+                let t = Instant::now();
+                type_at_end("x");
+                settle(t)
+            })
+            .collect();
+        keys.sort();
+        // Long files are checked after a pause, outside the key presses above.
+        let t = Instant::now();
+        with_app_mut(|a| unsafe { crate::gui::frm_main::run_live_editor_check_app(a) });
+        let check = settle(t);
+        println!(
+            "{lines:>7} lines: open {opened:.0?}, key median {:.1?}, worst {:.1?}, full check {check:.1?}",
+            keys[10], keys[19]
+        );
+    }
+    true
+}

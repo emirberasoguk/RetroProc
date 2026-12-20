@@ -11,7 +11,7 @@ use crate::types::{
     ListingEntry, OutputFormat, RegisterState, SymbolEntry, VarFormatHint,
 };
 
-use self::encoder::{encode_instruction, is_register_name, EncodeOptions};
+use self::encoder::{encode_instruction, is_register_name, range_error, EncodeOptions};
 use self::expr::{evaluate_expression, ExprContext, ExprSymbolInfo, SymbolKind};
 use self::lexer::{
     is_ident_cont, is_ident_start, split_top_level_commas, strip_comments, tokenize, Token,
@@ -225,6 +225,13 @@ fn expand_dup_tokens(
             };
         }
         let val = expr_res.value;
+        // DB takes 0FFFFh as -1, unlike an instruction: the original does too.
+        let sign_extended = size == 1 && (0xff80..=0xffff).contains(&val);
+        if size <= 2 && !is_pass1 && !sign_extended {
+            if let Some(e) = range_error(val, size as u8, grp) {
+                return DupResult { bytes: Vec::new(), count: 0, error: Some(e) };
+            }
+        }
         for byte_idx in 0..(size as usize) {
             let b = if byte_idx < 8 {
                 ((val as u64 >> (byte_idx * 8)) & 0xff) as u8

@@ -262,5 +262,6 @@ fn main() {
     }
 
     // Default: Launch 100% Pure Native Rust GTK3+Cairo Win95 Multi-Window Desktop App (Zero Web!)
+    emu8086_core::log::start();
     run_native_gui();
 }

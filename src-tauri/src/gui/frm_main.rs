@@ -1310,7 +1310,7 @@ unsafe extern "C" fn on_load_disk_example(_w: *mut GtkWidget, data: gpointer) {
     }
 }
 
-unsafe extern "C" fn on_open_recent(_w: *mut GtkWidget, data: gpointer) {
+pub(crate) unsafe extern "C" fn on_open_recent(_w: *mut GtkWidget, data: gpointer) {
     let idx = data as usize;
     let mut target: Option<(String, *mut GtkWindow)> = None;
     with_app(|app| {
@@ -2090,8 +2090,36 @@ pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiAp
     crate::gui::ext::after_check(app, &src, &res);
 }
 
-unsafe fn run_live_editor_check(_buf: *mut GtkTextBuffer) {
-    with_app_mut(|app| run_live_editor_check_app(app));
+/// The live check goes over the whole text, so above this many lines it waits for a pause in typing.
+const LIVE_CHECK_DELAY_LINES: libc::c_int = 2000;
+const LIVE_CHECK_DELAY_MS: libc::c_uint = 300;
+
+thread_local! {
+    static LIVE_CHECK_TIMER: std::cell::Cell<libc::c_uint> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "C" fn on_live_check_timer(_data: gpointer) -> gboolean {
+    let mut ran = false;
+    with_app_mut(|app| {
+        ran = true;
+        LIVE_CHECK_TIMER.with(|t| t.set(0));
+        run_live_editor_check_app(app);
+    });
+    // The app is busy, for example behind a dialog: try again.
+    if ran { GFALSE } else { GTRUE }
+}
+
+unsafe fn run_live_editor_check(buf: *mut GtkTextBuffer) {
+    let timer = LIVE_CHECK_TIMER.with(|t| t.replace(0));
+    if timer != 0 {
+        g_source_remove(timer);
+    }
+    if gtk_text_buffer_get_line_count(buf) > LIVE_CHECK_DELAY_LINES {
+        let timer = g_timeout_add(LIVE_CHECK_DELAY_MS, on_live_check_timer, std::ptr::null_mut());
+        LIVE_CHECK_TIMER.with(|t| t.set(timer));
+    } else {
+        with_app_mut(|app| run_live_editor_check_app(app));
+    }
 }
 
 unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {
@@ -2718,7 +2746,7 @@ unsafe extern "C" fn on_rename_cancel(_w: *mut GtkWidget, _data: gpointer) {
     with_app(|app| app.main_win.rename_win.hide());
 }
 
-unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &str) -> bool {
+pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &str) -> bool {
     let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
     let src = get_text_view_text(app.main_win.editor_tv);
     let mark = gtk_text_buffer_get_insert(buf);
@@ -2992,11 +3020,51 @@ unsafe extern "C" fn on_editor_key_press(
     ev: *mut GdkEventKey,
     _data: gpointer,
 ) -> gboolean {
-    let kv = (*ev).keyval;
-    let st = (*ev).state;
     if crate::gui::ext::key_press(ev) {
         return GTRUE;
     }
+    run_shortcut((*ev).keyval, (*ev).state)
+}
+
+/// Gives the editor the keyboard and makes the shortcuts work in the whole main window.
+pub(crate) unsafe fn init_keyboard(w: &MainWindow) {
+    gtk_widget_grab_focus(w.editor_tv);
+    connect_signal(
+        w.win.window,
+        "key-press-event",
+        std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+            GCallback,
+        >(on_main_window_key_press),
+        std::ptr::null_mut(),
+    );
+}
+
+/// Shortcuts while the keyboard is outside the editor, for example on a toolbar button. Keys that
+/// type or move stay with the control, and so do Ctrl and Alt combinations in a text field.
+unsafe extern "C" fn on_main_window_key_press(
+    win: *mut GtkWidget,
+    ev: *mut GdkEventKey,
+    _data: gpointer,
+) -> gboolean {
+    let mut editor = std::ptr::null_mut();
+    with_app(|app| editor = app.main_win.editor_tv);
+    let focus = gtk_window_get_focus(win);
+    if focus == editor {
+        return GFALSE;
+    }
+    let (kv, st) = ((*ev).keyval, (*ev).state);
+    let function_key = (0xFFBE..=0xFFC9).contains(&kv);
+    let modifier = st & (1 << 2 | 1 << 3) != 0 || crate::platform::is_primary_mod(st);
+    let is_a = |ty| !focus.is_null() && g_type_check_instance_is_a(focus as _, ty) != GFALSE;
+    let in_text = is_a(gtk_entry_get_type()) || is_a(gtk_text_view_get_type());
+    if function_key || modifier && !in_text {
+        return run_shortcut(kv, st);
+    }
+    GFALSE
+}
+
+unsafe fn run_shortcut(kv: u32, st: u32) -> gboolean {
     if let Some(ks) = gdk_keyval_to_keystroke(kv, st) {
         let mut matched_cmd: Option<&'static str> = None;
         with_app(|app| {

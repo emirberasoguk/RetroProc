@@ -1,0 +1,97 @@
+{
+  "name": "emu8086-vscode",
+  "displayName": "emu8086 Assembly",
+  "description": "8086 assembly for emu8086: language server and debugger.",
+  "version": "0.1.0",
+  "publisher": "emirberasoguk",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/emirberasoguk/emu8086-native.git" },
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Programming Languages", "Debuggers"],
+  "main": "./extension.js",
+  "activationEvents": ["onDebugResolve:emu8086"],
+  "scripts": { "package": "vsce package" },
+  "dependencies": { "vscode-languageclient": "^9.0.1" },
+  "devDependencies": { "@vscode/vsce": "^3.0.0" },
+  "contributes": {
+    "languages": [
+      {
+        "id": "asm8086",
+        "aliases": ["8086 Assembly", "emu8086"],
+        "extensions": [".asm", ".inc"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "asm8086", "scopeName": "source.asm8086", "path": "./syntaxes/asm8086.tmLanguage.json" }
+    ],
+    "breakpoints": [{ "language": "asm8086" }],
+    "commands": [{ "command": "emu8086.restartServer", "title": "Restart Language Server", "category": "emu8086" }],
+    "configuration": {
+      "title": "emu8086",
+      "properties": {
+        "emu8086.lspPath": {
+          "type": "string",
+          "default": "emu8086-lsp",
+          "scope": "machine",
+          "description": "Language server: a name in PATH or a full path."
+        },
+        "emu8086.dapPath": {
+          "type": "string",
+          "default": "emu8086-dap",
+          "scope": "machine",
+          "description": "Debug adapter: a name in PATH or a full path."
+        },
+        "emu8086.locale": {
+          "type": "string",
+          "enum": ["en", "tr"],
+          "default": "en",
+          "description": "Language of help texts and messages."
+        }
+      }
+    },
+    "debuggers": [
+      {
+        "type": "emu8086",
+        "label": "emu8086",
+        "languages": ["asm8086"],
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": { "type": "string", "description": "Source file.", "default": "${file}" },
+              "args": { "type": "string", "description": "Command line of the program." },
+              "input": { "type": "string", "description": "Keys typed into the program." },
+              "cwd": { "type": "string", "description": "Folder that a relative program path starts from." },
+              "stopOnEntry": { "type": "boolean", "description": "Stop at the first instruction.", "default": true }
+            }
+          },
+          "attach": {
+            "properties": {
+              "port": {
+                "type": "number",
+                "description": "Port of `emu8086-dap --port <n> <file.asm>` on this computer.",
+                "default": 4711
+              },
+              "state": { "type": "string", "description": "State file saved by the emulator window; used without a port." },
+              "program": { "type": "string", "description": "Source file that belongs to the state file." }
+            }
+          }
+        },
+        "initialConfigurations": [
+          { "type": "emu8086", "request": "launch", "name": "Debug 8086 program", "program": "${file}" }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "emu8086: launch",
+            "body": { "type": "emu8086", "request": "launch", "name": "Debug 8086 program", "program": "^\"\\${file}\"" }
+          },
+          {
+            "label": "emu8086: attach",
+            "body": { "type": "emu8086", "request": "attach", "name": "Attach to emu8086-dap", "port": 4711 }
+          }
+        ]
+      }
+    ]
+  }
+}
