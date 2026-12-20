@@ -2219,6 +2219,17 @@ pub(crate) unsafe fn replace_text_command(app: &mut crate::gui::NativeGuiApp, ne
     lsp_notify_change(app);
 }
 
+/// Selects whole lines (1-based), so a command can run on the same lines again.
+pub(crate) unsafe fn select_lines(buf: *mut GtkTextBuffer, first: usize, last: usize) {
+    let (mut a, mut b) = (GtkTextIter::default(), GtkTextIter::default());
+    gtk_text_buffer_get_iter_at_line(buf, &mut a, first as libc::c_int - 1);
+    gtk_text_buffer_get_iter_at_line(buf, &mut b, last as libc::c_int - 1);
+    if gtk_text_iter_ends_line(&b) == GFALSE {
+        gtk_text_iter_forward_to_line_end(&mut b);
+    }
+    gtk_text_buffer_select_range(buf, &b, &a);
+}
+
 unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {
     with_app_mut(|app| {
         let syncing = app.main_win.editor_syncing || EDITOR_SYNCING_GUARD.with(|g| g.get());
@@ -2859,9 +2870,11 @@ pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, 
                 first = ed_ops::line_col_from_char_offset(&src, start).0;
             }
             let updated = ed_ops::toggle_comment_lines(&src, first, last);
-            app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
-            load_active_tab_into_view(app);
-            lsp_notify_change(app);
+            let selected = gtk_text_iter_get_offset(&b) > gtk_text_iter_get_offset(&a);
+            replace_text_command(app, &updated, off);
+            if selected {
+                select_lines(buf, first, last);
+            }
         }
         "edit.indentLines" | "edit.outdentLines" => {
             let (mut a, mut b) = (GtkTextIter::default(), GtkTextIter::default());

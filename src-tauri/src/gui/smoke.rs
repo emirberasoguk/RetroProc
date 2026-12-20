@@ -168,6 +168,14 @@ fn steps(dir: &Path) -> Result<(), String> {
     key(0xFF08, None);
     check("the name can be emptied", text() == NAMES.replace("topla", ""))?;
     check("Esc brings the old name back", key(0xFF1B, None) && text() == NAMES)?;
+    unsafe {
+        let buf = gtk_text_view_get_buffer(editor);
+        super::frm_main::select_lines(buf, 2, 3);
+    }
+    command("edit.toggleComment");
+    command("edit.toggleComment");
+    check("commenting twice keeps the lines", text() == NAMES)?;
+
     command("build.compileAndEmulate");
     check("emulate opens the emulator", unsafe { get(|a| a.emu_win.win.is_visible()) })
 }

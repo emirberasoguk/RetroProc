@@ -246,6 +246,9 @@ pub unsafe fn run(id: &str) -> bool {
             let last = emu8086_editor::ops::line_col_from_char_offset(&src, end).0;
             let new = editing::comment_lines(&src, first, last);
             crate::gui::frm_main::replace_text_command(app, &new, s);
+            if e > s {
+                crate::gui::frm_main::select_lines(gtk_text_view_get_buffer(app.main_win.editor_tv), first, last);
+            }
         }),
         "edit.upperCase" => transform_selection(Transform::Upper, false),
         "edit.lowerCase" => transform_selection(Transform::Lower, false),

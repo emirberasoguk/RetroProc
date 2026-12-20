@@ -364,6 +364,7 @@ extern "C" {
         start: *const GtkTextIter,
         end: *const GtkTextIter,
     );
+    pub fn gtk_text_iter_ends_line(iter: *const GtkTextIter) -> gboolean;
     pub fn gtk_text_iter_forward_to_line_end(iter: *mut GtkTextIter) -> gboolean;
     pub fn gtk_text_buffer_apply_tag_by_name(
         buf: *mut GtkTextBuffer,

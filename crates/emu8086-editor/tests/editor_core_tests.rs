@@ -135,6 +135,8 @@ fn ops_lines_brackets_regex_and_whole_word() {
     let cmt = toggle_comment_lines("mov ax, 1\nmov bx, 2", 1, 2);
     assert_eq!(cmt, "; mov ax, 1\n; mov bx, 2");
     assert_eq!(toggle_comment_lines(&cmt, 1, 2), "mov ax, 1\nmov bx, 2");
+    // Lines that are comments already do not get a second `;`.
+    assert_eq!(toggle_comment_lines("; note\nret\n  ;x", 1, 3), "; note\n; ret\n  ;x");
 
     assert_eq!(find_matching_bracket("mov ax, [bx+si]", 8), Some(14));
     assert_eq!(find_matching_bracket("mov ax, [bx+si]", 14), Some(8));

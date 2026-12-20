@@ -126,7 +126,7 @@ pub fn toggle_comment_lines(text: &str, start_line: usize, end_line: usize) -> S
                 let remove_len = if trimmed.starts_with("; ") { 2 } else { 1 };
                 line.drain(ws..ws + remove_len);
             }
-        } else if !line.trim().is_empty() {
+        } else if !line.trim().is_empty() && !line.trim_start().starts_with(';') {
             line.insert_str(0, "; ");
         }
     }

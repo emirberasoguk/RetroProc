@@ -236,11 +236,11 @@ pub fn transform(text: &str, t: Transform) -> String {
     }
 }
 
-/// Comments every line in `start_line..=end_line` (1-based) with `; `, also ones that already are.
+/// Comments every line in `start_line..=end_line` (1-based) with `; `, except ones that already are.
 pub fn comment_lines(text: &str, start_line: usize, end_line: usize) -> String {
     let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
     for (i, l) in lines.iter_mut().enumerate() {
-        if i + 1 >= start_line && i < end_line && !l.trim().is_empty() {
+        if i + 1 >= start_line && i < end_line && !l.trim().is_empty() && !l.trim_start().starts_with(';') {
             let ws = l.len() - l.trim_start().len();
             l.insert_str(ws, "; ");
         }
@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn block_comment_marks_every_line() {
-        assert_eq!(comment_lines("a\n  b\n; c\n\nd", 1, 3), "; a\n  ; b\n; ; c\n\nd");
+    fn block_comment_skips_commented_lines() {
+        assert_eq!(comment_lines("a\n  b\n; c\n\nd", 1, 3), "; a\n  ; b\n; c\n\nd");
     }
 }
