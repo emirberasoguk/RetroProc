@@ -136,31 +136,31 @@ Derste en çok kullanılan kısım. DAP ve Win95 pencereleri aynı CPU durumunu 
 
 ### Öğrenciye yardım
 
-- [ ] P1 · **Linter (öğrenci hataları):** Dengesiz PUSH/POP, eksik `RET`, boş `AH` ile `INT 21h` uyarıları
-- [ ] P1 · **Snippet'ler:** COM/EXE iskeleti, aygıt ve `emu8086.inc` snippet'leri
-- [ ] P1 · **Signature help / parameter hints:** Komutun operand ipuçları
-- [ ] P1 · **Inlay hints:** Onluk/hex karşılık, `INT 21h` işlev adı gibi satır içi bilgiler
-- [ ] P1 · **Include ve makro zekası:** Include dosyasını açma, makro açılımını görme
-- [ ] P1 · **Biçimlendirme:** Komut, operand ve yorum hizalama
+- [x] P1 · **Linter (öğrenci hataları):** Dengesiz PUSH/POP, eksik `RET`, boş `AH` ile `INT 21h` uyarıları
+- [x] P1 · **Snippet'ler:** COM/EXE iskeleti, aygıt ve `emu8086.inc` snippet'leri
+- [x] P1 · **Signature help / parameter hints:** Komutun operand ipuçları
+- [x] P1 · **Inlay hints:** Onluk/hex karşılık, `INT 21h` işlev adı gibi satır içi bilgiler
+- [x] P1 · **Include ve makro zekası:** Include dosyasını açma, makro açılımını görme
+- [x] P1 · **Biçimlendirme:** Komut, operand ve yorum hizalama
 
 ### Derleme görünümleri
 
-- [ ] P1 · **Derlenmiş bayt gutter'ı:** Her satırın adresi ve baytları
-- [ ] P1 · **Sembol tablosu paneli:** Sembol tablosu, Vars ile bağlantılı
-- [ ] P1 · **Listing/map görüntüleyici:** Kaynakla birlikte kayan listing
+- [x] P1 · **Derlenmiş bayt gutter'ı:** Her satırın adresi ve baytları
+- [x] P1 · **Sembol tablosu paneli:** Sembol tablosu, Vars ile bağlantılı
+- [x] P1 · **Listing/map görüntüleyici:** Kaynakla birlikte kayan listing
 
 ### Dışarıdan kullanım
 
-- [ ] P1 · **Eksik LSP yetenekleri:** LSP'ye biçimlendirme ve proje sembolleri
+- [x] P1 · **Eksik LSP yetenekleri:** LSP'ye biçimlendirme ve proje sembolleri
 - [~] P1 · **Editör dışı kullanım:** VS Code eklentisi
 
 ### Sağlamlık
 
-- [~] P0 · **Birim testleri:** Snippet dahil çekirdek testleri
+- [x] P0 · **Birim testleri:** Snippet dahil çekirdek testleri
 - [~] P0 · **GUI smoke:** Aç, kaydet, bul, geri al için GUI testi; eski `16_frmCodeHistory.png` de yenilenir
-- [ ] P1 · **Performans:** 10 bin ve 100 bin satır ölçümü
-- [ ] P1 · **Erişilebilirlik:** Odak halkası, klavyeyle tam kullanım, yüksek kontrast
-- [ ] P1 · **Log ve tanılama:** Log dosyası ve tanılama bilgisini kopyalama
+- [x] P1 · **Performans:** 10 bin ve 100 bin satır ölçümü
+- [x] P1 · **Erişilebilirlik:** Odak halkası, klavyeyle tam kullanım, yüksek kontrast
+- [x] P1 · **Log ve tanılama:** Log dosyası ve tanılama bilgisini kopyalama
 
 **Bitti sayılması için:** Linter'ın her kuralı için hatalı ve temiz birer örnek testte. GUI testi üç platformda koşuyor. Bu testler Aşama 5'in güvenlik ağı.
 
