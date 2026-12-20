@@ -44,6 +44,10 @@ name = "emu8086-native"
 path = "src/main.rs"
 required-features = ["gtk-gui"]
 
+[[test]]
+name = "gui_smoke"
+harness = false
+
 [dependencies]
 emu8086-editor = { path = "../crates/emu8086-editor" }
 libc = { version = "0.2", optional = true }

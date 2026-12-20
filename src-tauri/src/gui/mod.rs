@@ -22,6 +22,7 @@ pub mod help_tr;
 pub mod help_window;
 pub mod projects;
 pub mod session;
+pub mod smoke;
 pub mod history_window;
 pub mod nav_ext;
 pub mod tool_windows;

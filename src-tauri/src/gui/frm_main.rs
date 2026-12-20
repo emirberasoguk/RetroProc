@@ -1310,7 +1310,7 @@ unsafe extern "C" fn on_load_disk_example(_w: *mut GtkWidget, data: gpointer) {
     }
 }
 
-unsafe extern "C" fn on_open_recent(_w: *mut GtkWidget, data: gpointer) {
+pub(crate) unsafe extern "C" fn on_open_recent(_w: *mut GtkWidget, data: gpointer) {
     let idx = data as usize;
     let mut target: Option<(String, *mut GtkWindow)> = None;
     with_app(|app| {
@@ -2718,7 +2718,7 @@ unsafe extern "C" fn on_rename_cancel(_w: *mut GtkWidget, _data: gpointer) {
     with_app(|app| app.main_win.rename_win.hide());
 }
 
-unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &str) -> bool {
+pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &str) -> bool {
     let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
     let src = get_text_view_text(app.main_win.editor_tv);
     let mark = gtk_text_buffer_get_insert(buf);
