@@ -56,7 +56,14 @@ impl LineMap {
         let (cut, put) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
 
         // A moved or re-indented line is found by its text; equal lines keep their order.
-        let key = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        // The formatter changes spaces and case, and puts `start: mov ax, 5` on two lines.
+        let key = |s: &str| {
+            let text: String = s.split_whitespace().collect::<String>().to_lowercase();
+            match text.split_once(':') {
+                Some((label, rest)) if !rest.is_empty() && label.chars().all(crate::asm_scan::is_ident) => rest.into(),
+                _ => text,
+            }
+        };
         let mut places: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, line) in put.iter().enumerate().rev() {
             places.entry(key(line)).or_default().push(i);
@@ -249,6 +256,10 @@ mod tests {
     #[test]
     fn lines_follow_edits() {
         let s = Some;
+        // The formatter, and Undo after it.
+        let (messy, tidy) = ("\na: MOV ax,[ bx ]\nret\nb proc", "a:\n    mov     ax, [bx]\n    ret\n\nb proc");
+        assert_eq!(moved(messy, tidy)[1..], [s(2), s(3), s(5)]);
+        assert_eq!(moved(tidy, messy)[1..3], [s(2), s(3)]);
         // Enter at the start, in the middle and at the end of line 2.
         assert_eq!(moved("a\nmov ax\nc", "a\n\nmov ax\nc"), [s(1), s(3), s(4)]);
         assert_eq!(moved("a\nmov ax\nc", "a\nmov\n ax\nc"), [s(1), s(2), s(4)]);

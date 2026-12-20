@@ -1,6 +1,7 @@
 //! Search, navigation and the LSP features of the editor.
 //! The functions here are called from `gui/ext.rs`; the features live in the `nav_*` modules.
 
+use crate::gui::debug_list::LineMap;
 use crate::gui::ext::{Cmd, Toggle};
 use crate::gui::gtk_ffi::*;
 use crate::gui::nav_gtk::*;
@@ -212,11 +213,11 @@ unsafe fn note_text(app: &mut NativeGuiApp) {
             st.acts.hover.clear();
             st.history.edited(&key, edit);
             st.acts.problems.retain_mut(|p| edit.map(p.line).map(|l| p.line = l).is_some());
-            if let Some(b) = st.bookmarks.get_mut(&key) {
-                *b = b.iter().filter_map(|l| edit.map(*l)).collect();
-            }
-            if let Some(f) = st.folds.get_mut(&key) {
-                *f = f.iter().filter_map(|l| edit.map(*l)).collect();
+            for marks in [&mut st.bookmarks, &mut st.folds] {
+                if let Some(lines) = marks.get_mut(&key).filter(|l| !l.is_empty()) {
+                    let map = LineMap::new(old, &text);
+                    *lines = lines.iter().filter_map(|l| Some(map.get(l + 1)? - 1)).collect();
+                }
             }
             st.find_range = st.find_range.and_then(|r| shift_range(old, &text, r));
         }
