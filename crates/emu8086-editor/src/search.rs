@@ -1,6 +1,8 @@
 //! Searching and planned replacing in one text, and searching in the files of a folder.
 
-use regex::{Regex, RegexBuilder};
+use regex::RegexBuilder;
+
+pub use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 

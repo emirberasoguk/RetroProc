@@ -46,7 +46,7 @@ pub fn is_ident(c: char) -> bool {
 }
 
 /// Words of a line as (start, end) character columns, without those in comments and strings.
-fn words(chars: &[char]) -> Vec<(usize, usize)> {
+pub fn words(chars: &[char]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
