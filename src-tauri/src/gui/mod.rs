@@ -37,6 +37,7 @@ pub mod nav_gutter;
 pub mod nav_list;
 pub mod nav_lsp;
 pub mod nav_panels;
+pub mod nav_rename;
 pub mod nav_search;
 pub mod tool_windows;
 pub mod vars_model;

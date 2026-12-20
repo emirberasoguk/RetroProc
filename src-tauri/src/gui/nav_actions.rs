@@ -8,7 +8,7 @@ use crate::gui::nav_ext::{self, key_of, title_of};
 use crate::gui::nav_gtk::*;
 use crate::gui::nav_list::{Mark, Row};
 use crate::gui::nav_lsp::{self, Want};
-use crate::gui::nav_panels::{self, Change};
+use crate::gui::nav_panels;
 use crate::gui::{with_app_mut, NativeGuiApp};
 use crate::types::AssemblerResult;
 use emu8086_editor::lsp_client::{char_to_utf16, uri_to_path, utf16_to_char};
@@ -92,7 +92,6 @@ pub unsafe fn answered(want: Want, res: Option<Value>) {
         }
         Want::Definition { word } => definition_answered(&word, res),
         Want::References { word } => with_app_mut(|app| references_answered(app, &word, res)),
-        Want::Rename { word, new } => with_app_mut(|app| rename_answered(app, &word, &new, res)),
         Want::CodeAction => with_app_mut(|app| fixes_answered(app, res)),
     }
 }
@@ -517,40 +516,6 @@ fn parse_edits(v: &Value, uri: &str, text: &str) -> Vec<Edit> {
         .collect();
     out.sort_by_key(|e| e.start);
     out
-}
-
-/// Starts a rename of the word at the cursor; an error is a message for the user.
-pub unsafe fn rename(app: &mut NativeGuiApp, new: &str) -> Result<(), &'static str> {
-    let Some(word) = cursor_word(app) else { return Err("Put the cursor on a name first") };
-    if !new.starts_with(asm_scan::is_ident_start) || !new.chars().all(asm_scan::is_ident) {
-        return Err("A name starts with a letter or _ and holds only letters, digits and _ . @ $");
-    }
-    if frm_main::highlighted_words().any(|w| w.eq_ignore_ascii_case(new)) {
-        return Err("That name is an instruction, a register or a directive");
-    }
-    if new == word {
-        return Ok(());
-    }
-    let text = app.main_win.tabs.active().text();
-    let mut params = nav_lsp::position(app, &text, cursor_offset(app));
-    params["newName"] = json!(new);
-    ask(app, Want::Rename { word, new: new.to_string() }, "textDocument/rename", params);
-    Ok(())
-}
-
-unsafe fn rename_answered(app: &mut NativeGuiApp, word: &str, new: &str, res: Option<Value>) {
-    let text = app.main_win.tabs.active().text();
-    let mut edits = res.map(|v| parse_edits(&v, &nav_lsp::doc_uri(app), &text)).unwrap_or_default();
-    if edits.is_empty() {
-        edits = asm_scan::occurrences(&text, word)
-            .iter()
-            .map(|(l, a, b)| Edit { start: offset_of(&text, *l, *a), end: offset_of(&text, *l, *b), text: new.into() })
-            .collect();
-    }
-    let taken = !new.eq_ignore_ascii_case(word) && !asm_scan::occurrences(&text, new).is_empty();
-    let note = if taken { crate::i18n::tf("Careful: \"{}\" is already used in this file.", &[new]) } else { String::new() };
-    let title = crate::i18n::tf("Rename {} to {}", &[word, new]);
-    nav_panels::show_preview(app, Change { title, note, text, edits });
 }
 
 pub unsafe fn code_actions(app: &mut NativeGuiApp) {

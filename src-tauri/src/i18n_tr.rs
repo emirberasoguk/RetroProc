@@ -150,8 +150,6 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Line #:", "Satır no:"),
     ("Type command or symbol...", "Komut veya simge yazın..."),
     ("LSP Completion", "LSP Tamamlama"),
-    ("Rename", "Yeniden Adlandır"),
-    ("New symbol name:", "Yeni simge adı:"),
     // ---- Command palette titles ----
     ("File: New (Choose Template)", "Dosya: Yeni (Şablon Seç)"),
     ("File: Open...", "Dosya: Aç..."),

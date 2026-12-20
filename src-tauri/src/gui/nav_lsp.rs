@@ -25,7 +25,6 @@ pub enum Want {
     Semantic,
     Definition { word: String },
     References { word: String },
-    Rename { word: String, new: String },
     CodeAction,
 }
 

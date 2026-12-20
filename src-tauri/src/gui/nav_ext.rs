@@ -6,7 +6,7 @@ use crate::gui::gtk_ffi::*;
 use crate::gui::nav_gtk::*;
 use crate::gui::nav_list::{Mark, Row};
 use crate::gui::win95_theme::Win95Window;
-use crate::gui::{nav_actions, nav_complete, nav_gutter, nav_lsp, nav_panels, nav_search, with_app_mut, NativeGuiApp};
+use crate::gui::{nav_actions, nav_complete, nav_gutter, nav_lsp, nav_panels, nav_rename, nav_search, with_app_mut, NativeGuiApp};
 use crate::types::AssemblerResult;
 use emu8086_editor::nav::{LineEdit, Loc, NavHistory};
 use emu8086_editor::tabs::EditorTab;
@@ -55,6 +55,7 @@ pub struct State {
     pub gutter: nav_gutter::State,
     pub panels: Option<nav_panels::Panels>,
     pub search: Option<nav_search::Search>,
+    pub names: nav_rename::State,
     pub history: NavHistory,
     /// 0-based lines by file key (see `key_of`)
     pub bookmarks: BTreeMap<String, BTreeSet<usize>>,
@@ -118,7 +119,10 @@ pub unsafe fn init(app: &mut NativeGuiApp) {
 
 /// Ctrl+click goes to the definition.
 unsafe extern "C" fn on_editor_press(tv: *mut GtkWidget, ev: *mut GdkEventButton, _d: gpointer) -> gboolean {
-    with_app_mut(|app| nav_complete::hide(app));
+    with_app_mut(|app| {
+        nav_complete::hide(app);
+        nav_rename::leave(app);
+    });
     if (*ev).button != 1 || (*ev).event_type != GDK_BUTTON_PRESS || (*ev).state & CTRL == 0 {
         return GFALSE;
     }
@@ -155,6 +159,9 @@ pub unsafe fn run(id: &str) -> bool {
 }
 
 pub unsafe fn key_press(ev: *mut GdkEventKey) -> bool {
+    if nav_rename::key_press(ev) {
+        return true;
+    }
     if nav_complete::key_press((*ev).keyval, (*ev).state) {
         return true;
     }
@@ -272,6 +279,7 @@ pub unsafe fn after_check(app: &mut NativeGuiApp, _src: &str, _asm: &AssemblerRe
     note_text(app);
     nav_actions::collect_problems(app, true);
     nav_actions::request_colours(app);
+    nav_rename::after_check(app);
     nav_gutter::apply(app);
     nav_gutter::refresh(app);
     nav_panels::refresh(app);

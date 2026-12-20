@@ -58,6 +58,15 @@ fn type_at_end(s: &str) {
     }
 }
 
+fn put_cursor(offset: usize) {
+    unsafe {
+        let buf = gtk_text_view_get_buffer(get(|a| a.main_win.editor_tv));
+        let mut it = GtkTextIter::default();
+        gtk_text_buffer_get_iter_at_offset(buf, &mut it, offset as libc::c_int);
+        gtk_text_buffer_select_range(buf, &it, &it);
+    }
+}
+
 fn selected() -> String {
     unsafe {
         let buf = gtk_text_view_get_buffer(get(|a| a.main_win.editor_tv));
@@ -141,6 +150,24 @@ fn steps(dir: &Path) -> Result<(), String> {
     check("undo takes the reload back", text() == outside)?;
     command("edit.redo");
 
+    const NAMES: &str = "org 100h\ncall topla\njmp son\ntopla proc\nret\ntopla endp\nson: ret\n";
+    std::fs::write(&file, NAMES).map_err(|e| e.to_string())?;
+    open(&file);
+    unsafe { flush_gtk_events() };
+    put_cursor(NAMES.find("topla").unwrap_or(0) + 2);
+    command("lsp.rename");
+    let key = |kv: u32, c: Option<char>| unsafe { super::nav_rename::press(kv, false, false, c) };
+    for c in "ekle".chars() {
+        key(c as u32, Some(c));
+    }
+    check("F2 renames every use while typing", text() == NAMES.replace("topla", "ekle"))?;
+    check("Enter ends the rename", key(0xFF0D, None) && !key('x' as u32, Some('x')))?;
+    command("edit.undo");
+    check("one undo takes the rename back", text() == NAMES)?;
+    command("lsp.rename");
+    key(0xFF08, None);
+    check("the name can be emptied", text() == NAMES.replace("topla", ""))?;
+    check("Esc brings the old name back", key(0xFF1B, None) && text() == NAMES)?;
     command("build.compileAndEmulate");
     check("emulate opens the emulator", unsafe { get(|a| a.emu_win.win.is_visible()) })
 }

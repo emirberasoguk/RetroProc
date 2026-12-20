@@ -71,7 +71,10 @@ pub unsafe fn init(app: &mut NativeGuiApp) {
 }
 
 unsafe extern "C" fn on_focus_out(_w: *mut GtkWidget, _ev: *mut GdkEventKey, _d: gpointer) -> gboolean {
-    with_app_mut(|app| hide(app));
+    with_app_mut(|app| {
+        hide(app);
+        crate::gui::nav_rename::leave(app);
+    });
     GFALSE
 }
 

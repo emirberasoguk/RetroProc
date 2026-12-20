@@ -87,8 +87,6 @@ pub struct MainWindow {
     pub palette_entry: *mut GtkWidget,
     pub palette_list_box: *mut GtkWidget,
     pub palette_items: Vec<(String, String)>,
-    pub rename_win: Win95Window,
-    pub rename_entry: *mut GtkWidget,
     pub editing_tab_idx: Option<usize>,
     pub editing_tab_entry: *mut GtkWidget,
     pub last_tab_click: Option<(usize, u32)>,
@@ -495,46 +493,6 @@ impl MainWindow {
             std::ptr::null_mut(),
         );
 
-        // 11. LSP Rename Symbol Popup
-        let rename_win =
-            Win95Window::new("rename_symbol", "Rename Symbol (F2)", 320, 120, false, None);
-        let rg = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-        gtk_container_set_border_width(rg, 8);
-        let rename_entry = gtk_entry_new();
-        let rbtn_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-        let btn_rename_ok = new_button("Rename");
-        let btn_rename_cancel = new_button("Cancel");
-        gtk_box_pack_end(rbtn_row, btn_rename_cancel, GFALSE, GFALSE, 2);
-        gtk_box_pack_end(rbtn_row, btn_rename_ok, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(rg, new_label("New symbol name:"), GFALSE, GFALSE, 2);
-        gtk_box_pack_start(rg, rename_entry, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(rg, rbtn_row, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(rename_win.content_box, rg, GTRUE, GTRUE, 0);
-        connect_signal(
-            btn_rename_ok,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_rename_ok,
-            ),
-            std::ptr::null_mut(),
-        );
-        connect_signal(
-            rename_entry,
-            "activate",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_rename_ok,
-            ),
-            std::ptr::null_mut(),
-        );
-        connect_signal(
-            btn_rename_cancel,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_rename_cancel,
-            ),
-            std::ptr::null_mut(),
-        );
-
         let zoom_css_provider = gtk_css_provider_new();
         let screen = gdk_screen_get_default();
         if !screen.is_null() {
@@ -570,8 +528,6 @@ impl MainWindow {
             palette_entry,
             palette_list_box,
             palette_items: Vec::new(),
-            rename_win,
-            rename_entry,
             editing_tab_idx: None,
             editing_tab_entry: std::ptr::null_mut(),
             last_tab_click: None,
@@ -1819,6 +1775,13 @@ unsafe fn init_syntax_tags(buf: *mut GtkTextBuffer) {
             std::ptr::null::<libc::c_char>(),
         );
     }
+    gtk_text_buffer_create_tag(
+        buf,
+        cstr(crate::gui::nav_rename::TAG).as_ptr(),
+        cstr("background").as_ptr(),
+        cstr(crate::gui::nav_rename::COLOUR).as_ptr(),
+        std::ptr::null::<libc::c_char>(),
+    );
     // Currently executing line while the emulator runs (same yellow as the Source window)
     let cname = cstr("exec_line");
     let c_pbg = cstr("paragraph-background");
@@ -2828,26 +2791,6 @@ unsafe extern "C" fn on_tab_inline_rename_key(
     GFALSE
 }
 
-unsafe extern "C" fn on_rename_ok(_w: *mut GtkWidget, _data: gpointer) {
-    let mut result = Ok(());
-    let mut window = std::ptr::null_mut();
-    with_app_mut(|app| {
-        window = app.main_win.rename_win.window;
-        let new_name = get_entry_text(app.main_win.rename_entry).trim().to_string();
-        result = crate::gui::nav_actions::rename(app, &new_name);
-        if result.is_ok() {
-            app.main_win.rename_win.hide();
-        }
-    });
-    if let Err(e) = result {
-        crate::gui::win95_dialogs::show_error_dialog(window, "Rename Symbol", e);
-    }
-}
-
-unsafe extern "C" fn on_rename_cancel(_w: *mut GtkWidget, _data: gpointer) {
-    with_app(|app| app.main_win.rename_win.hide());
-}
-
 pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &str) -> bool {
     let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
     let src = get_text_view_text(app.main_win.editor_tv);
@@ -3002,14 +2945,7 @@ pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, 
         }
         "lsp.completion" => crate::gui::nav_complete::trigger(app),
         "lsp.gotoDefinition" => crate::gui::nav_actions::definition(app),
-        "lsp.rename" => {
-            let w = word_at_cursor(&src, off);
-            if !w.is_empty() {
-                set_entry_text(app.main_win.rename_entry, &w);
-                app.main_win.rename_win.present();
-                gtk_widget_grab_focus(app.main_win.rename_entry);
-            }
-        }
+        "lsp.rename" => crate::gui::nav_rename::start(app),
         "build.compileAndEmulate" | "debug.continue" => {
             app.compile_current(true);
         }

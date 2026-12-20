@@ -71,6 +71,11 @@ impl EditorTab {
         }
     }
 
+    /// Like an editor command, but part of the undo step before it.
+    pub fn amend_text_replace(&mut self, new_text: &str, cursor_after: usize) {
+        self.replace(new_text, cursor_after, EditSource::Command, Some(Duration::MAX));
+    }
+
     /// `group`: join the last undo step when it is at most this old.
     fn replace(&mut self, new_text: &str, cursor_after: usize, source: EditSource, group: Option<Duration>) {
         // A saved step stays as it was saved, or the tab would look saved with new text in it.

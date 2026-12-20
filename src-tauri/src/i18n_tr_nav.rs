@@ -67,7 +67,10 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Only the first changes are listed.", "Yalnız ilk değişiklikler listelendi."),
     ("The text changed since this preview. Start the change again.", "Önizlemeden sonra metin değişti. İşlemi yeniden başlatın."),
     ("{} changes made; Ctrl+Z takes them back", "{} değişiklik yapıldı; Ctrl+Z geri alır"),
-    ("Rename {} to {}", "{} yerine {} adı"),
+    (
+        "Renaming {} uses of \"{}\": Enter accepts, Esc cancels",
+        "{} yerde \"{}\" yeniden adlandırılıyor: Enter kabul eder, Esc vazgeçer",
+    ),
     ("Replace \"{}\" with \"{}\"", "\"{}\" yerine \"{}\""),
     ("Careful: \"{}\" is already used in this file.", "Dikkat: \"{}\" bu dosyada zaten kullanılıyor."),
     // ---- Find ----
