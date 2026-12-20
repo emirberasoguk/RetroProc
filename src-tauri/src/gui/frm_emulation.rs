@@ -1293,8 +1293,8 @@ unsafe extern "C" fn on_emu_key_press(
             on_emu_step_back(std::ptr::null_mut(), std::ptr::null_mut()); // F6
             GTRUE
         }
-        0xFFC4 => {
-            on_emu_step_over(std::ptr::null_mut(), std::ptr::null_mut()); // F7
+        0xFFC4 | 0xFFC7 => {
+            on_emu_step_over(std::ptr::null_mut(), std::ptr::null_mut()); // F7, and F10 as in the editor
             GTRUE
         }
         0xFFC5 if shift => {
