@@ -185,6 +185,7 @@ pub unsafe fn tab_shown(app: &mut NativeGuiApp) {
     nav_ext::tab_shown(app);
     debug_ext::tab_shown(app);
     asm_ext::tab_shown(app);
+    crate::gui::disk_watch::queue_check();
 }
 
 /// The CPU state may have changed (step, run tick, compile, reset).

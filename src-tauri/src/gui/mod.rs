@@ -12,6 +12,7 @@ pub mod cp437_font;
 pub mod debug_ext;
 pub mod debug_list;
 pub mod device_windows;
+pub mod disk_watch;
 pub mod edit_ext;
 pub mod edit_gtk;
 pub mod edit_keys;

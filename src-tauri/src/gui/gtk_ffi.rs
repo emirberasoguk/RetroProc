@@ -520,6 +520,7 @@ extern "C" {
         function: unsafe extern "C" fn(gpointer) -> gboolean,
         data: gpointer,
     ) -> c_uint;
+    pub fn gtk_grab_get_current() -> *mut GtkWidget;
     pub fn g_idle_add(
         function: unsafe extern "C" fn(gpointer) -> gboolean,
         data: gpointer,

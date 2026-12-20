@@ -84,6 +84,13 @@ pub static TABLE: &[(&str, &str)] = &[
         "{} was changed by another program since it was opened or saved.",
         "{} açıldıktan ya da kaydedildikten sonra başka bir program tarafından değiştirildi.",
     ),
+    ("Reload", "Yeniden Yükle"),
+    ("Keep Mine", "Benimkini Koru"),
+    ("{} was changed by another program.\n\nReload it?", "{} başka bir program tarafından değiştirildi.\n\nYeniden yüklensin mi?"),
+    (
+        "{} was changed by another program.\n\nReload it? Your unsaved changes are replaced; Undo brings them back.",
+        "{} başka bir program tarafından değiştirildi.\n\nYeniden yüklensin mi? Kaydedilmemiş değişiklikleriniz gider; Geri Al ile dönerler.",
+    ),
     ("{} cannot store these characters: {}", "{} şu karakterleri saklayamaz: {}"),
     ("Save as UTF-8", "UTF-8 olarak kaydet"),
     ("Replace with ?", "? ile değiştir"),

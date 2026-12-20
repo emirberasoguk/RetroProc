@@ -130,6 +130,17 @@ fn steps(dir: &Path) -> Result<(), String> {
     let clean = !get(|a| a.main_win.tabs.active().is_dirty());
     check("opening an open file again shows what changed on disk", text() == outside && clean)?;
 
+    std::fs::write(&file, &changed).map_err(|e| e.to_string())?;
+    let path = file.to_string_lossy().into_owned();
+    check("a change on disk is noticed", super::disk_watch::changed_tab().is_some())?;
+    super::disk_watch::mark_asked(&path);
+    check("the same change is asked about once", super::disk_watch::changed_tab().is_none())?;
+    unsafe { super::disk_watch::reload(&path) };
+    check("reload shows the file", text() == changed && !get(|a| a.main_win.tabs.active().is_dirty()))?;
+    command("edit.undo");
+    check("undo takes the reload back", text() == outside)?;
+    command("edit.redo");
+
     command("build.compileAndEmulate");
     check("emulate opens the emulator", unsafe { get(|a| a.emu_win.win.is_visible()) })
 }

@@ -1399,6 +1399,7 @@ pub(crate) unsafe fn save_tab(idx: usize, save_as: bool) -> bool {
     if reuse_path.as_deref() == Some(path.as_str())
         && meta.external_change(std::path::Path::new(&path)) == ExternalChange::Modified
     {
+        crate::gui::disk_watch::mark_asked(&path);
         match ask_dialog(
             parent,
             "emu8086",
@@ -3096,6 +3097,15 @@ pub(crate) unsafe fn init_keyboard(w: &MainWindow) {
             unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
             GCallback,
         >(on_main_window_key_press),
+        std::ptr::null_mut(),
+    );
+    connect_signal(
+        w.win.window,
+        "focus-in-event",
+        std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkWidget, *mut libc::c_void, gpointer) -> gboolean,
+            GCallback,
+        >(crate::gui::disk_watch::on_focus_in),
         std::ptr::null_mut(),
     );
 }
