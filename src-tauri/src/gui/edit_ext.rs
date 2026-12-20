@@ -69,6 +69,19 @@ pub fn on(mw: &MainWindow, key: &str) -> bool {
 
 pub unsafe fn init(app: &mut NativeGuiApp) {
     install_overlay(app.main_win.editor_tv);
+    let tv = app.main_win.editor_tv;
+    connect_signal(
+        tv,
+        "paste-clipboard",
+        std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(on_paste_clipboard),
+        std::ptr::null_mut(),
+    );
+    connect_signal(
+        tv,
+        "button-release-event",
+        std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, *mut libc::c_void, gpointer) -> gboolean, GCallback>(on_middle_click),
+        std::ptr::null_mut(),
+    );
     apply_view(&app.main_win);
     apply_keymap(app);
 }
@@ -518,9 +531,6 @@ pub unsafe fn key_press(ev: *mut GdkEventKey) -> bool {
     let alt = st & GDK_ALT != 0;
     // AltGr is Ctrl+Alt on Windows and Mod5 on X11: both type a character.
     let altgr = ctrl && alt || st & GDK_MOD5 != 0;
-    if (kv == b'v' as u32 || kv == b'V' as u32) && ctrl && !alt || kv == 0xFF63 && st & 1 != 0 {
-        return !confirm_paste();
-    }
     if ctrl && !altgr || alt && !altgr {
         return false;
     }
@@ -589,7 +599,7 @@ unsafe fn apply_edit(e: &Edit) {
 }
 
 /// Asks before a very large paste. True = go ahead.
-unsafe fn confirm_paste() -> bool {
+unsafe fn confirm_paste(selection: &str) -> bool {
     let mut limit_kb = 0;
     let mut parent = std::ptr::null_mut();
     with_app(|app| {
@@ -601,7 +611,7 @@ unsafe fn confirm_paste() -> bool {
     if limit_kb == 0 {
         return true;
     }
-    let Some(text) = clipboard_text() else { return true };
+    let Some(text) = clipboard_text(selection) else { return true };
     if text.len() as u64 <= limit_kb as u64 * 1024 {
         return true;
     }
@@ -611,6 +621,22 @@ unsafe fn confirm_paste() -> bool {
         &format!("Paste {} KiB of text?", text.len() / 1024),
         &[("Paste", 1), ("Cancel", GTK_RESPONSE_CANCEL)],
     ) == 1
+}
+
+/// Ctrl+V, the context menu and Shift+Insert.
+unsafe extern "C" fn on_paste_clipboard(tv: *mut GtkWidget, _d: gpointer) {
+    if !confirm_paste("CLIPBOARD") {
+        g_signal_stop_emission_by_name(tv, cstr("paste-clipboard").as_ptr());
+    }
+}
+
+/// Middle click pastes the primary selection without the paste-clipboard signal.
+unsafe extern "C" fn on_middle_click(_tv: *mut GtkWidget, ev: *mut libc::c_void, _d: gpointer) -> gboolean {
+    let button = (*(ev as *const GdkEventButton)).button;
+    if button == 2 && !confirm_paste("PRIMARY") {
+        return GTRUE;
+    }
+    GFALSE
 }
 
 unsafe extern "C" fn on_status_idle(_d: gpointer) -> gboolean {

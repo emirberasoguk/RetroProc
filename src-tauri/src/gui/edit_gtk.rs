@@ -65,6 +65,7 @@ extern "C" {
 #[link(name = "gobject-2.0")]
 extern "C" {
     pub fn g_object_unref(o: *mut libc::c_void);
+    pub fn g_signal_stop_emission_by_name(o: *mut libc::c_void, name: *const c_char);
 }
 
 #[link(name = "pango-1.0")]
@@ -81,8 +82,8 @@ pub unsafe fn set_line_spacing(tv: *mut GtkWidget, px: i32) {
 }
 
 /// Text on the clipboard, if any.
-pub unsafe fn clipboard_text() -> Option<String> {
-    let clip = gtk_clipboard_get(gdk_atom_intern(cstr("CLIPBOARD").as_ptr(), GFALSE));
+pub unsafe fn clipboard_text(selection: &str) -> Option<String> {
+    let clip = gtk_clipboard_get(gdk_atom_intern(cstr(selection).as_ptr(), GFALSE));
     let p = gtk_clipboard_wait_for_text(clip);
     if p.is_null() {
         return None;
