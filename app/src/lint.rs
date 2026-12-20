@@ -1428,7 +1428,7 @@ mod tests {
     fn messages_have_a_turkish_translation() {
         for (_, _, bad, _) in RULES {
             for l in lint(bad, &crate::assembler::assemble(bad)) {
-                assert!(crate::i18n_tr_asm::TABLE.iter().any(|(en, _)| *en == l.key), "{}", l.key);
+                assert!(crate::i18n::tr_asm::TABLE.iter().any(|(en, _)| *en == l.key), "{}", l.key);
             }
         }
     }

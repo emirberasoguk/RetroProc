@@ -47,7 +47,7 @@ extern "C" {
     fn dialog_run_raw(dialog: *mut c_void) -> c_int;
 }
 
-/// Texts GTK writes itself. They are not in `i18n_tr::TABLE` because they are matched against every
+/// Texts GTK writes itself. They are not in `i18n::tr::TABLE` because they are matched against every
 /// label of a dialog, folder names included, so the list is kept to GTK's own words.
 const STOCK_TR: &[(&str, &str)] = &[
     ("Cut", "Kes"),

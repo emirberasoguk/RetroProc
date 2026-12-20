@@ -390,7 +390,7 @@ mod tests {
                 "{}",
                 s.prefix
             );
-            assert!(crate::i18n_tr_asm::TABLE.iter().any(|(en, _)| *en == s.title), "{}", s.title);
+            assert!(crate::i18n::tr_asm::TABLE.iter().any(|(en, _)| *en == s.title), "{}", s.title);
         }
         assert_eq!(matching("FORC").map(|s| s.prefix).collect::<Vec<_>>(), ["forcx", "forcx2"]);
         assert_eq!(matching("").count(), 0);

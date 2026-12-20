@@ -7,7 +7,7 @@ Put them in `PATH`, or set `emu8086.lspPath` and `emu8086.dapPath`.
 ## Install
 
 ```bash
-cd packaging/emu8086-vscode
+cd packaging/vscode
 npm install
 npx vsce package
 code --install-extension emu8086-vscode-*.vsix

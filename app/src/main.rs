@@ -45,7 +45,7 @@ fn main() {
         let out_dir = args
             .get(1)
             .cloned()
-            .unwrap_or_else(|| "screenshots/native_win95".into());
+            .unwrap_or_else(|| "docs/screenshots/native_win95".into());
         match run_screenshot_verification(Path::new(&out_dir)) {
             Ok(files) => {
                 println!(

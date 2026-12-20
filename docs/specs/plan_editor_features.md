@@ -13,23 +13,23 @@
 
 | Alan | Bugünkü durum | Eksik / not |
 | :--- | :--- | :--- |
-| Editör bileşeni | `GtkTextView` ve satır numarası kenarı ([frm_main.rs](../src-tauri/src/gui/frm_main.rs)); metin ve komut mantığı [`crates/emu8086-editor`](../crates/emu8086-editor/src/lib.rs) içinde | Split, folding yok. Çoklu imleç, blok seçim ve minimap `main` için kapsam dışı (bkz. §9). |
+| Editör bileşeni | `GtkTextView` ve satır numarası kenarı ([frm_main.rs](../../app/src/gui/frm_main.rs)); metin ve komut mantığı [`crates/editor`](../../crates/editor/src/lib.rs) içinde | Split, folding yok. Çoklu imleç, blok seçim ve minimap `main` için kapsam dışı (bkz. §9). |
 | Sekmeler | Yeni, kapat, değiştir (`Ctrl+Tab`), yerinde yeniden adlandırma, değişiklik işareti (`*`) | Sürükleyip sıralama ve pin yok. |
-| Undo/redo | Sekme başına undo ağacı, 500 ms gruplama ([history.rs](../crates/emu8086-editor/src/history.rs)) | Geri alınacak adım yokken menü pasifleşmiyor. |
-| Kod geçmişi | `F4`: canlı izleme, oynatma, yapıştırma işaretleri, JSON çıktısı ([recording.rs](../crates/emu8086-editor/src/recording.rs)) | Dosya başına kalıcı (son 50 dosya); JSON geri açılabiliyor. |
-| Bul/değiştir | Regex, büyük/küçük harf, tam kelime ([ops.rs](../crates/emu8086-editor/src/ops.rs)) | Seçim içinde arama, önizleme, dosyalarda arama yok. |
+| Undo/redo | Sekme başına undo ağacı, 500 ms gruplama ([history.rs](../../crates/editor/src/history.rs)) | Geri alınacak adım yokken menü pasifleşmiyor. |
+| Kod geçmişi | `F4`: canlı izleme, oynatma, yapıştırma işaretleri, JSON çıktısı ([recording.rs](../../crates/editor/src/recording.rs)) | Dosya başına kalıcı (son 50 dosya); JSON geri açılabiliyor. |
+| Bul/değiştir | Regex, büyük/küçük harf, tam kelime ([ops.rs](../../crates/editor/src/ops.rs)) | Seçim içinde arama, önizleme, dosyalarda arama yok. |
 | Gezinme | `Ctrl+G`, `F12`, outline (`Ctrl+Shift+O`), komut paleti (`Ctrl+Shift+P`) | Referanslar, geri/ileri geçmişi, quick open yok. |
 | Görünüm | Zoom %50–300, kelime kaydırma (`Alt+Z`), sözdizimi renkleri | Font ailesi, satır aralığı ve tema seçimi yok. |
-| Klavye | Merkezi komut kaydı ve keymap ([commands.rs](../crates/emu8086-editor/src/commands.rs)) | Kısayol düzenleyici yok. |
-| LSP | `emu8086-lsp` süreci başlatılıyor: tamamlama, tanıma git, yeniden adlandırma ([lsp_client.rs](../crates/emu8086-editor/src/lsp_client.rs)) | Hover, referanslar, semantik renkler, inlay hints, code actions arayüze bağlı değil. |
-| DAP | `emu8086-dap` (stdio): launch, satır breakpoint'i, step/stepBack, variables, bellek, disassemble ([server.rs](../crates/emu8086-dap/src/server.rs)) | Attach, TCP, step out, koşullu breakpoint yok. |
+| Klavye | Merkezi komut kaydı ve keymap ([commands.rs](../../crates/editor/src/commands.rs)) | Kısayol düzenleyici yok. |
+| LSP | `emu8086-lsp` süreci başlatılıyor: tamamlama, tanıma git, yeniden adlandırma ([lsp_client.rs](../../crates/editor/src/lsp_client.rs)) | Hover, referanslar, semantik renkler, inlay hints, code actions arayüze bağlı değil. |
+| DAP | `emu8086-dap` (stdio): launch, satır breakpoint'i, step/stepBack, variables, bellek, disassemble ([server.rs](../../crates/dap/src/server.rs)) | Attach, TCP, step out, koşullu breakpoint yok. |
 | Oturum | Açık sekmeler, imleç, zoom, kod geçmişi ve son dosyalar kalıcı; 30 saniyede bir çökme kurtarma kaydı | Breakpoint ve panel düzeni geri yüklenmiyor. |
 
 ---
 
 ## 2. Tasarım İlkeleri
 
-1. **Editör çekirdeği UI'dan ayrılsın.** `crates/emu8086-editor` (veya `emu8086-editor-core`) saf Rust olsun: buffer, seçim, komutlar, keymap, undo, arama, snippet, LSP istemcisi. GTK3, egui ve rune bu çekirdeği paylaşsın.
+1. **Editör çekirdeği UI'dan ayrılsın.** `crates/editor` (veya `emu8086-editor-core`) saf Rust olsun: buffer, seçim, komutlar, keymap, undo, arama, snippet, LSP istemcisi. GTK3, egui ve rune bu çekirdeği paylaşsın.
 2. **Her özellik tek bir command registry'den geçsin.** Menü, kısayol, command palette ve test aynı komut kimliğini kullansın (`editor.undo`, `view.zoomIn`, `editor.toggleComment` gibi).
 3. **VS Code'dan alınacaklar:** command palette, quick open, problems/outline, split, breadcrumbs, error lens, breakpoint kenarı, satır içi debug değerleri, `settings.json` + keybindings.
 4. **Neovim'den alınacaklar:** opsiyonel Vim modu, `:` komutları, leader, mark/macro/register, dot-repeat, klavye önceliği. Varsayılan kapalı; öğrenciyi ürkütmesin.
@@ -176,7 +176,7 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 - [~] **P0 — LSP istemcisi:** `emu8086-lsp` sürecini başlat (veya kütüphane olarak göm), JSON-RPC stdio, incremental document sync, istek iptali, yeniden başlatma. — *Süreç ve stdio JSON-RPC var; senkron tam metinle, istek iptali yok.*
 - [~] **P0 — Mevcut yetenekleri bağla:** diagnostics, hover, completion, definition, references, document symbols, rename + prepareRename, semantic tokens, inlay hints, folding, code actions. — *Completion, definition ve rename bağlı; `hover` ve `cached_diagnostics` istemcide yazılı ama arayüz kullanmıyor.*
 - [ ] **P1 — Eksik LSP yetenekleri:** formatting/range formatting, workspace symbols, selection range, document highlights, code lens (Assemble/Run), executeCommand (`emu8086.assemble`, `emu8086.run`, `emu8086.debug`), didChangeConfiguration (locale, include yolları, dialect).
-- [~] **P1 — Editör dışı kullanım:** Neovim `nvim-lspconfig` ve VS Code eklentisi için hazır config; LSP'yi bağımsız kullanma dokümantasyonu. — *Neovim hazır ([LSP](../packaging/emu8086-lsp/nvim/emu8086_lsp.lua), [LSP + DAP](../docs/neovim-lsp-dap.lua)); VS Code eklentisi yok.*
+- [~] **P1 — Editör dışı kullanım:** Neovim `nvim-lspconfig` ve VS Code eklentisi için hazır config; LSP'yi bağımsız kullanma dokümantasyonu. — *Neovim hazır ([LSP](../../packaging/lsp/nvim/emu8086_lsp.lua), [LSP + DAP](../../docs/neovim-lsp-dap.lua)); VS Code eklentisi yok.*
 - [ ] **P1 — Performans:** debounce, istek iptali, artımlı parse, sembol önbelleği; büyük dosyada tamamlama gecikmesi < 100 ms.
 - [ ] **P2 — Çoklu workspace:** birden fazla klasör, include path çözümleme, dosya başına dialect (`.8086`, `.286`, `.model`).
 
@@ -232,7 +232,7 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 ## 5. Fazlı Yol Haritası
 
 ### Faz E0 — Çekirdek ve temel (1–2 hafta)
-- [x] `crates/emu8086-editor` iskeleti: buffer, seçim, command registry, keymap, undo tree.
+- [x] `crates/editor` iskeleti: buffer, seçim, command registry, keymap, undo tree.
 - [~] `settings.json` + keybindings altyapısı; mevcut komutları registry'ye taşı. — *Komutlar registry'de; ayar ve kısayol dosyası yok.*
 - [x] Editörde `set_text_view_text` yerine artımlı buffer güncellemeleri; undo'nun bozulmaması.
 - [~] Testler ve benchmark iskeleti. — *Testler var, benchmark yok.*
@@ -327,11 +327,11 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 ## 8. Mevcut Kod Referansları
 
-- Editör kurulumu ve kısayollar: [`src-tauri/src/gui/frm_main.rs`](../src-tauri/src/gui/frm_main.rs)
-- Bul/değiştir ve HTML export: [`src-tauri/src/gui/editor_ops.rs`](../src-tauri/src/gui/editor_ops.rs)
-- Win95 teması: [`src-tauri/src/gui/win95_theme.rs`](../src-tauri/src/gui/win95_theme.rs)
-- LSP sunucusu: [`crates/emu8086-lsp/src/server.rs`](../crates/emu8086-lsp/src/server.rs), [`analysis.rs`](../crates/emu8086-lsp/src/analysis.rs), [`knowledge.rs`](../crates/emu8086-lsp/src/knowledge.rs)
-- LSP entegrasyon testleri: [`crates/emu8086-lsp/tests/lsp_integration.rs`](../crates/emu8086-lsp/tests/lsp_integration.rs)
+- Editör kurulumu ve kısayollar: [`app/src/gui/frm_main.rs`](../../app/src/gui/frm_main.rs)
+- Bul/değiştir ve HTML export: [`app/src/gui/editor_ops.rs`](../../app/src/gui/editor_ops.rs)
+- Win95 teması: [`app/src/gui/win95_theme.rs`](../../app/src/gui/win95_theme.rs)
+- LSP sunucusu: [`crates/lsp/src/server.rs`](../../crates/lsp/src/server.rs), [`analysis.rs`](../../crates/lsp/src/analysis.rs), [`knowledge.rs`](../../crates/lsp/src/knowledge.rs)
+- LSP entegrasyon testleri: [`crates/lsp/tests/lsp_integration.rs`](../../crates/lsp/tests/lsp_integration.rs)
 - Diğer UI dalları: `egui` (`crates/emu8086-gui/src/editor.rs`), `rune` (`crates/emu8086-rune/src/main.rs`)
 - Vars/emülatör UX planı: [`plan_vars_and_emulator_ux.md`](plan_vars_and_emulator_ux.md)
 
@@ -343,5 +343,5 @@ Plan A ile ilerleniyor; B kapısı, GTK3'te çözülemeyen özellikler için aç
 
 - **Buffer ve Undo:** Helix modeli (`ropey::Rope` + `Transaction` + `History` undo ağacı) seçildi; VS Code PieceTree ve Neovim C bağlı liste karmaşıklığı olmadan undo/redo ve artımlı senkronizasyonu tek modelde toplar.
 - **Komut ve Keymap:** VS Code `CommandRegistry` + `when` context ile Helix `KeyTrieNode` birleştirilecek (`F5` derle vs debug continue çakışması `when: debugActive` ile çözülür).
-- **LSP Entegrasyonu:** `crates/emu8086-lsp` analiz çekirdeği GUI editöre in-process gömülecek (0 ms gecikme); `emu8086-lsp` stdio binary'si Neovim/VS Code için korunacak.
+- **LSP Entegrasyonu:** `crates/lsp` analiz çekirdeği GUI editöre in-process gömülecek (0 ms gecikme); `emu8086-lsp` stdio binary'si Neovim/VS Code için korunacak.
 - **GTK3 Sınırları:** Özel Cairo imleç animasyonu, çoklu imleç, blok seçim ve minimap `main` GTK3'te zorlanmayacak; `emu8086-editor` çekirdeği çoklu `Selection`'ı destekleyecek, UI tarafı GPU tabanlı `rune` dalında açılacak. Tam Vim emülasyonu yerine `nvim` LSP/DAP yapılandırması öncelikli tutulacak.

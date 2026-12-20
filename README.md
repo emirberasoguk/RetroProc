@@ -23,16 +23,16 @@ The interface and the built-in help are available in Turkish and English; choose
 
 | Path | Contents | Status |
 | :--- | :--- | :--- |
-| `src-tauri/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 multi-window app and CLI) | Active core. |
-| `crates/emu8086-lsp/` | Pure-Rust 8086 language server (LSP 3.17) | Active component. |
-| `crates/emu8086-editor/` | UI-independent editor core: undo tree, tabs, commands, code history, LSP client | Active component. |
-| `crates/emu8086-dap/` | Debug Adapter Protocol server for Neovim and other DAP clients | Included in every release package. |
-| `packaging/emu8086-vscode/` | VS Code extension that starts `emu8086-lsp` and `emu8086-dap` | Built from source; see its README. |
-| `emu8086-mcp/` | Python MCP server, course/assignment linter, and `emu8086.exe` oracle tools | Active toolkit. |
-| `specs/` | Reverse-engineering specifications for `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT`, and VB6 forms; feature plans (`plan_*.md`) | Reference docs. |
-| `docs/` | Neovim LSP + DAP configuration | Setup example. |
-| `screenshots/` | Native GTK3/Win95 window verification screenshots | Visual reference. |
-| `assets/`, `packaging/` | Linux/Windows/macOS GTK3 and LSP packaging files | Active distribution configs. |
+| `app/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 multi-window app and CLI) | Active core. |
+| `crates/lsp/` | Pure-Rust 8086 language server (LSP 3.17) | Active component. |
+| `crates/editor/` | UI-independent editor core: undo tree, tabs, commands, code history, LSP client | Active component. |
+| `crates/dap/` | Debug Adapter Protocol server for Neovim and other DAP clients | Included in every release package. |
+| `packaging/vscode/` | VS Code extension that starts `emu8086-lsp` and `emu8086-dap` | Built from source; see its README. |
+| `mcp/` | Python MCP server, course/assignment linter, and `emu8086.exe` oracle tools | Active toolkit. |
+| `docs/specs/` | Reverse-engineering specifications for `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT`, and VB6 forms; feature plans (`plan_*.md`) | Reference docs. |
+| `docs/neovim-lsp-dap.lua` | Neovim LSP + DAP configuration | Setup example. |
+| `docs/screenshots/` | Native GTK3/Win95 window verification screenshots | Visual reference. |
+| `packaging/native/`, `packaging/lsp/` | Linux/Windows/macOS GTK3 and LSP packaging files | Active distribution configs. |
 
 ### Verified Parity & Quality
 
@@ -73,12 +73,12 @@ History is kept per file and comes back when you reopen the file (the 50 most re
 
 ### Screenshots
 
-![Main Editor Window](screenshots/native_win95/01_frmMain.png)
-![Emulator Window](screenshots/native_win95/02_frmEmulation.png)
-![Screen Window](screenshots/native_win95/03_frmScreen.png)
-![Variables Window](screenshots/native_win95/13_frmVars.png)
-![Code History Window](screenshots/native_win95/16_frmCodeHistory.png)
-![ASCII Table](screenshots/native_win95/17_ASCII_Table.png)
+![Main Editor Window](docs/screenshots/native_win95/01_frmMain.png)
+![Emulator Window](docs/screenshots/native_win95/02_frmEmulation.png)
+![Screen Window](docs/screenshots/native_win95/03_frmScreen.png)
+![Variables Window](docs/screenshots/native_win95/13_frmVars.png)
+![Code History Window](docs/screenshots/native_win95/16_frmCodeHistory.png)
+![ASCII Table](docs/screenshots/native_win95/17_ASCII_Table.png)
 
 On first launch the app asks which folder to keep your programs in (default: `Documents/emu8086`); you can change it later under Options > Projects folder.
 
@@ -140,12 +140,12 @@ All GTK3/Cairo `.dylib` libraries are bundled inside the `.app` package; Homebre
 
 #### Arch Linux / CachyOS / Manjaro / EndeavourOS (`PKGBUILD`)
 
-Build and install directly using `packaging/emu8086-native/PKGBUILD`:
+Build and install directly using `packaging/native/PKGBUILD`:
 
 ```bash
 git clone https://github.com/emirberasoguk/emu8086-native.git
 cd emu8086-native
-makepkg -si -p packaging/emu8086-native/PKGBUILD
+makepkg -si -p packaging/native/PKGBUILD
 ```
 
 Or use the generic `.tar.gz` archive below after installing `sudo pacman -S gtk3 cairo`.
@@ -162,8 +162,8 @@ Or use the generic `.tar.gz` archive below after installing `sudo pacman -S gtk3
    ```
 3. Optionally install the desktop launcher and icon:
    ```bash
-   install -Dm644 packaging/emu8086-native/emu8086-native.svg ~/.local/share/icons/hicolor/scalable/apps/emu8086-native.svg
-   install -Dm644 packaging/emu8086-native/emu8086-native.desktop ~/.local/share/applications/emu8086-native.desktop
+   install -Dm644 packaging/native/emu8086-native.svg ~/.local/share/icons/hicolor/scalable/apps/emu8086-native.svg
+   install -Dm644 packaging/native/emu8086-native.desktop ~/.local/share/applications/emu8086-native.desktop
    update-desktop-database ~/.local/share/applications
    ```
 
@@ -213,7 +213,7 @@ Switch to the `javascript` branch (`git checkout javascript`) for the React/Vite
 
 #### `emu8086-mcp` Tests
 ```bash
-python3 emu8086-mcp/tests/test_engine.py
+python3 mcp/tests/test_engine.py
 ```
 
 ### License
@@ -241,16 +241,16 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 
 | Dizin / Dosya | İçerik | Durum |
 | :--- | :--- | :--- |
-| `src-tauri/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
-| `crates/emu8086-lsp/` | Saf Rust 8086 dil sunucusu (LSP 3.17) | Aktif bileşen. |
-| `crates/emu8086-editor/` | Arayüzden bağımsız editör çekirdeği: undo ağacı, sekmeler, komutlar, kod geçmişi, LSP istemcisi | Aktif bileşen. |
-| `crates/emu8086-dap/` | Neovim ve diğer DAP istemcileri için hata ayıklama (DAP) sunucusu | Tüm sürüm paketlerine dahildir. |
-| `packaging/emu8086-vscode/` | `emu8086-lsp` ve `emu8086-dap` sunucularını başlatan VS Code eklentisi | Kaynaktan kurulur; kendi README'sine bakın. |
-| `emu8086-mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı. |
-| `specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri; özellik planları (`plan_*.md`) | Referans dokümantasyon. |
-| `docs/` | Neovim LSP + DAP yapılandırması | Kurulum örneği. |
-| `screenshots/` | Native GTK3/Win95 pencere doğrulama görüntüleri | Görsel referans. |
-| `assets/`, `packaging/` | Linux/Windows/macOS GTK3 ve LSP paketleme yapılandırmaları | Aktif dağıtım dosyaları. |
+| `app/` | Native Rust (`emu8086_core` + `emu8086-native` GTK3/Cairo Win95 çoklu pencere uygulaması ve CLI) | Aktif çekirdek. |
+| `crates/lsp/` | Saf Rust 8086 dil sunucusu (LSP 3.17) | Aktif bileşen. |
+| `crates/editor/` | Arayüzden bağımsız editör çekirdeği: undo ağacı, sekmeler, komutlar, kod geçmişi, LSP istemcisi | Aktif bileşen. |
+| `crates/dap/` | Neovim ve diğer DAP istemcileri için hata ayıklama (DAP) sunucusu | Tüm sürüm paketlerine dahildir. |
+| `packaging/vscode/` | `emu8086-lsp` ve `emu8086-dap` sunucularını başlatan VS Code eklentisi | Kaynaktan kurulur; kendi README'sine bakın. |
+| `mcp/` | Python tabanlı MCP sunucusu, ders/ödev denetim motoru ve `emu8086.exe` oracle araçları | Aktif araç takımı. |
+| `docs/specs/` | `emu8086.exe`, `diasm.dll`, `MicroAsm.dll`, `BIOS_ROM`, `INT_VECT` ve VB6 formları için tersine mühendislik teknik şartnameleri; özellik planları (`plan_*.md`) | Referans dokümantasyon. |
+| `docs/neovim-lsp-dap.lua` | Neovim LSP + DAP yapılandırması | Kurulum örneği. |
+| `docs/screenshots/` | Native GTK3/Win95 pencere doğrulama görüntüleri | Görsel referans. |
+| `packaging/native/`, `packaging/lsp/` | Linux/Windows/macOS GTK3 ve LSP paketleme yapılandırmaları | Aktif dağıtım dosyaları. |
 
 ### Doğrulanmış Parite ve Kalite Durumu
 
@@ -291,12 +291,12 @@ Geçmiş dosya başına saklanır ve dosya yeniden açıldığında geri gelir (
 
 ### Ekran Görüntüleri
 
-![Ana Editör Penceresi](screenshots/native_win95/01_frmMain.png)
-![Emülatör Penceresi](screenshots/native_win95/02_frmEmulation.png)
-![Ekran Penceresi](screenshots/native_win95/03_frmScreen.png)
-![Değişkenler Penceresi](screenshots/native_win95/13_frmVars.png)
-![Kod Geçmişi Penceresi](screenshots/native_win95/16_frmCodeHistory.png)
-![ASCII Tablosu](screenshots/native_win95/17_ASCII_Table.png)
+![Ana Editör Penceresi](docs/screenshots/native_win95/01_frmMain.png)
+![Emülatör Penceresi](docs/screenshots/native_win95/02_frmEmulation.png)
+![Ekran Penceresi](docs/screenshots/native_win95/03_frmScreen.png)
+![Değişkenler Penceresi](docs/screenshots/native_win95/13_frmVars.png)
+![Kod Geçmişi Penceresi](docs/screenshots/native_win95/16_frmCodeHistory.png)
+![ASCII Tablosu](docs/screenshots/native_win95/17_ASCII_Table.png)
 
 Uygulama ilk açılışta programlarınızın hangi klasörde tutulacağını sorar (varsayılan: `Belgeler/emu8086`); sonradan Options > Projects folder bölümünden değiştirebilirsiniz.
 
@@ -358,12 +358,12 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
 
 #### Arch Linux / CachyOS / Manjaro / EndeavourOS (`PKGBUILD`)
 
-Depo içindeki `packaging/emu8086-native/PKGBUILD` ile doğrudan paket oluşturup kurabilirsiniz:
+Depo içindeki `packaging/native/PKGBUILD` ile doğrudan paket oluşturup kurabilirsiniz:
 
 ```bash
 git clone https://github.com/emirberasoguk/emu8086-native.git
 cd emu8086-native
-makepkg -si -p packaging/emu8086-native/PKGBUILD
+makepkg -si -p packaging/native/PKGBUILD
 ```
 
 Ya da derlemeden kurmak isterseniz aşağıdaki genel `.tar.gz` yöntemini kullanıp `sudo pacman -S gtk3 cairo` kurmanız yeterlidir.
@@ -380,8 +380,8 @@ Ya da derlemeden kurmak isterseniz aşağıdaki genel `.tar.gz` yöntemini kulla
    ```
 3. İsteğe bağlı olarak uygulama menüsü kısayolunu ekleyin:
    ```bash
-   install -Dm644 packaging/emu8086-native/emu8086-native.svg ~/.local/share/icons/hicolor/scalable/apps/emu8086-native.svg
-   install -Dm644 packaging/emu8086-native/emu8086-native.desktop ~/.local/share/applications/emu8086-native.desktop
+   install -Dm644 packaging/native/emu8086-native.svg ~/.local/share/icons/hicolor/scalable/apps/emu8086-native.svg
+   install -Dm644 packaging/native/emu8086-native.desktop ~/.local/share/applications/emu8086-native.desktop
    update-desktop-database ~/.local/share/applications
    ```
 
@@ -431,7 +431,7 @@ Web arayüzü ve TypeScript CLI için `javascript` dalına geçin (`git checkout
 
 #### `emu8086-mcp` Testleri
 ```bash
-python3 emu8086-mcp/tests/test_engine.py
+python3 mcp/tests/test_engine.py
 ```
 
 ### Lisans

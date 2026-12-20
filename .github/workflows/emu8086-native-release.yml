@@ -34,9 +34,9 @@ jobs:
         run: |
           mkdir -p dist
           cargo deb -p emu8086-native --no-build --output dist/emu8086-native-linux-x86_64.deb
-          cargo generate-rpm -p src-tauri -o dist/emu8086-native-linux-x86_64.rpm
+          cargo generate-rpm -p app -o dist/emu8086-native-linux-x86_64.rpm
           tar -czf dist/emu8086-native-linux-x86_64.tar.gz -C target/release emu8086-native emu8086-lsp emu8086-dap
-          cp packaging/emu8086-native/install-linux.sh dist/install-linux.sh
+          cp packaging/native/install-linux.sh dist/install-linux.sh
           chmod +x dist/install-linux.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -83,8 +83,8 @@ jobs:
       - name: Build Inno Setup installer (.exe) and portable (.zip)
         shell: pwsh
         run: |
-          iscc packaging/emu8086-native/emu8086-native.iss
-          Move-Item packaging/emu8086-native/Output/*.exe dist/
+          iscc packaging/native/emu8086-native.iss
+          Move-Item packaging/native/Output/*.exe dist/
           Compress-Archive -Path dist/win-bundle/* -DestinationPath dist/emu8086-native-windows-x86_64-portable.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -121,9 +121,9 @@ jobs:
           cp target/release/emu8086-native "$APP/Contents/MacOS/emu8086-native-bin"
           cp target/release/emu8086-lsp "$APP/Contents/MacOS/emu8086-lsp"
           cp target/release/emu8086-dap "$APP/Contents/MacOS/emu8086-dap"
-          cp packaging/emu8086-native/macos-launcher.sh "$APP/Contents/MacOS/emu8086-native"
+          cp packaging/native/macos-launcher.sh "$APP/Contents/MacOS/emu8086-native"
           chmod +x "$APP/Contents/MacOS/emu8086-native"
-          cp packaging/emu8086-native/Info.plist "$APP/Contents/Info.plist"
+          cp packaging/native/Info.plist "$APP/Contents/Info.plist"
           dylibbundler -od -b -x "$APP/Contents/MacOS/emu8086-native-bin" -d "$APP/Contents/Frameworks" -p @executable_path/../Frameworks/
           cp -R "$BREW_PREFIX/share/glib-2.0/schemas" "$APP/Contents/Resources/share/glib-2.0/"
           if [ -d "$BREW_PREFIX/share/icons/hicolor" ]; then

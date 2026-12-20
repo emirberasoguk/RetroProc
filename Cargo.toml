@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "src-tauri",
-    "crates/emu8086-lsp",
-    "crates/emu8086-editor",
-    "crates/emu8086-dap",
+    "app",
+    "crates/lsp",
+    "crates/editor",
+    "crates/dap",
 ]
 
 [workspace.package]

@@ -1,6 +1,12 @@
-//! Minimal i18n: English source strings are the keys, `TABLE` (in `i18n_tr.rs`)
+//! Minimal i18n: English source strings are the keys, `TABLE` (in `i18n/tr.rs`)
 //! maps them to Turkish. Unknown strings fall back to English, so dynamic text
 //! is never lost. `{}` in a key is a placeholder; see `t_dyn`.
+
+pub mod tr;
+pub mod tr_asm;
+pub mod tr_debug;
+pub mod tr_edit;
+pub mod tr_nav;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -9,11 +15,11 @@ use std::sync::OnceLock;
 
 /// The main table, then one per feature module of the GUI.
 pub static TABLES: &[&[(&str, &str)]] = &[
-    crate::i18n_tr::TABLE,
-    crate::i18n_tr_edit::TABLE,
-    crate::i18n_tr_nav::TABLE,
-    crate::i18n_tr_debug::TABLE,
-    crate::i18n_tr_asm::TABLE,
+    crate::i18n::tr::TABLE,
+    crate::i18n::tr_edit::TABLE,
+    crate::i18n::tr_nav::TABLE,
+    crate::i18n::tr_debug::TABLE,
+    crate::i18n::tr_asm::TABLE,
 ];
 
 pub fn entries() -> impl Iterator<Item = &'static (&'static str, &'static str)> {

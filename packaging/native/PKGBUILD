@@ -15,6 +15,6 @@ package() {
   install -Dm755 target/release/emu8086-native "$pkgdir/usr/bin/emu8086-native"
   install -Dm755 target/release/emu8086-lsp "$pkgdir/usr/bin/emu8086-lsp"
   install -Dm755 target/release/emu8086-dap "$pkgdir/usr/bin/emu8086-dap"
-  install -Dm644 packaging/emu8086-native/emu8086-native.desktop "$pkgdir/usr/share/applications/emu8086-native.desktop"
-  install -Dm644 packaging/emu8086-native/emu8086-native.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/emu8086-native.svg"
+  install -Dm644 packaging/native/emu8086-native.desktop "$pkgdir/usr/share/applications/emu8086-native.desktop"
+  install -Dm644 packaging/native/emu8086-native.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/emu8086-native.svg"
 }

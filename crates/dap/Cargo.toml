@@ -6,6 +6,6 @@ license.workspace = true
 description = "Debug Adapter Protocol (DAP) server for 8086/emu8086 assembly (Neovim nvim-dap & VS Code)"
 
 [dependencies]
-emu8086_core = { package = "emu8086-native", path = "../../src-tauri", default-features = false }
+emu8086_core = { package = "emu8086-native", path = "../../app", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

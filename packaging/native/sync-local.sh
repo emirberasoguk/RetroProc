@@ -38,11 +38,11 @@ atomic_install "$REPO_ROOT/target/release/emu8086-native" "$BIN_DIR/emu8086-nati
 atomic_install "$REPO_ROOT/target/release/emu8086-lsp" "$BIN_DIR/emu8086-lsp" 755
 atomic_install "$REPO_ROOT/target/release/emu8086-dap" "$BIN_DIR/emu8086-dap" 755
 atomic_install "$SCRIPT_DIR/update-local.sh" "$BIN_DIR/emu8086-native-update" 755
-if [ -f "$REPO_ROOT/assets/emu8086-native.png" ]; then
-  atomic_install "$REPO_ROOT/assets/emu8086-native.png" "$ICON_DIR/emu8086-native.png" 644
+if [ -f "$REPO_ROOT/packaging/native/emu8086-native.png" ]; then
+  atomic_install "$REPO_ROOT/packaging/native/emu8086-native.png" "$ICON_DIR/emu8086-native.png" 644
 fi
 
-APP_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$REPO_ROOT/src-tauri/Cargo.toml" | head -n1)"
+APP_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$REPO_ROOT/app/Cargo.toml" | head -n1)"
 cat > "${APP_DIR}/emu8086-native.desktop.tmp.$$" <<EOF
 [Desktop Entry]
 Type=Application

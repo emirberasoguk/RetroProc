@@ -8,11 +8,6 @@ pub mod format;
 #[cfg(feature = "gtk-gui")]
 pub mod gui;
 pub mod i18n;
-pub mod i18n_tr;
-pub mod i18n_tr_asm;
-pub mod i18n_tr_debug;
-pub mod i18n_tr_edit;
-pub mod i18n_tr_nav;
 pub mod knowledge;
 pub mod lint;
 pub mod log;

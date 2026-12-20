@@ -12,9 +12,9 @@ Download the archive for your platform from GitHub Releases:
 
 ### Linux & macOS (Build from Repo)
 ```bash
-./packaging/emu8086-lsp/install.sh
+./packaging/lsp/install.sh
 # Or install a downloaded binary:
-./packaging/emu8086-lsp/install.sh --bin /path/to/emu8086-lsp
+./packaging/lsp/install.sh --bin /path/to/emu8086-lsp
 ```
 
 ### Windows (PowerShell)
@@ -25,25 +25,25 @@ Download the archive for your platform from GitHub Releases:
 ### Distro Packages
 - **Arch / CachyOS / Manjaro:**
   ```bash
-  cd packaging/emu8086-lsp/arch && makepkg -si
+  cd packaging/lsp/arch && makepkg -si
   ```
 - **Debian / Ubuntu / Mint:**
   ```bash
-  ./packaging/emu8086-lsp/deb/build-deb.sh
+  ./packaging/lsp/deb/build-deb.sh
   sudo apt install ./emu8086-lsp_*.deb
   ```
 - **Fedora / RHEL / openSUSE:**
-  Use `packaging/emu8086-lsp/rpm/emu8086-lsp.spec` with `rpmbuild -ba`.
+  Use `packaging/lsp/rpm/emu8086-lsp.spec` with `rpmbuild -ba`.
 
 ---
 
 ## Editor Integration
 
 ### VS Code
-See [`packaging/emu8086-vscode`](../emu8086-vscode/README.md).
+See [`packaging/vscode`](../emu8086-vscode/README.md).
 
 ### Neovim (0.11+ & `nvim-lspconfig`)
-Copy `packaging/emu8086-lsp/nvim/emu8086_lsp.lua` to `~/.config/nvim/plugin/emu8086_lsp.lua`.
+Copy `packaging/lsp/nvim/emu8086_lsp.lua` to `~/.config/nvim/plugin/emu8086_lsp.lua`.
 
 ### Helix (`~/.config/helix/languages.toml`)
 ```toml

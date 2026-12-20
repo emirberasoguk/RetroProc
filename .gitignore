@@ -2,7 +2,7 @@
 node_modules/
 dist/
 tsconfig.tsbuildinfo
-src-tauri/target/
+app/target/
 target/
 spikes/rune-demos/target/
 
@@ -19,4 +19,4 @@ __pycache__/
 
 # Reference editor clones for design comparison
 spikes/editor-refs/
-screenshots/verify_*/
+docs/screenshots/verify_*/
