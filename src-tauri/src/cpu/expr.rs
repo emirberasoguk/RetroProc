@@ -8,7 +8,7 @@
 //!   they are compared with a negative number (`AL == -1`) or marked `signed`.
 
 use super::Cpu8086;
-use crate::types::{flag_masks, phys_addr, SymbolEntry, VarFormatHint};
+use crate::types::{flag_masks, phys_addr, AssemblerResult, SymbolEntry, VarFormatHint};
 
 /// Deeper nesting is refused, so a hostile expression cannot exhaust the stack.
 const MAX_DEPTH: usize = 48;
@@ -155,9 +155,13 @@ impl Cpu8086 {
         }
     }
 
+    pub fn loaded_program(&self) -> Option<&AssemblerResult> {
+        self.last_loaded_program.as_ref()
+    }
+
     /// Symbols of the loaded program.
     pub fn symbols(&self) -> &[SymbolEntry] {
-        self.last_loaded_program.as_ref().map_or(&[], |p| p.symbols.as_slice())
+        self.loaded_program().map_or(&[], |p| p.symbols.as_slice())
     }
 
     fn symbol(&self, name: &str) -> Option<&SymbolEntry> {
