@@ -19,6 +19,7 @@ pub mod projects;
 pub mod session;
 pub mod history_window;
 pub mod nav_ext;
+pub mod nav_lsp;
 pub mod tool_windows;
 pub mod vars_model;
 pub mod win95_dialogs;

@@ -1228,21 +1228,11 @@ pub(crate) fn read_asm_file(path: &str) -> Result<String, String> {
 }
 
 pub(crate) unsafe fn lsp_notify_open(app: &mut crate::gui::NativeGuiApp) {
-    let uri = app.main_win.active_doc_uri();
-    let text = app.main_win.tabs.active().text();
-    if let Some(ref mut client) = app.main_win.lsp_client {
-        let _ = client.did_open(&uri, &text);
-    }
+    crate::gui::nav_lsp::sync(app);
 }
 
 unsafe fn lsp_notify_change(app: &mut crate::gui::NativeGuiApp) {
-    app.main_win.lsp_doc_version += 1;
-    let ver = app.main_win.lsp_doc_version;
-    let uri = app.main_win.active_doc_uri();
-    let text = app.main_win.tabs.active().text();
-    if let Some(ref mut client) = app.main_win.lsp_client {
-        let _ = client.did_change_full(&uri, ver, &text);
-    }
+    crate::gui::nav_lsp::sync(app);
 }
 
 pub(crate) unsafe fn load_active_tab_into_view(app: &mut crate::gui::NativeGuiApp) {
@@ -2108,12 +2098,7 @@ unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gp
             }
             app.main_win.tabs.active_mut().apply_text_replace(&src, off, true);
             app.main_win.rebuild_tab_bar();
-            app.main_win.lsp_doc_version += 1;
-            let ver = app.main_win.lsp_doc_version;
-            let uri = app.main_win.active_doc_uri();
-            if let Some(ref mut client) = app.main_win.lsp_client {
-                let _ = client.did_change_full(&uri, ver, &src);
-            }
+            lsp_notify_change(app);
             app.history_win.refresh(&app.main_win.tabs);
             schedule_scroll_editor_cursor_into_view();
             crate::gui::ext::text_changed(app);
