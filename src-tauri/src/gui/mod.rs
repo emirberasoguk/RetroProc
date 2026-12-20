@@ -459,6 +459,7 @@ impl NativeGuiApp {
         }
         self.goal = goal;
         self.running = true;
+        set_label_text(self.main_win.status_lbl, "Running");
         // A delay shows every step of a run, but stepping over a call is one action.
         let slow = goal == Goal::Continue && self.step_delay_ms > 0;
         if !slow {

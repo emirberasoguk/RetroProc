@@ -38,7 +38,9 @@ pub const TOGGLES: &[Toggle] = &[
     Toggle { key: REOPEN, label: "Reopen the windows of the last session", default: true },
 ];
 
-const MARGIN_W: i32 = 18;
+const MARGIN_W: i32 = 22;
+/// Centre of the breakpoint marks; the arrow of the current line is right of them.
+const MARK_X: f64 = 7.0;
 const ROW_H: f64 = 18.0;
 const HISTORY_MAX: usize = 64 * 1024;
 
@@ -424,7 +426,8 @@ pub unsafe fn stopped(app: &mut NativeGuiApp, stop: Stop) {
         },
         Stop::Watchpoint(addr) => format!("{} {addr:05X}h", t("Watchpoint")),
         Stop::Condition => t("Stop condition").into_owned(),
-        _ => return,
+        Stop::Halted => return set_label_text(app.main_win.status_lbl, "Program ended"),
+        _ => return set_label_text(app.main_win.status_lbl, "Paused"),
     };
     set_label_text(app.main_win.status_lbl, &tf("Stopped: {}", &[&note]));
     app.emu_win.stop_note = note;
@@ -597,29 +600,26 @@ unsafe fn line_in_margin(tv: *mut GtkWidget, margin: *mut GtkWidget, line: usize
 
 unsafe extern "C" fn on_margin_draw(w: *mut GtkWidget, cr: *mut cairo_t, _d: gpointer) -> gboolean {
     let height = gtk_widget_get_allocated_height(w) as f64;
-    cairo_set_source_rgb(cr, 0.83, 0.82, 0.78);
+    cairo_set_source_rgb(cr, 0.831, 0.816, 0.784);
     cairo_rectangle(cr, 0.0, 0.0, MARGIN_W as f64, height);
     cairo_fill(cr);
     with_app(|app| {
         let tv = app.main_win.editor_tv;
         let s = &app.debug_ext;
-        let mid = MARGIN_W as f64 / 2.0;
         for bp in s.breakpoints.list(s.breakpoints.tab_key(app.main_win.tabs.active().id)) {
             let Some((y, h)) = line_in_margin(tv, w, bp.line) else { continue };
             if y + h > 0.0 && y < height {
                 let valid = s.code.is_empty() || nearest_code_line(&s.code, bp.line).is_some();
-                draw_mark(cr, mid, y + h / 2.0, (h * 0.32).clamp(3.0, 6.0), bp, valid);
+                draw_mark(cr, MARK_X, y + h / 2.0, (h * 0.34).clamp(3.0, 5.5), bp, valid);
             }
         }
         if let Some((y, h)) = app.editor_exec_line.get().and_then(|l| line_in_margin(tv, w, l)) {
-            let (y, r) = (y + h / 2.0, (h * 0.3).clamp(3.0, 6.0));
-            for (grow, rgb) in [(1.5, (1.0, 1.0, 1.0)), (0.0, (0.0, 0.0, 0.6))] {
-                cairo_set_source_rgb(cr, rgb.0, rgb.1, rgb.2);
-                cairo_move_to(cr, mid - 2.0 - grow, y - r - grow);
-                cairo_line_to(cr, mid + r + grow, y);
-                cairo_line_to(cr, mid - 2.0 - grow, y + r + grow);
-                cairo_fill(cr);
-            }
+            let (x, y, r) = (MARGIN_W as f64 - 8.0, y + h / 2.0, (h * 0.34).clamp(3.0, 6.0));
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.6);
+            cairo_move_to(cr, x, y - r);
+            cairo_line_to(cr, x + r, y);
+            cairo_line_to(cr, x, y + r);
+            cairo_fill(cr);
         }
     });
     GFALSE

@@ -686,6 +686,8 @@ impl EmulationWindow {
         set_label_text(self.btn_run_lbl, if running { "Stop" } else { "Run" });
 
         let st_str = crate::i18n::t(match cpu.status {
+            // Between two slices of a run the CPU itself is paused.
+            _ if running => "Running",
             CpuStatus::Ready => "Ready",
             CpuStatus::Running => "Running",
             CpuStatus::Paused => "Paused",
