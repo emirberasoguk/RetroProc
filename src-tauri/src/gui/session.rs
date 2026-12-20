@@ -32,18 +32,21 @@ thread_local! {
 }
 
 /// Writes `settings.json` when the settings changed since it was last written.
-pub unsafe fn save_settings() {
-    with_app(|app| {
-        let text = app.main_win.settings.to_json_pretty();
-        LAST_SETTINGS.with(|last| {
-            if *last.borrow() != text {
-                let _ = std::fs::create_dir_all(crate::platform::config_dir());
-                if write_atomic(&settings_path(), text.as_bytes()).is_ok() {
-                    *last.borrow_mut() = text;
-                }
+pub fn write_settings(settings: &emu8086_editor::EditorSettings) {
+    let text = settings.to_json_pretty();
+    LAST_SETTINGS.with(|last| {
+        if *last.borrow() != text {
+            let _ = std::fs::create_dir_all(crate::platform::config_dir());
+            if write_atomic(&settings_path(), text.as_bytes()).is_ok() {
+                *last.borrow_mut() = text;
             }
-        });
+        }
     });
+}
+
+/// Like `write_settings`, for callers that do not hold the app.
+pub unsafe fn save_settings() {
+    with_app(|app| write_settings(&app.main_win.settings));
 }
 
 fn recovery_path() -> PathBuf {

@@ -232,5 +232,5 @@ pub unsafe fn apply(app: &mut NativeGuiApp) {
     app.main_win.apply_zoom_css();
     crate::gui::edit_ext::apply_view(&app.main_win);
     app.main_win.update_editor_status();
-    crate::gui::session::save_settings();
+    crate::gui::session::write_settings(&app.main_win.settings);
 }
