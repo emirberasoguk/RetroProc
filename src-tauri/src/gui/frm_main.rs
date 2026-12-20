@@ -1241,7 +1241,13 @@ unsafe fn open_file_in_tab(
         .and_then(|s| s.to_str())
         .unwrap_or(path);
     let id = app.main_win.tabs.open_or_focus(path, title, content);
+    // A tab with unsaved changes keeps its old `file`, so saving it asks before overwriting.
     if let Some(tab) = app.main_win.tabs.tabs.iter_mut().find(|t| t.id == id && !t.is_dirty()) {
+        if tab.text() != content {
+            // The file changed on disk since this tab read it.
+            tab.apply_text_replace(content, 0, false);
+            tab.mark_saved(None, None);
+        }
         tab.file = meta;
     }
     if let Some(tab) = app.main_win.tabs.tabs.iter_mut().find(|t| t.id == id && t.recording.events.is_empty()) {

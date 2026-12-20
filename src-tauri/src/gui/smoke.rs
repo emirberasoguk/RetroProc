@@ -123,6 +123,13 @@ fn steps(dir: &Path) -> Result<(), String> {
     unsafe { flush_gtk_events() };
     check("an open file is shown again, not twice", tabs() == before + 1 && text() == changed)?;
 
+    let outside = format!("{changed}; outside\n");
+    std::fs::write(&file, &outside).map_err(|e| e.to_string())?;
+    open(&file);
+    unsafe { flush_gtk_events() };
+    let clean = !get(|a| a.main_win.tabs.active().is_dirty());
+    check("opening an open file again shows what changed on disk", text() == outside && clean)?;
+
     command("build.compileAndEmulate");
     check("emulate opens the emulator", unsafe { get(|a| a.emu_win.win.is_visible()) })
 }
