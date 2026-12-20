@@ -1,5 +1,7 @@
 # `emu8086-native` Vars & Emülatör Pencereleri RE Bulguları ve Geliştirme Planı
 
+> Aşama 1-4 (2026-12-20) sonrası güncel durum `plan_asamalar.md` dosyasında; buradaki işaretler 2026-12-18 tarihli.
+
 Bu doküman, gerçek `emu8086.exe v4.08` ikili dosyası üzerinde yapılan tersine mühendislik (RE) analizini, mevcut `emu8086-native` (`src-tauri/src/`) GUI ve assembler denetim bulgularını ve tüm emülatör pencereleri için 2 fazlı geliştirme planını kayıt altına alır.
 
 > **Durum (18 Aralık 2026, v0.2.0 koduna göre denetlendi):** Faz 1 bitti. Faz 2'de kalanlar 4. bölümde işaretli.

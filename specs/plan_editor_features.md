@@ -1,5 +1,7 @@
 # `emu8086-native` Editör, IDE ve Kaynak Analizi Özellik Planı
 
+> Aşama 1-4 (2026-12-20) sonrası güncel durum `plan_asamalar.md` dosyasında; buradaki işaretler 2026-12-18 tarihli.
+
 > **Durum (18 Aralık 2026, v0.2.0 koduna göre denetlendi):** Editör çekirdeği, DAP sunucusu ve temel düzenleme araçları `main`'de. Kalanlar 4. ve 5. bölümde.
 > **İşaretler:** `[x]` yapıldı · `[~]` kısmen, eksiği satırda yazıyor · `[ ]` yapılmadı
 > **Kapsam:** `main` (GTK3/Cairo) editörünü VS Code / Neovim sınıfı bir deneyime taşımak; LSP/DAP entegrasyonu, 8086'ya özel editör zekası ve tersine mühendislik çalışma alanı.
