@@ -1,9 +1,12 @@
-//! Source formatter: instructions, operands and trailing comments in columns.
+//! Source formatter: columns, spacing and one letter case.
 //!
-//! Only whitespace changes, and only outside strings and comments, so the program assembles to
-//! the same bytes. Lines are never added, removed or joined: line numbers stay valid.
+//! Only white space and the case of names change, never text in quotes, so the program assembles
+//! to the same bytes. Lines are never added, removed or joined: line numbers stay valid.
+
+use std::collections::HashMap;
 
 use crate::assembler::lexer::{is_ident_cont, strip_comments};
+use crate::{asm_scan, knowledge};
 
 /// Operands start this many columns after the mnemonic.
 const MNEMONIC_WIDTH: usize = 8;
@@ -43,45 +46,165 @@ enum Code {
     },
 }
 
-/// `indent`: spaces in front of instructions.
+/// Follows `COMMENT *` blocks and the END line; what is in or after them is not code.
+#[derive(Default)]
+struct Regions {
+    block_comment: Option<char>,
+    ended: bool,
+}
+
+impl Regions {
+    /// Whether the next line must stay as it is.
+    fn raw(&mut self, line: &str) -> bool {
+        if self.ended {
+            return true;
+        }
+        if let Some(d) = self.block_comment {
+            if line.contains(d) {
+                self.block_comment = None;
+            }
+            return true;
+        }
+        let code = strip_comments(line).trim();
+        if code.get(..7).is_some_and(|w| w.eq_ignore_ascii_case("COMMENT")) && code[7..].starts_with([' ', '\t']) {
+            let rest = code[7..].trim_start();
+            self.block_comment = rest.chars().next().filter(|d| !rest[d.len_utf8()..].contains(*d));
+            return true;
+        }
+        self.ended = word(code).eq_ignore_ascii_case("END") && !code[3..].trim_start().starts_with(':');
+        false
+    }
+}
+
+fn is_segment(w: &str) -> bool {
+    ["CS", "DS", "ES", "SS"].iter().any(|s| s.eq_ignore_ascii_case(w))
+}
+
+/// How names are written: user names as in their definition, the rest in the case most are in.
+struct Names {
+    defined: HashMap<String, String>,
+    upper: bool,
+}
+
+impl Names {
+    fn new(src: &str) -> Self {
+        let mut names = Names { defined: HashMap::new(), upper: false };
+        for s in asm_scan::scan(src) {
+            names.defined.entry(s.name.to_ascii_uppercase()).or_insert(s.name);
+        }
+        let (mut upper, mut lower) = (0, 0);
+        for line in src.split('\n') {
+            let chars: Vec<char> = line.chars().collect();
+            for (a, b) in asm_scan::words(&chars) {
+                let w: String = chars[a..b].iter().collect();
+                if names.reserved(&w) {
+                    upper += !w.contains(|c: char| c.is_ascii_lowercase()) as usize;
+                    lower += !w.contains(|c: char| c.is_ascii_uppercase()) as usize;
+                }
+            }
+        }
+        names.upper = upper > lower;
+        names
+    }
+
+    fn reserved(&self, w: &str) -> bool {
+        let bare = w.trim_start_matches(['.', '@']);
+        !self.defined.contains_key(&w.to_ascii_uppercase())
+            && (knowledge::is_instruction(bare)
+                || knowledge::is_register(bare)
+                || knowledge::is_directive(bare)
+                || [TO_MARGIN, AFTER_NAME, DATA].iter().any(|l| l.iter().any(|x| x.eq_ignore_ascii_case(bare))))
+    }
+
+    fn write(&self, code: &str) -> String {
+        let chars: Vec<char> = code.chars().collect();
+        let mut words = asm_scan::words(&chars);
+        // The rest of these lines is free text or a file name.
+        if ["INCLUDE", "TITLE", "SUBTTL", "NAME"].iter().any(|w| w.eq_ignore_ascii_case(word(code))) {
+            words.truncate(1);
+        }
+        let mut out = String::with_capacity(code.len());
+        let mut at = 0;
+        for (a, b) in words {
+            out.extend(&chars[at..a]);
+            let w: String = chars[a..b].iter().collect();
+            match self.defined.get(&w.to_ascii_uppercase()) {
+                Some(name) => out.push_str(name),
+                None if !self.reserved(&w) => out.push_str(&w),
+                None if self.upper => out.push_str(&w.to_ascii_uppercase()),
+                None => out.push_str(&w.to_ascii_lowercase()),
+            }
+            at = b;
+        }
+        out.extend(&chars[at..]);
+        out
+    }
+}
+
+/// No spaces inside brackets: `[ bx + si ]`, `dup ( 0 )` and `es : [di]`.
+fn tighten(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut out = String::with_capacity(code.len());
+    let mut quote = None;
+    let mut depth = 0usize;
+    for (i, &c) in chars.iter().enumerate() {
+        if let Some(q) = quote {
+            out.push(c);
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' => quote = Some(c),
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            ' ' => {
+                let next = chars.get(i + 1).copied().unwrap_or(' ');
+                let sign = |c: char| depth > 0 && matches!(c, '+' | '-' | '*');
+                let last_word = |s: &str| s.rsplit(|c: char| !is_ident_cont(c)).next().unwrap_or("").to_string();
+                let drop = out.ends_with(|p: char| matches!(p, '[' | '(') || sign(p))
+                    || matches!(next, ']' | ')')
+                    || sign(next)
+                    || (next == '(' && last_word(&out).eq_ignore_ascii_case("DUP"))
+                    || (next == ':' && is_segment(&last_word(&out)))
+                    || (next == '[' && out.strip_suffix(':').is_some_and(|s| is_segment(&last_word(s))));
+                if drop {
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `indent`: spaces in front of instructions. Every line stays on its number.
 pub fn format(src: &str, indent: usize) -> String {
     let mut lines = Vec::new();
     let mut crs = Vec::new();
-    let mut block_comment: Option<char> = None;
-    let mut ended = false;
+    let names = Names::new(src);
+    let mut regions = Regions::default();
     for raw in src.split('\n') {
         let cr = raw.ends_with('\r');
         crs.push(cr);
         let raw = if cr { &raw[..raw.len() - 1] } else { raw };
-        if ended {
-            lines.push(Line::Raw(raw.to_string()));
-            continue;
-        }
-        if let Some(d) = block_comment {
-            if raw.contains(d) {
-                block_comment = None;
-            }
+        if regions.raw(raw) {
             lines.push(Line::Raw(raw.to_string()));
             continue;
         }
         let code = strip_comments(raw);
-        let first = code.trim_start();
-        if first.get(..7).is_some_and(|w| w.eq_ignore_ascii_case("COMMENT")) && first[7..].starts_with([' ', '\t']) {
-            let rest = first[7..].trim_start();
-            if let Some(d) = rest.chars().next() {
-                if !rest[d.len_utf8()..].contains(d) {
-                    block_comment = Some(d);
-                }
-            }
-            lines.push(Line::Raw(raw.to_string()));
-            continue;
-        }
         // `#start=...#` and half-typed strings.
         let Some(clean) = squash(code.trim()) else {
             lines.push(Line::Raw(raw.trim_end().to_string()));
             continue;
         };
-        let comment = raw[code.len()..].trim_end().to_string();
+        let clean = tighten(&names.write(&clean));
+        let mut comment = raw[code.len()..].trim_end().to_string();
+        if comment[1.min(comment.len())..].starts_with(char::is_alphanumeric) {
+            comment.insert(1, ' ');
+        }
         let comment_column = width(code, indent);
         if clean.is_empty() {
             lines.push(if comment.is_empty() {
@@ -91,7 +214,6 @@ pub fn format(src: &str, indent: usize) -> String {
             });
             continue;
         }
-        ended = word(&clean).eq_ignore_ascii_case("END") && !clean[3..].trim_start().starts_with(':');
         lines.push(Line::Code { code: split_code(&clean, indent), comment, comment_column });
     }
 
@@ -162,18 +284,22 @@ fn format_block(block: &[Line], indent: usize, out: &mut Vec<String>) {
         .unwrap_or(0);
     // Column of the trailing comment above, before and after: a comment may go on below it.
     let mut above: Option<(usize, usize)> = None;
-    for (line, code) in block.iter().zip(codes) {
+    // A comment of its own stands where the code below it starts.
+    let mut starts = vec![None; block.len()];
+    for i in (0..block.len()).rev() {
+        starts[i] = match &block[i] {
+            Line::Comment { .. } => starts.get(i + 1).copied().flatten(),
+            _ => Some(codes[i].chars().take_while(|c| *c == ' ').count().min(indent)),
+        };
+    }
+    for ((line, code), start) in block.iter().zip(codes).zip(starts) {
         match line {
             Line::Comment { text, column: was } => {
                 let at = match above {
                     Some((before, after)) if before == *was => after,
                     _ => {
                         above = None;
-                        if *was == 0 {
-                            0
-                        } else {
-                            indent
-                        }
+                        start.unwrap_or(if *was == 0 { 0 } else { indent })
                     }
                 };
                 out.push(format!("{:at$}{text}", ""));
@@ -201,7 +327,7 @@ fn split_code(clean: &str, indent: usize) -> Code {
     }
     let is = |list: &[&str], w: &str| list.iter().any(|x| x.eq_ignore_ascii_case(w));
     // `label:`, but not the segment in `es: mov ...`.
-    if let Some(after) = rest.strip_prefix(':').filter(|_| !is(&["CS", "DS", "ES", "SS"], first)) {
+    if let Some(after) = rest.strip_prefix(':').filter(|_| !is_segment(first)) {
         let after = after.trim_start();
         if after.is_empty() {
             return Code::Done(format!("{first}:"));
@@ -315,8 +441,8 @@ f  endp   \t
 ";
         let want = "\
 org 100h
-;a  comment ,  kept
-start: mov     ax, 5  ;first
+; a  comment ,  kept
+start: mov     ax, 5  ; first
     add     ax, bx    ; second
                       ; goes on
     ; alone
@@ -328,7 +454,7 @@ x      db 5, 6, 'a , b  ; c'  ; text
 longer dw 1 dup(0)
        db 7
 size = 3
-f PROC
+f proc
     ret
 f endp
 ";
