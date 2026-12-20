@@ -904,7 +904,7 @@ impl MainWindow {
         let hide_caret = if st.cursor_style == emu8086_editor::CursorStyle::Bar { "" } else { " caret-color: transparent;" };
         let css = format!(
             "#emu8086-editor, #emu8086-editor text {{ font-size: {}px; font-family: {}; letter-spacing: {}px; }} \
-             #emu8086-editor {{{} }}",
+             #emu8086-editor, #emu8086-editor text {{{} }}",
             st.effective_font_px(),
             emu8086_editor::settings::css_font_stack(&st.font_family),
             st.letter_spacing,
