@@ -102,29 +102,29 @@ Derste en çok kullanılan kısım. DAP ve Win95 pencereleri aynı CPU durumunu 
 
 ### DAP sunucusu
 
-- [~] P0 · **Adımlama:** Step out, restart ve program koşarken çalışan pause
-- [~] P0 · **Breakpoint'ler:** Koşullu breakpoint, sayaç ve logpoint
-- [~] P0 · **Durum görünümü:** `[DS:SI]` gibi ifadeler ve Stack görünümü
-- [~] P0 · **Bellek:** `loadedSources`
-- [~] P0 · **emu8086-dap sunucusu:** Attach ve TCP; yalnız localhost
-- [ ] P1 · **Oturum yönetimi:** Başlatma ayarları, temiz yeniden başlatma
+- [x] P0 · **Adımlama:** Step out, restart ve program koşarken çalışan pause
+- [x] P0 · **Breakpoint'ler:** Koşullu breakpoint, sayaç ve logpoint
+- [x] P0 · **Durum görünümü:** `[DS:SI]` gibi ifadeler ve Stack görünümü
+- [x] P0 · **Bellek:** `loadedSources`
+- [x] P0 · **emu8086-dap sunucusu:** Attach ve TCP; yalnız localhost
+- [x] P1 · **Oturum yönetimi:** Başlatma ayarları, temiz yeniden başlatma
 - [~] P0 · **DAP entegrasyonu:** VS Code ve Neovim ile uçtan uca deneme
 
 ### Editörde hata ayıklama
 
-- [ ] P1 · **Editör içi debug UI:** Kenardan breakpoint, geçerli satır oku, watch listesi
-- [ ] P1 · **Hover'da canlı değer:** Register ve bellek üstünde canlı değer
-- [~] P1 · **Oturum:** Breakpoint, katlama ve panel düzenini oturuma ekleme
-- [~] P0 · **Oturum/kurtarma:** Aynı bilgileri çökme kurtarmaya da ekleme
+- [x] P1 · **Editör içi debug UI:** Kenardan breakpoint, geçerli satır oku, watch listesi
+- [x] P1 · **Hover'da canlı değer:** Register ve bellek üstünde canlı değer
+- [x] P1 · **Oturum:** Breakpoint, katlama ve panel düzenini oturuma ekleme
+- [x] P0 · **Oturum/kurtarma:** Aynı bilgileri çökme kurtarmaya da ekleme
 
 ### Emülatör pencereleri
 
-- [~] **1 MB Boyunca Kaydırma:** Memory'ye kaydırma çubuğu ve PgUp/PgDn
-- [~] **Değişken / Adres Atlama & Değişim Vurgusu:** Değişkene atlama ve baytlarını vurgulama
-- [~] **Gerçek 3 Sütunlu Yerleşim:** Orta sütunda tıklayıp RAM düzenleme, sade Disassembly
-- [~] **Registers Temizliği & Canlı Vurgu:** Registers'ta odak çıkınca yazma
-- [~] **Tutarlı başlık & çerçeve:** Memory, Extended Viewer ve Flags'e durum çubuğu
-- [~] **Ortak Cairo tablo stili:** Memory List ve OrigCode'a sütun başlığı
+- [x] **1 MB Boyunca Kaydırma:** Memory'ye kaydırma çubuğu ve PgUp/PgDn
+- [x] **Değişken / Adres Atlama & Değişim Vurgusu:** Değişkene atlama ve baytlarını vurgulama
+- [x] **Gerçek 3 Sütunlu Yerleşim:** Orta sütunda tıklayıp RAM düzenleme, sade Disassembly
+- [x] **Registers Temizliği & Canlı Vurgu:** Registers'ta odak çıkınca yazma
+- [x] **Tutarlı başlık & çerçeve:** Memory, Extended Viewer ve Flags'e durum çubuğu
+- [x] **Ortak Cairo tablo stili:** Memory List ve OrigCode'a sütun başlığı
 
 **Bitti sayılması için:** Koşullu breakpoint hem DAP'ta hem arayüzde duruyor. Sonsuz döngü pause ile kesiliyor. Memory penceresi klavyeyle baştan sona geziliyor.
 
