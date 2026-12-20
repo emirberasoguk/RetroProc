@@ -367,9 +367,11 @@ mod tests {
         std::fs::write(&p, "one\n").unwrap();
         let (text, mut m) = FileMeta::read(&p).unwrap();
         assert_eq!(m.external_change(&p), ExternalChange::None);
-        std::fs::write(&p, "two\n").unwrap();
+        // A different length, so the change shows even when both writes share one mtime tick.
+        std::fs::write(&p, "second\n").unwrap();
         assert_eq!(m.external_change(&p), ExternalChange::Modified);
         let bytes = m.to_bytes(&text);
+        std::fs::write(&p, &bytes).unwrap();
         m.note_saved(&p, bytes, &text);
         assert_eq!(m.external_change(&p), ExternalChange::None);
         std::fs::remove_file(&p).unwrap();
