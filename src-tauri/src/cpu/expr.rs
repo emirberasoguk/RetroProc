@@ -250,6 +250,8 @@ struct Parser<'a> {
 struct AddrCtx {
     uses_bp: bool,
     uses_name: bool,
+    /// Element size of the variable in the address
+    size: Option<u8>,
 }
 
 type Res = Result<Value, String>;
@@ -514,7 +516,7 @@ impl<'a> Parser<'a> {
                 self.pos += 3;
                 return Ok(Value::num(ch as i64));
             }
-            Some(b'[') => return self.memory(1, None),
+            Some(b'[') => return self.memory(None, None),
             Some(b'$') => {
                 let digits = self.rest()[1..].bytes().take_while(u8::is_ascii_hexdigit).count();
                 let v = i64::from_str_radix(&self.rest()[1..1 + digits], 16)
@@ -550,7 +552,7 @@ impl<'a> Parser<'a> {
         if let Some(reg) = self.cpu.reg_value(raw) {
             // `ES:[BX]`
             if reg.bits == 16 && self.tok(":") {
-                return self.memory(1, Some(reg.v as u16));
+                return self.memory(None, Some(reg.v as u16));
             }
             return Ok(reg);
         }
@@ -578,7 +580,7 @@ impl<'a> Parser<'a> {
         self.word("ptr");
         self.ws();
         if self.peek() == Some(b'[') {
-            return self.memory(size, None);
+            return self.memory(Some(size), None);
         }
         let v = self.primary()?;
         match v.place {
@@ -588,14 +590,15 @@ impl<'a> Parser<'a> {
     }
 
     /// `[...]` with an optional segment, inside (`[ES:DI]`) or before (`ES:[DI]`) the brackets.
-    fn memory(&mut self, size: u8, seg: Option<u16>) -> Res {
+    /// Without a size it is that of the variable in the address, or a byte.
+    fn memory(&mut self, size: Option<u8>, seg: Option<u16>) -> Res {
         if !self.tok("[") {
             return Err("Expected [".into());
         }
         // `[0700:0100]`: both parts are hex without a suffix, as the emulator windows show them.
         if let Some((s, o, len)) = self.hex_pair() {
             self.pos += len;
-            return Ok(self.cpu.mem_value(s, o, size));
+            return Ok(self.cpu.mem_value(s, o, size.unwrap_or(1)));
         }
         let before = self.pos;
         self.ws();
@@ -609,6 +612,7 @@ impl<'a> Parser<'a> {
             self.pos = before;
         }
         let (off, ctx) = self.address()?;
+        let size = size.or(ctx.size).unwrap_or(1);
         if seg.is_none() && !ctx.uses_name && off > 0xFFFF {
             // Physical address, shown as the segment and offset that reach it.
             let p = (off & 0xF_FFFF) as usize;
@@ -641,6 +645,7 @@ impl<'a> Parser<'a> {
             let term = if let Some(sym) = sym.filter(|_| self.cpu.reg_value(word).is_none()) {
                 self.pos = end;
                 ctx.uses_name = true;
+                ctx.size = Some(sym.size);
                 sym.offset as i64
             } else {
                 ctx.uses_bp |= word.eq_ignore_ascii_case("bp");
@@ -806,6 +811,8 @@ mod tests {
         assert_eq!(num(&c, "count"), 0x1234);
         assert_eq!(num(&c, "byte ptr count"), 0x34);
         assert_eq!(num(&c, "arr[2]"), 7);
+        // The variable gives the size when none is written: `count` is a word here.
+        assert_eq!(num(&c, "[count]"), 0x1234);
         assert_eq!(num(&c, "[arr+1]"), 6);
         assert_eq!(num(&c, "offset arr"), num(&c, "offset count") + 2);
         assert_eq!(num(&c, "LIMIT"), 9);
