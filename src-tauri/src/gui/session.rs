@@ -77,7 +77,7 @@ pub unsafe fn request_quit() {
 /// False when the user cancelled, here or in a Save As dialog.
 unsafe fn confirm_unsaved() -> bool {
     let mut parent = std::ptr::null_mut();
-    let mut dirty: Vec<(usize, String)> = Vec::new();
+    let mut dirty: Vec<(usize, String, Option<String>)> = Vec::new();
     with_app(|app| {
         parent = app.main_win.win.window;
         dirty = app
@@ -87,24 +87,35 @@ unsafe fn confirm_unsaved() -> bool {
             .iter()
             .enumerate()
             .filter(|(_, t)| t.is_dirty())
-            .map(|(i, t)| (i, t.title.clone()))
+            .map(|(i, t)| (i, t.title.clone(), t.path.clone()))
             .collect();
     });
     let choice = match dirty.as_slice() {
         [] => return true,
-        [(_, title)] => ask_save_one(parent, title),
+        [(_, title, _)] => ask_save_one(parent, title),
         many => {
-            let names: Vec<&str> = many.iter().map(|(_, t)| t.as_str()).collect();
-            ask_dialog(
+            // Two files of the same name are told apart by their folders.
+            let names: Vec<String> = many
+                .iter()
+                .map(|(_, title, path)| match path {
+                    Some(p) if many.iter().filter(|m| m.1 == *title).count() > 1 => p.clone(),
+                    _ => title.clone(),
+                })
+                .collect();
+            let (choice, ticked) = crate::gui::win95_dialogs::ask_list_dialog(
                 parent,
                 "emu8086",
-                &format!("Save changes to these files?\n\n{}", names.join("\n")),
-                &[("Save All", SAVE), ("Don't Save", DISCARD), ("Cancel", GTK_RESPONSE_CANCEL)],
-            )
+                "Which files should be saved?\n\nChanges in the files without a tick are lost.",
+                &names,
+                &[("Save Selected", SAVE), ("Don't Save Any", DISCARD), ("Cancel", GTK_RESPONSE_CANCEL)],
+            );
+            let mut ticked = ticked.into_iter();
+            dirty.retain(|_| ticked.next() == Some(true));
+            choice
         }
     };
     match choice {
-        SAVE => dirty.iter().all(|(idx, _)| save_tab(*idx, false)),
+        SAVE => dirty.iter().all(|(idx, ..)| save_tab(*idx, false)),
         DISCARD => true,
         _ => false,
     }

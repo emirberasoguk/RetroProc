@@ -185,8 +185,12 @@ pub static TABLE: &[(&str, &str)] = &[
     // ---- Session / recovery / projects ----
     ("Save changes to {}?", "{} dosyasındaki değişiklikler kaydedilsin mi?"),
     ("Don't Save", "Kaydetme"),
-    ("Save changes to these files?\n\n{}", "Bu dosyalardaki değişiklikler kaydedilsin mi?\n\n{}"),
-    ("Save All", "Tümünü Kaydet"),
+    (
+        "Which files should be saved?\n\nChanges in the files without a tick are lost.",
+        "Hangi dosyalar kaydedilsin?\n\nİşaretsiz dosyalardaki değişiklikler kaybolur.",
+    ),
+    ("Save Selected", "Seçilenleri Kaydet"),
+    ("Don't Save Any", "Hiçbirini Kaydetme"),
     ("Recover", "Kurtar"),
     ("Recover unsaved work from the last session?\n\n{}", "Son oturumdan kaydedilmemiş çalışma kurtarılsın mı?\n\n{}"),
     ("Recovered unsaved work from the last session", "Son oturumdan kaydedilmemiş çalışma kurtarıldı"),

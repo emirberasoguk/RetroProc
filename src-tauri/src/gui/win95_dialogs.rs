@@ -276,6 +276,50 @@ pub unsafe fn show_error_dialog(parent: *mut GtkWindow, title: &str, message: &s
     show_message(parent, 3, title, message);
 }
 
+/// `ask_dialog` with a ticked box for each item; also returns which boxes were left ticked.
+pub unsafe fn ask_list_dialog(
+    parent: *mut GtkWindow,
+    title: &str,
+    message: &str,
+    items: &[String],
+    buttons: &[(&str, c_int)],
+) -> (c_int, Vec<bool>) {
+    extern "C" {
+        fn gtk_dialog_get_content_area(dialog: *mut c_void) -> *mut GtkWidget;
+    }
+    const VISIBLE: usize = 10;
+    let dlg = message_box(parent, 2, title, message);
+    let list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_container_set_border_width(list, 8);
+    let boxes: Vec<_> = items
+        .iter()
+        .map(|item| {
+            let b = gtk_check_button_new_with_label_raw(cstr(item).as_ptr());
+            gtk_toggle_button_set_active(b, GTRUE);
+            gtk_box_pack_start(list, b, GFALSE, GFALSE, 0);
+            b
+        })
+        .collect();
+    let area = if items.len() > VISIBLE {
+        let sw = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
+        gtk_scrolled_window_set_policy(sw, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+        gtk_widget_set_size_request(sw, 420, 240);
+        gtk_container_add(sw, list);
+        sw
+    } else {
+        list
+    };
+    gtk_box_pack_start(gtk_dialog_get_content_area(dlg), area, GTRUE, GTRUE, 0);
+    gtk_widget_show_all(area);
+    for (label, id) in buttons {
+        gtk_dialog_add_button(dlg, cstr(label).as_ptr(), *id);
+    }
+    let r = gtk_dialog_run(dlg);
+    let ticked = boxes.iter().map(|b| gtk_toggle_button_get_active(*b) == GTRUE).collect();
+    gtk_widget_destroy(dlg);
+    (r, ticked)
+}
+
 /// Modal question with custom buttons `(label, response)`. Returns the response, or -1 when the
 /// dialog was closed without a choice.
 pub unsafe fn ask_dialog(parent: *mut GtkWindow, title: &str, message: &str, buttons: &[(&str, c_int)]) -> c_int {
