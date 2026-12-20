@@ -2,6 +2,10 @@
 
 pub static TABLE: &[(&str, &str)] = &[
     (
+        "{} has no size, so one byte is used: write BYTE PTR or WORD PTR before it",
+        "{} için boyut yazılmamış, bir bayt kullanılır: önüne BYTE PTR ya da WORD PTR yazın",
+    ),
+    (
         "{} comes from emu8086.inc: put include 'emu8086.inc' at the top",
         "{} emu8086.inc içindedir: en üste include 'emu8086.inc' yazın",
     ),

@@ -544,10 +544,12 @@ impl<'a> Prog<'a> {
     /// Size in bytes of the operand of MUL or DIV.
     fn size(&self, op: &[Token]) -> Option<u8> {
         let has = |w: &str| op.iter().any(|t| t.upper == w);
-        if has("WORD") {
+        // `w.[si]` is short for WORD PTR.
+        let short = |w: &str| matches!(op, [t, dot, ..] if t.upper == w && dot.kind == TokenKind::Dot);
+        if has("WORD") || short("W") {
             return Some(2);
         }
-        if has("BYTE") {
+        if has("BYTE") || short("B") {
             return Some(1);
         }
         if let [t] = op {
@@ -1036,6 +1038,37 @@ impl<'a> Prog<'a> {
         self.check_segments(out);
         self.check_unreachable(out);
         self.check_org(out);
+        self.check_sizes(out);
+    }
+
+    /// `MOV [SI], 5` writes one byte, but nothing on the line says so. Characters are bytes, and a
+    /// number over 255 needs a word, so those are clear.
+    fn check_sizes(&self, out: &mut Vec<Lint>) {
+        for (i, n) in self.nodes.iter().enumerate().filter(|(_, n)| n.kind == Kind::Ins) {
+            let op = n.op(0);
+            if !op.iter().any(|t| t.upper == "[") || self.size(op).is_some() {
+                continue;
+            }
+            let unclear = match n.mnem.as_str() {
+                "INC" | "DEC" | "NEG" | "NOT" | "MUL" | "IMUL" | "DIV" | "IDIV" => n.ops.len() == 1,
+                "SHL" | "SAL" | "SHR" | "SAR" | "ROL" | "ROR" | "RCL" | "RCR" => n.ops.len() == 2,
+                "MOV" | "ADD" | "ADC" | "SUB" | "SBB" | "CMP" | "AND" | "OR" | "XOR" | "TEST" => {
+                    n.op(1).first().is_some_and(|t| t.kind != TokenKind::String)
+                        && self.constant(n.op(1)).is_some_and(|v| v <= 0xFF)
+                }
+                _ => false,
+            };
+            if unclear {
+                let text: String = op.iter().map(|t| t.text.as_str()).collect();
+                self.say(
+                    out,
+                    i,
+                    "unclear-size",
+                    "{} has no size, so one byte is used: write BYTE PTR or WORD PTR before it",
+                    vec![text],
+                );
+            }
+        }
     }
 
     fn check_segments(&self, out: &mut Vec<Lint>) {
@@ -1165,6 +1198,14 @@ mod tests {
 
     /// For each rule: a wrong program with the line to report, and its corrected version.
     const RULES: &[(&str, usize, &str, &str)] = &[
+        (
+            "unclear-size",
+            3,
+            "org 100h\nmov si, 200h\nmov [si], 5\nret",
+            "org 100h\nmov si, 200h\nmov byte ptr [si], 5\nret",
+        ),
+        ("unclear-size", 2, "org 100h\ninc [bx+si]\nret", "org 100h\ninc word ptr [bx+si]\nret"),
+        ("unclear-size", 2, "org 100h\nshl es:[di], 1\nret", "org 100h\nshl w.es:[di], 1\nret"),
         (
             "int21-no-ah",
             3,
@@ -1296,6 +1337,7 @@ mod tests {
             "loop-cx",
             "unreachable",
             "no-org",
+            "unclear-size",
         ] {
             assert!(source.contains(&format!("\"{rule}\"")) && RULES.iter().any(|r| r.0 == rule), "{rule}");
         }
@@ -1343,6 +1385,8 @@ mod tests {
             "org 100h\ncall print_num\nret\nprint_num:\nmov ah, 2\nint 21h\nret",
             // Hand-written machine code.
             "org 100h\nmov ax, 1\ndb 0cdh, 20h",
+            // The size is clear: a character, a register, a variable, a number that needs a word.
+            "org 100h\nmov [si], 'a'\nmov [si], al\nmov [si], 300\nadd m[si], 5\ninc m\nret\nm db 1, 2",
             // Boot sector.
             "#make_boot#\norg 7c00h\nmov ah, 0eh\nmov al, 'A'\nint 10h\nint 19h",
         ];
@@ -1360,6 +1404,17 @@ mod tests {
         let got = analyze(src, &crate::assembler::assemble(src)).services;
         let of = |line| got.iter().find(|s| s.line == line).map(|s| (s.int, s.ah));
         assert_eq!((of(5), of(7), of(10)), (Some((0x21, 2)), Some((0x16, 2)), Some((0x10, 0x0e))));
+    }
+
+    /// The warning about sizes says "one byte"; this is what the assembler does.
+    #[test]
+    fn memory_without_a_size_is_a_byte() {
+        for (bare, sized) in
+            [("mov [si], 5", "mov byte ptr [si], 5"), ("inc [bx]", "inc byte ptr [bx]"), ("shl [di], 1", "shl byte ptr [di], 1"), ("cmp [si], 5", "cmp byte ptr [si], 5"), ("mul [si]", "mul byte ptr [si]")]
+        {
+            let bytes = |l: &str| crate::assembler::assemble(&format!("org 100h\n{l}\nret")).binary;
+            assert_eq!(bytes(bare), bytes(sized), "{bare}");
+        }
     }
 
     #[test]
