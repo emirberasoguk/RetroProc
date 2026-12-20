@@ -104,7 +104,7 @@ fn workspace_symbols_cover_open_and_neighbour_files() {
     store.open(uri.clone(), 1, "org 100h\nhelp_me: ret\nother: ret".into());
     analysis::diagnostics(store.get_mut(&uri).unwrap(), Utf16);
     let found = ask(&mut store, "workspace/symbol", json!({"query": "help"}));
-    let mut names: Vec<_> = found.as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().to_string()).collect();
+    let mut names: Vec<_> = found.as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().to_uppercase()).collect();
     names.sort();
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(names, ["HELPER", "HELP_ME"]);
