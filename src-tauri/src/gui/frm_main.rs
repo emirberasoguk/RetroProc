@@ -2090,8 +2090,36 @@ pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiAp
     crate::gui::ext::after_check(app, &src, &res);
 }
 
-unsafe fn run_live_editor_check(_buf: *mut GtkTextBuffer) {
-    with_app_mut(|app| run_live_editor_check_app(app));
+/// The live check goes over the whole text, so above this many lines it waits for a pause in typing.
+const LIVE_CHECK_DELAY_LINES: libc::c_int = 2000;
+const LIVE_CHECK_DELAY_MS: libc::c_uint = 300;
+
+thread_local! {
+    static LIVE_CHECK_TIMER: std::cell::Cell<libc::c_uint> = const { std::cell::Cell::new(0) };
+}
+
+unsafe extern "C" fn on_live_check_timer(_data: gpointer) -> gboolean {
+    let mut ran = false;
+    with_app_mut(|app| {
+        ran = true;
+        LIVE_CHECK_TIMER.with(|t| t.set(0));
+        run_live_editor_check_app(app);
+    });
+    // The app is busy, for example behind a dialog: try again.
+    if ran { GFALSE } else { GTRUE }
+}
+
+unsafe fn run_live_editor_check(buf: *mut GtkTextBuffer) {
+    let timer = LIVE_CHECK_TIMER.with(|t| t.replace(0));
+    if timer != 0 {
+        g_source_remove(timer);
+    }
+    if gtk_text_buffer_get_line_count(buf) > LIVE_CHECK_DELAY_LINES {
+        let timer = g_timeout_add(LIVE_CHECK_DELAY_MS, on_live_check_timer, std::ptr::null_mut());
+        LIVE_CHECK_TIMER.with(|t| t.set(timer));
+    } else {
+        with_app_mut(|app| run_live_editor_check_app(app));
+    }
 }
 
 unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gpointer) {

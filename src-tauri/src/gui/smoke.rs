@@ -158,7 +158,14 @@ pub fn measure(dir: &Path) -> bool {
             })
             .collect();
         keys.sort();
-        println!("{lines:>7} lines: open {opened:.0?}, key median {:.1?}, worst {:.1?}", keys[10], keys[19]);
+        // Long files are checked after a pause, outside the key presses above.
+        let t = Instant::now();
+        with_app_mut(|a| unsafe { crate::gui::frm_main::run_live_editor_check_app(a) });
+        let check = settle(t);
+        println!(
+            "{lines:>7} lines: open {opened:.0?}, key median {:.1?}, worst {:.1?}, full check {check:.1?}",
+            keys[10], keys[19]
+        );
     }
     true
 }

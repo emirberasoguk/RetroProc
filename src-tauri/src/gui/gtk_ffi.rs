@@ -404,6 +404,7 @@ extern "C" {
         xalign: c_double,
         yalign: c_double,
     );
+    pub fn gtk_text_buffer_get_line_count(buffer: *mut GtkTextBuffer) -> c_int;
     pub fn gtk_text_buffer_get_insert(buf: *mut GtkTextBuffer) -> *mut c_void;
     pub fn gtk_text_buffer_get_iter_at_mark(
         buf: *mut GtkTextBuffer,
