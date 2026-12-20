@@ -118,7 +118,6 @@ pub static TABLE: &[(&str, &str)] = &[
     (".{}, {} bytes | loaded at {} | starts at {} | stack {} | {} symbols", ".{}, {} bayt | yükleme {} | başlangıç {} | yığın {} | {} simge"),
     ("Kind", "Tür"),
     ("Bytes", "Baytlar"),
-    ("Line", "Satır"),
     ("Address", "Adres"),
     ("Size", "Boyut"),
     ("Inserts", "Eklediği"),
@@ -143,6 +142,5 @@ pub static TABLE: &[(&str, &str)] = &[
     // Window names in the taskbar
     ("symbol_table", "simgeler"),
     ("code_listing", "liste"),
-    ("macro", "makro"),
     ("snippets", "hazır kod"),
 ];

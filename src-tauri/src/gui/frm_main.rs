@@ -71,6 +71,7 @@ pub struct MainWindow {
     pub find_case_cb: *mut GtkWidget,
     pub find_regex_cb: *mut GtkWidget,
     pub find_word_cb: *mut GtkWidget,
+    pub find_sel_cb: *mut GtkWidget,
     pub goto_entry: *mut GtkWidget,
     pub find_status_lbl: *mut GtkWidget,
     pub recent_menu: *mut GtkWidget,
@@ -85,14 +86,9 @@ pub struct MainWindow {
     pub palette_win: Win95Window,
     pub palette_entry: *mut GtkWidget,
     pub palette_list_box: *mut GtkWidget,
-    pub palette_is_outline: bool,
     pub palette_items: Vec<(String, String)>,
-    pub completion_win: Win95Window,
-    pub completion_list_box: *mut GtkWidget,
-    pub completion_items: Vec<String>,
     pub rename_win: Win95Window,
     pub rename_entry: *mut GtkWidget,
-    pub rename_pos: (u32, u32),
     pub editing_tab_idx: Option<usize>,
     pub editing_tab_entry: *mut GtkWidget,
     pub last_tab_click: Option<(usize, u32)>,
@@ -398,10 +394,12 @@ impl MainWindow {
         let find_case_cb = gtk_check_button_new_with_label(cstr("Match case").as_ptr());
         let find_regex_cb = gtk_check_button_new_with_label(cstr("Regex").as_ptr());
         let find_word_cb = gtk_check_button_new_with_label(cstr("Whole word").as_ptr());
+        let find_sel_cb = gtk_check_button_new_with_label(cstr("In selection").as_ptr());
         let goto_entry = gtk_entry_new();
         gtk_entry_set_width_chars(goto_entry, 8);
         let btn_find_next = new_button("Find Next (F3)");
-        let btn_replace_all = new_button("Replace All");
+        let btn_find_prev = new_button("Find Previous");
+        let btn_replace_all = new_button("Replace All...");
         let btn_goto = new_button("Go to Line");
         let find_status_lbl = new_label("Ready");
         add_class(find_status_lbl, "win95-status");
@@ -417,13 +415,18 @@ impl MainWindow {
         gtk_box_pack_start(fopts, find_case_cb, GFALSE, GFALSE, 0);
         gtk_box_pack_start(fopts, find_regex_cb, GFALSE, GFALSE, 0);
         gtk_box_pack_start(fopts, find_word_cb, GFALSE, GFALSE, 0);
-        gtk_grid_attach(fg, fopts, 1, 2, 3, 1);
+        gtk_box_pack_start(fopts, find_sel_cb, GFALSE, GFALSE, 0);
+        gtk_grid_attach(fg, fopts, 0, 2, 3, 1);
+        gtk_grid_attach(fg, btn_find_prev, 3, 2, 1, 1);
         gtk_grid_attach(fg, new_label("Line #:"), 0, 3, 1, 1);
         gtk_grid_attach(fg, goto_entry, 1, 3, 2, 1);
         gtk_grid_attach(fg, btn_goto, 3, 3, 1, 1);
         gtk_box_pack_start(find_win.content_box, fg, GTRUE, GTRUE, 2);
         gtk_box_pack_start(find_win.content_box, find_status_lbl, GFALSE, GFALSE, 2);
 
+        crate::gui::nav_gtk::on_click(find_sel_cb, "toggled", on_find_in_selection, std::ptr::null_mut());
+        crate::gui::nav_gtk::on_click(btn_find_prev, "clicked", on_find_previous_clicked, std::ptr::null_mut());
+        crate::gui::nav_gtk::on_key(find_win.window, on_find_key, find_entry as gpointer);
         connect_signal(
             btn_find_next,
             "clicked",
@@ -492,16 +495,6 @@ impl MainWindow {
             std::ptr::null_mut(),
         );
 
-        // 10. LSP Completion Popup
-        let completion_win =
-            Win95Window::new("completion", "LSP Completion", 320, 220, false, None);
-        let c_sw = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
-        gtk_scrolled_window_set_policy(c_sw, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-        add_class(c_sw, "win95-sunken");
-        let completion_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-        gtk_container_add(c_sw, completion_list_box);
-        gtk_box_pack_start(completion_win.content_box, c_sw, GTRUE, GTRUE, 2);
-
         // 11. LSP Rename Symbol Popup
         let rename_win =
             Win95Window::new("rename_symbol", "Rename Symbol (F2)", 320, 120, false, None);
@@ -562,6 +555,7 @@ impl MainWindow {
             find_case_cb,
             find_regex_cb,
             find_word_cb,
+            find_sel_cb,
             goto_entry,
             find_status_lbl,
             recent_menu,
@@ -575,14 +569,9 @@ impl MainWindow {
             palette_win,
             palette_entry,
             palette_list_box,
-            palette_is_outline: false,
             palette_items: Vec::new(),
-            completion_win,
-            completion_list_box,
-            completion_items: Vec::new(),
             rename_win,
             rename_entry,
-            rename_pos: (0, 0),
             editing_tab_idx: None,
             editing_tab_entry: std::ptr::null_mut(),
             last_tab_click: None,
@@ -1226,21 +1215,11 @@ pub(crate) fn read_asm_file(path: &str) -> Result<String, String> {
 }
 
 pub(crate) unsafe fn lsp_notify_open(app: &mut crate::gui::NativeGuiApp) {
-    let uri = app.main_win.active_doc_uri();
-    let text = app.main_win.tabs.active().text();
-    if let Some(ref mut client) = app.main_win.lsp_client {
-        let _ = client.did_open(&uri, &text);
-    }
+    crate::gui::nav_lsp::sync(app);
 }
 
 pub(crate) unsafe fn lsp_notify_change(app: &mut crate::gui::NativeGuiApp) {
-    app.main_win.lsp_doc_version += 1;
-    let ver = app.main_win.lsp_doc_version;
-    let uri = app.main_win.active_doc_uri();
-    let text = app.main_win.tabs.active().text();
-    if let Some(ref mut client) = app.main_win.lsp_client {
-        let _ = client.did_change_full(&uri, ver, &text);
-    }
+    crate::gui::nav_lsp::sync(app);
 }
 
 pub(crate) unsafe fn load_active_tab_into_view(app: &mut crate::gui::NativeGuiApp) {
@@ -1277,6 +1256,13 @@ unsafe fn open_file_in_tab(
     }
     load_active_tab_into_view(app);
     lsp_notify_open(app);
+}
+
+/// Opens a file for the navigation features, or goes to its tab.
+pub(crate) unsafe fn nav_open_file(app: &mut crate::gui::NativeGuiApp, path: &str) -> Result<(), String> {
+    let (content, meta) = read_asm_file_meta(path)?;
+    open_file_in_tab(app, path, &content, meta);
+    Ok(())
 }
 
 unsafe extern "C" fn on_load_example(_w: *mut GtkWidget, data: gpointer) {
@@ -1728,6 +1714,11 @@ const INSTRUCTIONS_8086: &[&str] = &[
     "SEGMENT", "ENDS", "END", "OFFSET", "BYTE", "WORD", "PTR", "NAME", "INCLUDE",
 ];
 
+/// Every word the editor highlights: instructions, directives and registers.
+pub(crate) fn highlighted_words() -> impl Iterator<Item = &'static str> {
+    INSTRUCTIONS_8086.iter().chain(REGISTERS_8086).copied()
+}
+
 pub fn tokenize_8086_for_highlight(src: &str) -> Vec<(usize, usize, &'static str)> {
     let chars: Vec<char> = src.chars().collect();
     let n = chars.len();
@@ -1812,6 +1803,15 @@ unsafe fn init_syntax_tags(buf: *mut GtkTextBuffer) {
             std::ptr::null::<libc::c_char>(),
         );
     }
+    for (name, color) in crate::gui::nav_actions::COLOUR_TAGS {
+        gtk_text_buffer_create_tag(
+            buf,
+            cstr(name).as_ptr(),
+            fg.as_ptr(),
+            cstr(color).as_ptr(),
+            std::ptr::null::<libc::c_char>(),
+        );
+    }
     // Currently executing line while the emulator runs (same yellow as the Source window)
     let cname = cstr("exec_line");
     let c_pbg = cstr("paragraph-background");
@@ -1873,7 +1873,7 @@ unsafe fn update_bracket_highlight(buf: *mut GtkTextBuffer) {
     let mut it = GtkTextIter::default();
     gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
     let off = gtk_text_iter_get_offset(&it).max(0) as usize;
-    let p = gtk_text_buffer_get_text(buf, &s, &e, GFALSE);
+    let p = gtk_text_buffer_get_text(buf, &s, &e, GTRUE);
     if p.is_null() {
         return;
     }
@@ -2024,31 +2024,61 @@ unsafe fn update_line_numbers(tv: *mut GtkWidget, src: &str, error_lines: &[usiz
 }
 
 unsafe fn apply_syntax_highlighting(buf: *mut GtkTextBuffer) {
-    let mut start = GtkTextIter::default();
-    let mut end = GtkTextIter::default();
-    gtk_text_buffer_get_start_iter(buf, &mut start);
-    gtk_text_buffer_get_end_iter(buf, &mut end);
-    gtk_text_buffer_remove_all_tags(buf, &start, &end);
+    clear_tags(buf, &["fold"]);
+    HIGHLIGHTED.with(|h| *h.borrow_mut() = None);
+    highlight_changes(buf, &crate::gui::nav_gtk::full_text(buf));
+}
 
-    let p = gtk_text_buffer_get_text(buf, &start, &end, GFALSE);
-    if p.is_null() {
-        return;
+/// Colours the lines that changed since the last call; the others kept their tags.
+unsafe fn highlight_changes(buf: *mut GtkTextBuffer, src: &str) {
+    use crate::gui::nav_gtk::iter_at;
+    use emu8086_editor::nav::LineEdit;
+    let old = HIGHLIGHTED.with(|h| h.borrow_mut().replace(src.to_string()));
+    let (first, count) = match &old {
+        None => (0, usize::MAX),
+        Some(old) => match LineEdit::between(old, src) {
+            Some(e) => (e.at, e.added),
+            None => return,
+        },
+    };
+    let lines = || src.split('\n');
+    let start: usize = lines().take(first).map(|l| l.chars().count() + 1).sum();
+    let part = lines().skip(first).take(count).collect::<Vec<_>>().join("\n");
+    let (s, e) = (iter_at(buf, start), iter_at(buf, start + part.chars().count()));
+    for tag in SYNTAX_TAGS {
+        gtk_text_buffer_remove_tag_by_name(buf, cstr(tag).as_ptr(), &s, &e);
     }
-    let src = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
-    g_free(p as gpointer);
+    for (s, e, tag) in tokenize_8086_for_highlight(&part) {
+        let (s, e) = (iter_at(buf, start + s), iter_at(buf, start + e));
+        gtk_text_buffer_apply_tag_by_name(buf, cstr(tag).as_ptr(), &s, &e);
+    }
+}
 
-    let spans = tokenize_8086_for_highlight(&src);
-    let mut s_iter = GtkTextIter::default();
-    let mut e_iter = GtkTextIter::default();
-    for (s, e, tag) in spans {
-        gtk_text_buffer_get_iter_at_offset(buf, &mut s_iter, s as libc::c_int);
-        gtk_text_buffer_get_iter_at_offset(buf, &mut e_iter, e as libc::c_int);
-        let ctag = cstr(tag);
-        gtk_text_buffer_apply_tag_by_name(buf, ctag.as_ptr(), &s_iter, &e_iter);
+const SYNTAX_TAGS: [&str; 5] = ["inst", "reg", "num", "str", "comment"];
+
+/// Removes all tags but the ones in `keep`.
+unsafe fn clear_tags(buf: *mut GtkTextBuffer, keep: &[&str]) {
+    use crate::gui::nav_gtk::{gtk_text_buffer_get_tag_table, gtk_text_tag_table_foreach, gtk_text_tag_table_lookup};
+    unsafe extern "C" fn collect(tag: *mut GtkTextTag, out: gpointer) {
+        (*(out as *mut Vec<*mut GtkTextTag>)).push(tag);
+    }
+    let table = gtk_text_buffer_get_tag_table(buf);
+    let mut all: Vec<*mut GtkTextTag> = Vec::new();
+    gtk_text_tag_table_foreach(table, collect, &mut all as *mut _ as gpointer);
+    let kept: Vec<_> = keep.iter().map(|n| gtk_text_tag_table_lookup(table, cstr(n).as_ptr())).collect();
+    let (mut s, mut e) = (GtkTextIter::default(), GtkTextIter::default());
+    gtk_text_buffer_get_start_iter(buf, &mut s);
+    gtk_text_buffer_get_end_iter(buf, &mut e);
+    for tag in all.into_iter().filter(|t| !kept.contains(t)) {
+        crate::gui::nav_gtk::gtk_text_buffer_remove_tag(buf, tag, &s, &e);
     }
 }
 
 thread_local! {
+    /// The text whose syntax colours are on the buffer
+    static HIGHLIGHTED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// 1-based line the user is typing on; 0 once the cursor left it
+    static TYPING_LINE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static LAST_CURSOR_LINE: std::cell::Cell<usize> = const { std::cell::Cell::new(1) };
     static EDITOR_SYNCING_GUARD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static SCROLL_CURSOR_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -2093,23 +2123,36 @@ pub fn filter_inactive_line_errors<T>(items: &[T], cursor_line: usize, line_of: 
     items.iter().filter(|e| line_of(e) != cursor_line).collect()
 }
 
+/// Line whose errors wait until the user is done with it, or 0.
+pub(crate) fn typing_line() -> usize {
+    TYPING_LINE.with(|t| t.get())
+}
+
 pub(crate) unsafe fn run_live_editor_check_app(app: &mut crate::gui::NativeGuiApp) {
     let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
     let cursor_line = current_cursor_line(buf);
     LAST_CURSOR_LINE.with(|c| c.set(cursor_line));
 
-    if app.config.syntax_highlighting {
-        apply_syntax_highlighting(buf);
-    } else {
-        let mut s = GtkTextIter::default();
-        let mut e = GtkTextIter::default();
-        gtk_text_buffer_get_start_iter(buf, &mut s);
-        gtk_text_buffer_get_end_iter(buf, &mut e);
-        gtk_text_buffer_remove_all_tags(buf, &s, &e);
+    crate::gui::nav_lsp::cancel_check();
+    if typing_line() != cursor_line {
+        TYPING_LINE.with(|t| t.set(0));
     }
+
     let src = get_text_view_text(app.main_win.editor_tv);
-    let res = crate::assembler::assemble(&src);
-    let visible_errors = filter_inactive_line_errors(&res.errors, cursor_line, |e| e.line);
+    let mut keep = vec!["fold"];
+    if app.config.syntax_highlighting {
+        // Colours stay on unchanged text, so typing does not make the whole file flicker.
+        keep.extend(SYNTAX_TAGS);
+        keep.extend(crate::gui::nav_actions::COLOUR_TAGS.map(|c| c.0));
+    } else {
+        HIGHLIGHTED.with(|h| *h.borrow_mut() = None);
+    }
+    clear_tags(buf, &keep);
+    if app.config.syntax_highlighting {
+        highlight_changes(buf, &src);
+    }
+    let res = crate::gui::nav_actions::assembled(&src);
+    let visible_errors = filter_inactive_line_errors(&res.errors, typing_line(), |e| e.line);
     let err_lines: Vec<usize> = visible_errors.iter().map(|e| e.line).collect();
     update_line_numbers(app.main_win.line_num_tv, &src, &err_lines);
 
@@ -2220,19 +2263,28 @@ unsafe extern "C" fn on_editor_buffer_changed(buf: *mut GtkTextBuffer, _data: gp
             }
             app.main_win.tabs.active_mut().apply_text_replace(&src, off, true);
             app.main_win.rebuild_tab_bar();
-            app.main_win.lsp_doc_version += 1;
-            let ver = app.main_win.lsp_doc_version;
-            let uri = app.main_win.active_doc_uri();
-            if let Some(ref mut client) = app.main_win.lsp_client {
-                let _ = client.did_change_full(&uri, ver, &src);
-            }
+            lsp_notify_change(app);
             app.history_win.refresh(&app.main_win.tabs);
             schedule_scroll_editor_cursor_into_view();
             crate::gui::ext::text_changed(app);
         }
         app.main_win.update_editor_status();
+        if syncing {
+            return;
+        }
+        // Errors show once a line is finished: at once after Enter, otherwise when typing pauses.
+        let line = current_cursor_line(buf);
+        let new_line = LAST_CURSOR_LINE.with(|c| c.get()) != line;
+        TYPING_LINE.with(|t| t.set(line));
+        if new_line && crate::gui::nav_actions::check_is_quick() {
+            run_live_editor_check_app(app);
+        } else {
+            if app.config.syntax_highlighting {
+                highlight_changes(buf, &get_text_view_text(app.main_win.editor_tv));
+            }
+            crate::gui::nav_lsp::check_later();
+        }
     });
-    run_live_editor_check(buf);
 }
 
 /// Programmatic edits also start a user action, but they run while the app is borrowed, so
@@ -2253,55 +2305,108 @@ unsafe extern "C" fn on_editor_paste_done(
     });
 }
 
+/// What the find window asks for: the query and the characters it is limited to.
+unsafe fn find_request(app: &crate::gui::NativeGuiApp) -> (emu8086_editor::search::Query, Option<(usize, usize)>) {
+    let on = |cb| gtk_toggle_button_get_active(cb) != 0;
+    let mw = &app.main_win;
+    let query = emu8086_editor::search::Query {
+        pattern: get_entry_text(mw.find_entry),
+        case: on(mw.find_case_cb),
+        regex: on(mw.find_regex_cb),
+        word: on(mw.find_word_cb),
+    };
+    (query, app.nav_ext.find_range.filter(|_| on(mw.find_sel_cb)))
+}
+
+/// Opens the find window with the selected word; several selected lines limit the search.
+unsafe fn open_find(app: &mut crate::gui::NativeGuiApp) {
+    let picked = crate::gui::nav_gtk::selection(app);
+    if let Some((a, b)) = picked {
+        let text: String = app.main_win.tabs.active().text().chars().skip(a).take(b - a).collect();
+        let many = text.contains('\n');
+        if !many {
+            set_entry_text(app.main_win.find_entry, &text);
+        } else {
+            app.nav_ext.find_range = picked;
+        }
+        gtk_toggle_button_set_active(app.main_win.find_sel_cb, if many { GTRUE } else { GFALSE });
+    }
+    app.main_win.find_win.present();
+    gtk_widget_grab_focus(app.main_win.find_entry);
+}
+
+unsafe extern "C" fn on_find_in_selection(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        if gtk_toggle_button_get_active(app.main_win.find_sel_cb) == 0 {
+            return;
+        }
+        app.nav_ext.find_range = crate::gui::nav_gtk::selection(app);
+        let text = if app.nav_ext.find_range.is_some() { "Only the selected text is searched" } else { "Select text in the editor first" };
+        set_label_text(app.main_win.find_status_lbl, text);
+        if app.nav_ext.find_range.is_none() {
+            gtk_toggle_button_set_active(app.main_win.find_sel_cb, GFALSE);
+        }
+    });
+}
+
+/// Escape closes the window, Shift+Enter goes backwards.
+unsafe extern "C" fn on_find_key(w: *mut GtkWidget, ev: *mut GdkEventKey, entry: gpointer) -> gboolean {
+    use crate::gui::nav_gtk::{gtk_widget_has_focus, SHIFT};
+    match (*ev).keyval {
+        0xFF1B => {
+            gtk_widget_hide(w);
+            crate::gui::nav_ext::windows_changed();
+        }
+        0xFF0D | 0xFF8D if (*ev).state & SHIFT != 0 && gtk_widget_has_focus(entry as *mut GtkWidget) != 0 => {
+            with_app_mut(|app| perform_find(app, true));
+        }
+        _ => return GFALSE,
+    }
+    GTRUE
+}
+
 unsafe fn perform_find_next(app: &mut crate::gui::NativeGuiApp) {
-    let needle = get_entry_text(app.main_win.find_entry);
-    if needle.is_empty() {
+    perform_find(app, false);
+}
+
+unsafe fn perform_find(app: &mut crate::gui::NativeGuiApp, back: bool) {
+    let (query, within) = find_request(app);
+    if query.pattern.is_empty() {
         app.main_win.find_win.present();
         gtk_widget_grab_focus(app.main_win.find_entry);
         return;
     }
-    let case_sensitive = gtk_toggle_button_get_active(app.main_win.find_case_cb) != 0;
-    let use_regex = gtk_toggle_button_get_active(app.main_win.find_regex_cb) != 0;
-    let whole_word = gtk_toggle_button_get_active(app.main_win.find_word_cb) != 0;
-    let src = get_text_view_text(app.main_win.editor_tv);
+    let status = app.main_win.find_status_lbl;
+    let re = match query.compile() {
+        Ok(re) => re,
+        Err(e) => return set_label_text(status, &e),
+    };
     let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
-    let mut from_char = 0usize;
-    let mut sel_s_it = GtkTextIter::default();
-    let mut sel_e_it = GtkTextIter::default();
-    if gtk_text_buffer_get_selection_bounds(buf, &mut sel_s_it, &mut sel_e_it) != 0 {
-        let sel_s = gtk_text_iter_get_offset(&sel_s_it).max(0) as usize;
-        from_char = sel_s.saturating_add(1);
+    let (sel_start, sel_end) = crate::gui::nav_gtk::selection(app).unwrap_or_else(|| {
+        let off = crate::gui::nav_gtk::cursor_offset(app);
+        (off, off)
+    });
+    let matches = emu8086_editor::search::find(&app.main_win.tabs.active().text(), &re, within);
+    if matches.is_empty() {
+        return set_label_text(status, "Not found");
+    }
+    let idx = if back {
+        matches.iter().rposition(|m| m.0 < sel_start).unwrap_or(matches.len() - 1)
     } else {
-        let mark = gtk_text_buffer_get_insert(buf);
-        if !mark.is_null() {
-            let mut iter = GtkTextIter::default();
-            gtk_text_buffer_get_iter_at_mark(buf, &mut iter, mark);
-            from_char = gtk_text_iter_get_offset(&iter).max(0) as usize;
-        }
-    }
-    match ed_ops::find_all_matches(&src, &needle, case_sensitive, use_regex, whole_word) {
-        Ok(matches) if !matches.is_empty() => {
-            let idx = matches
-                .iter()
-                .position(|&(s, _)| s >= from_char)
-                .unwrap_or(0);
-            let (start_c, end_c) = matches[idx];
-            let mut s_it = GtkTextIter::default();
-            let mut e_it = GtkTextIter::default();
-            gtk_text_buffer_get_iter_at_offset(buf, &mut s_it, start_c as libc::c_int);
-            gtk_text_buffer_get_iter_at_offset(buf, &mut e_it, end_c as libc::c_int);
-            gtk_text_buffer_select_range(buf, &e_it, &s_it);
-            gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut s_it, 0.1, GFALSE, 0.0, 0.0);
-            set_label_text(
-                app.main_win.find_status_lbl,
-                &format!("Match {} / {} (char {})", idx + 1, matches.len(), start_c),
-            );
-            run_live_editor_check_app(app);
-            app.main_win.update_editor_status();
-        }
-        Ok(_) => set_label_text(app.main_win.find_status_lbl, "Not found"),
-        Err(e) => set_label_text(app.main_win.find_status_lbl, &e),
-    }
+        // The selection is the current match unless it is empty.
+        let from = if sel_end > sel_start { sel_start + 1 } else { sel_start };
+        matches.iter().position(|m| m.0 >= from).unwrap_or(0)
+    };
+    let (start, end) = matches[idx];
+    let (mut s_it, e_it) = (crate::gui::nav_gtk::iter_at(buf, start), crate::gui::nav_gtk::iter_at(buf, end));
+    let lines = (gtk_text_iter_get_line(&s_it).max(0) as usize, gtk_text_iter_get_line(&e_it).max(0) as usize);
+    crate::gui::nav_gutter::open_between(app, lines.0, lines.1);
+    gtk_text_buffer_select_range(buf, &e_it, &s_it);
+    gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut s_it, 0.1, GFALSE, 0.0, 0.0);
+    set_label_text(status, &format!("Match {} / {} (char {})", idx + 1, matches.len(), start));
+    run_live_editor_check_app(app);
+    crate::gui::ext::cursor_moved(app);
+    app.main_win.update_editor_status();
 }
 
 unsafe fn apply_comment_block(app: &mut crate::gui::NativeGuiApp, add_comment: bool) {
@@ -2328,27 +2433,25 @@ unsafe extern "C" fn on_find_next_clicked(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| perform_find_next(app));
 }
 
+unsafe extern "C" fn on_find_previous_clicked(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| perform_find(app, true));
+}
+
+/// Shows what would change; nothing is replaced before the user agrees in the preview.
 unsafe extern "C" fn on_replace_all_clicked(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
-        let needle = get_entry_text(app.main_win.find_entry);
-        let repl = get_entry_text(app.main_win.replace_entry);
-        let case_sensitive = gtk_toggle_button_get_active(app.main_win.find_case_cb) != 0;
-        let use_regex = gtk_toggle_button_get_active(app.main_win.find_regex_cb) != 0;
-        let whole_word = gtk_toggle_button_get_active(app.main_win.find_word_cb) != 0;
-        let src = get_text_view_text(app.main_win.editor_tv);
-        match ed_ops::replace_all_matches(&src, &needle, &repl, case_sensitive, use_regex, whole_word) {
-            Ok((updated, count)) => {
-                if count > 0 {
-                    app.main_win.tabs.active_mut().apply_text_replace(&updated, 0, false);
-                    load_active_tab_into_view(app);
-                    lsp_notify_change(app);
-                }
-                set_label_text(
-                    app.main_win.find_status_lbl,
-                    &format!("Replaced {} occurrence(s)", count),
-                );
+        let (query, within) = find_request(app);
+        let by = get_entry_text(app.main_win.replace_entry);
+        let text = app.main_win.tabs.active().text();
+        let status = app.main_win.find_status_lbl;
+        match emu8086_editor::search::plan_replace(&text, &query, &by, within) {
+            Ok(edits) if edits.is_empty() => set_label_text(status, "Not found"),
+            Ok(edits) => {
+                let title = crate::i18n::tf("Replace \"{}\" with \"{}\"", &[&query.pattern, &by]);
+                let change = crate::gui::nav_panels::Change { title, note: String::new(), text, edits };
+                crate::gui::nav_panels::show_preview(app, change);
             }
-            Err(e) => set_label_text(app.main_win.find_status_lbl, &e),
+            Err(e) => set_label_text(status, &e),
         }
     });
 }
@@ -2454,50 +2557,39 @@ unsafe fn clear_box_children(box_w: *mut GtkWidget) {
     }
 }
 
+/// Lower case for matching: I, İ, ı and i are the same letter, so "izleme" finds "İzleme".
+fn fold_tr(s: &str) -> String {
+    s.replace(['I', 'İ', 'ı'], "i").to_lowercase()
+}
+
 unsafe fn rebuild_palette_list(app: &mut crate::gui::NativeGuiApp) {
     clear_box_children(app.main_win.palette_list_box);
     let q = get_entry_text(app.main_win.palette_entry).to_ascii_lowercase();
     app.main_win.palette_items.clear();
 
-    if app.main_win.palette_is_outline {
-        let src = get_text_view_text(app.main_win.editor_tv);
-        let res = crate::assembler::assemble(&src);
-        for sym in &res.symbols {
-            if sym.line == 0 {
-                continue;
+    let mut found = app.main_win.commands.fuzzy_search(&q);
+    if crate::i18n::is_tr() && !q.is_empty() {
+        // Also match the Turkish titles shown in the palette.
+        for meta in app.main_win.commands.list() {
+            let tr_title = fold_tr(&crate::i18n::t(&meta.title));
+            if tr_title.contains(&fold_tr(&q)) && !found.iter().any(|m| m.id == meta.id) {
+                found.push(meta);
             }
-            let lbl = format!("{}  ({})  —  line {}", sym.name, sym.kind, sym.line);
-            if q.is_empty() || lbl.to_ascii_lowercase().contains(&q) {
-                app.main_win
-                    .palette_items
-                    .push((sym.line.to_string(), lbl));
-            }
-        }
-    } else {
-        let mut found = app.main_win.commands.fuzzy_search(&q);
-        if crate::i18n::is_tr() && !q.is_empty() {
-            // Also match the Turkish titles shown in the palette.
-            for meta in app.main_win.commands.list() {
-                let tr_title = crate::i18n::t(&meta.title).to_lowercase();
-                if tr_title.contains(&q) && !found.iter().any(|m| m.id == meta.id) {
-                    found.push(meta);
-                }
-            }
-        }
-        for meta in found {
-            let title = crate::i18n::t(&meta.title);
-            let lbl = if meta.shortcut_label.is_empty() {
-                title.to_string()
-            } else {
-                format!("{}   [{}]", title, meta.shortcut_label)
-            };
-            app.main_win
-                .palette_items
-                .push((meta.id.to_string(), lbl));
         }
     }
+    for meta in found {
+        let title = crate::i18n::t(&meta.title);
+        let lbl = if meta.shortcut_label.is_empty() {
+            title.to_string()
+        } else {
+            format!("{}   [{}]", title, meta.shortcut_label)
+        };
+        app.main_win
+            .palette_items
+            .push((meta.id.to_string(), lbl));
+    }
 
-    for (idx, (_, label)) in app.main_win.palette_items.iter().take(40).enumerate() {
+    for (idx, (_, label)) in app.main_win.palette_items.iter().take(200).enumerate() {
         let b = new_button(label);
         gtk_box_pack_start(app.main_win.palette_list_box, b, GFALSE, GFALSE, 0);
         connect_signal(
@@ -2538,27 +2630,13 @@ unsafe fn run_palette_item(app: &mut crate::gui::NativeGuiApp, idx: usize) -> Op
         return None;
     };
     app.main_win.palette_win.hide();
-    if app.main_win.palette_is_outline {
-        if let Ok(line1) = key.parse::<usize>() {
-            let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
-            let mut it = GtkTextIter::default();
-            gtk_text_buffer_get_iter_at_line(buf, &mut it, line1.saturating_sub(1) as libc::c_int);
-            gtk_text_buffer_select_range(buf, &it, &it);
-            gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut it, 0.1, GFALSE, 0.0, 0.0);
-            gtk_widget_grab_focus(app.main_win.editor_tv);
-            run_live_editor_check_app(app);
-            app.main_win.update_editor_status();
-        }
-        None
-    } else {
-        match key.as_str() {
-            "file.new" => Some(0),
-            "file.open" => Some(1),
-            "file.save" => Some(2),
-            _ => {
-                let _ = execute_editor_command(app, &key);
-                None
-            }
+    match key.as_str() {
+        "file.new" => Some(0),
+        "file.open" => Some(1),
+        "file.save" => Some(2),
+        _ => {
+            let _ = execute_editor_command(app, &key);
+            None
         }
     }
 }
@@ -2743,87 +2821,20 @@ unsafe extern "C" fn on_tab_inline_rename_key(
     GFALSE
 }
 
-unsafe extern "C" fn on_completion_pick(_w: *mut GtkWidget, data: gpointer) {
-    let idx = data as usize;
-    let mut picked: Option<(String, *mut GtkWidget)> = None;
-    with_app_mut(|app| {
-        if let Some(item) = app.main_win.completion_items.get(idx).cloned() {
-            app.main_win.completion_win.hide();
-            picked = Some((item, app.main_win.editor_tv));
-        }
-    });
-    if let Some((item, editor_tv)) = picked {
-        let buf = gtk_text_view_get_buffer(editor_tv);
-        let mark = gtk_text_buffer_get_insert(buf);
-        if !mark.is_null() {
-            let mut it = GtkTextIter::default();
-            gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
-            let c = cstr(&item);
-            gtk_text_buffer_begin_user_action(buf);
-            gtk_text_buffer_insert(buf, &mut it, c.as_ptr(), -1);
-            gtk_text_buffer_end_user_action(buf);
-            with_app_mut(|app| {
-                app.main_win.tabs.active_mut().recording.relabel_action(EditSource::Completion);
-                app.history_win.refresh(&app.main_win.tabs);
-            });
-        }
-        gtk_widget_grab_focus(editor_tv);
-    }
-}
-
 unsafe extern "C" fn on_rename_ok(_w: *mut GtkWidget, _data: gpointer) {
+    let mut result = Ok(());
+    let mut window = std::ptr::null_mut();
     with_app_mut(|app| {
+        window = app.main_win.rename_win.window;
         let new_name = get_entry_text(app.main_win.rename_entry).trim().to_string();
-        app.main_win.rename_win.hide();
-        if new_name.is_empty() {
-            return;
-        }
-        let uri = app.main_win.active_doc_uri();
-        let (ln, col) = app.main_win.rename_pos;
-        if let Some(ref mut client) = app.main_win.lsp_client {
-            if let Ok(edits) = client.rename(&uri, ln, col, &new_name) {
-                if !edits.is_empty() {
-                    let src = get_text_view_text(app.main_win.editor_tv);
-                    let mut lines: Vec<String> = src.split('\n').map(String::from).collect();
-                    let mut sorted = edits;
-                    sorted.sort_by(|a, b| (b.start_line, b.start_char).cmp(&(a.start_line, a.start_char)));
-                    for ed in sorted {
-                        if let Some(l) = lines.get_mut(ed.start_line as usize) {
-                            let chars: Vec<char> = l.chars().collect();
-                            let s = (ed.start_char as usize).min(chars.len());
-                            let e = (ed.end_char as usize).min(chars.len());
-                            let prefix: String = chars[..s].iter().collect();
-                            let suffix: String = chars[e..].iter().collect();
-                            *l = format!("{}{}{}", prefix, ed.new_text, suffix);
-                        }
-                    }
-                    let updated = lines.join("\n");
-                    app.main_win.tabs.active_mut().apply_text_replace(&updated, 0, false);
-                    load_active_tab_into_view(app);
-                    lsp_notify_change(app);
-                    return;
-                }
-            }
-        }
-        // Fallback whole-word replace via assembler symbol
-        let src = get_text_view_text(app.main_win.editor_tv);
-        let buf = gtk_text_view_get_buffer(app.main_win.editor_tv);
-        let mark = gtk_text_buffer_get_insert(buf);
-        let mut off = 0usize;
-        if !mark.is_null() {
-            let mut it = GtkTextIter::default();
-            gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
-            off = gtk_text_iter_get_offset(&it).max(0) as usize;
-        }
-        let word = word_at_cursor(&src, off);
-        if !word.is_empty() {
-            if let Ok((updated, _)) = ed_ops::replace_all_matches(&src, &word, &new_name, false, false, true) {
-                app.main_win.tabs.active_mut().apply_text_replace(&updated, off, false);
-                load_active_tab_into_view(app);
-                lsp_notify_change(app);
-            }
+        result = crate::gui::nav_actions::rename(app, &new_name);
+        if result.is_ok() {
+            app.main_win.rename_win.hide();
         }
     });
+    if let Err(e) = result {
+        crate::gui::win95_dialogs::show_error_dialog(window, "Rename Symbol", e);
+    }
 }
 
 unsafe extern "C" fn on_rename_cancel(_w: *mut GtkWidget, _data: gpointer) {
@@ -2840,7 +2851,7 @@ pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, 
         gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
         off = gtk_text_iter_get_offset(&it).max(0) as usize;
     }
-    let (ln1, col1) = ed_ops::line_col_from_char_offset(&src, off);
+    let (ln1, _) = ed_ops::line_col_from_char_offset(&src, off);
 
     match cmd_id {
         "edit.undo" => {
@@ -2929,8 +2940,7 @@ pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, 
             lsp_notify_change(app);
         }
         "edit.find" => {
-            app.main_win.find_win.present();
-            gtk_widget_grab_focus(app.main_win.find_entry);
+            open_find(app);
         }
         "edit.findNext" => perform_find_next(app),
         "edit.gotoLine" => {
@@ -2962,18 +2972,13 @@ pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, 
             app.main_win.update_editor_status();
         }
         "view.commandPalette" => {
-            app.main_win.palette_is_outline = false;
             set_entry_text(app.main_win.palette_entry, "");
             rebuild_palette_list(app);
             app.main_win.palette_win.present();
             gtk_widget_grab_focus(app.main_win.palette_entry);
         }
         "view.outline" => {
-            app.main_win.palette_is_outline = true;
-            set_entry_text(app.main_win.palette_entry, "");
-            rebuild_palette_list(app);
-            app.main_win.palette_win.present();
-            gtk_widget_grab_focus(app.main_win.palette_entry);
+            crate::gui::nav_panels::open_outline(app);
         }
         "view.codeHistory" => app.history_win.open(&app.main_win.tabs),
         "tab.new" => {
@@ -2988,61 +2993,11 @@ pub(crate) unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, 
             app.main_win.tabs.switch_next();
             load_active_tab_into_view(app);
         }
-        "lsp.completion" => {
-            let uri = app.main_win.active_doc_uri();
-            let mut items: Vec<String> = Vec::new();
-            if let Some(ref mut client) = app.main_win.lsp_client {
-                if let Ok(list) = client.completion(&uri, (ln1 - 1) as u32, (col1 - 1) as u32) {
-                    items = list.into_iter().take(25).map(|i| i.label).collect();
-                }
-            }
-            if items.is_empty() {
-                let res = crate::assembler::assemble(&src);
-                items = res.symbols.into_iter().map(|s| s.name).take(25).collect();
-            }
-            clear_box_children(app.main_win.completion_list_box);
-            app.main_win.completion_items = items;
-            for (idx, lbl) in app.main_win.completion_items.iter().enumerate() {
-                let b = new_button(lbl);
-                gtk_box_pack_start(app.main_win.completion_list_box, b, GFALSE, GFALSE, 0);
-                connect_signal(
-                    b,
-                    "clicked",
-                    std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                        on_completion_pick,
-                    ),
-                    idx as gpointer,
-                );
-            }
-            gtk_widget_show_all(app.main_win.completion_list_box);
-            app.main_win.completion_win.present();
-        }
-        "lsp.gotoDefinition" => {
-            let uri = app.main_win.active_doc_uri();
-            let mut target_line: Option<usize> = None;
-            if let Some(ref mut client) = app.main_win.lsp_client {
-                if let Ok(Some(loc)) = client.goto_definition(&uri, (ln1 - 1) as u32, (col1 - 1) as u32) {
-                    target_line = Some(loc.line as usize + 1);
-                }
-            }
-            if target_line.is_none() {
-                let w = word_at_cursor(&src, off).to_ascii_uppercase();
-                let res = crate::assembler::assemble(&src);
-                target_line = res.symbols.iter().find(|s| s.name == w).map(|s| s.line);
-            }
-            if let Some(l1) = target_line {
-                let mut it = GtkTextIter::default();
-                gtk_text_buffer_get_iter_at_line(buf, &mut it, l1.saturating_sub(1) as libc::c_int);
-                gtk_text_buffer_select_range(buf, &it, &it);
-                gtk_text_view_scroll_to_iter(app.main_win.editor_tv, &mut it, 0.1, GFALSE, 0.0, 0.0);
-                run_live_editor_check_app(app);
-                app.main_win.update_editor_status();
-            }
-        }
+        "lsp.completion" => crate::gui::nav_complete::trigger(app),
+        "lsp.gotoDefinition" => crate::gui::nav_actions::definition(app),
         "lsp.rename" => {
             let w = word_at_cursor(&src, off);
             if !w.is_empty() {
-                app.main_win.rename_pos = ((ln1 - 1) as u32, (col1 - 1) as u32);
                 set_entry_text(app.main_win.rename_entry, &w);
                 app.main_win.rename_win.present();
                 gtk_widget_grab_focus(app.main_win.rename_entry);
@@ -3222,7 +3177,13 @@ unsafe extern "C" fn on_editor_mark_set(
 #[cfg(test)]
 mod tests {
     use super::gdk_keyval_to_keystroke;
-    use super::{filter_inactive_line_errors, line_char_range, normalize_tab_title};
+    use super::{filter_inactive_line_errors, fold_tr, line_char_range, normalize_tab_title};
+
+    #[test]
+    fn palette_search_ignores_turkish_i_forms() {
+        assert_eq!(fold_tr("İzleme"), fold_tr("izleme"));
+        assert_eq!(fold_tr("YIĞIN"), fold_tr("yığın"));
+    }
 
     #[test]
     fn font_and_zoom_keys_resolve_on_us_and_turkish_layouts() {
