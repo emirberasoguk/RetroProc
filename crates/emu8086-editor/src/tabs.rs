@@ -16,6 +16,8 @@ pub struct EditorTab {
     pub saved_revision: usize,
     /// How the file was stored on disk (encoding, line end).
     pub file: FileMeta,
+    /// Pinned tabs stay at the left and survive "close others".
+    pub pinned: bool,
 }
 
 impl EditorTab {
@@ -30,11 +32,17 @@ impl EditorTab {
             recording: Recording::new(text),
             saved_revision: 0,
             file: FileMeta::default(),
+            pinned: false,
         }
     }
 
     pub fn is_dirty(&self) -> bool {
         self.history.current_revision() != self.saved_revision
+    }
+
+    /// Makes the tab count as changed, e.g. after its encoding or line end was switched.
+    pub fn mark_dirty(&mut self) {
+        self.saved_revision = usize::MAX;
     }
 
     pub fn text(&self) -> String {
@@ -173,9 +181,103 @@ impl TabManager {
         true
     }
 
+    /// Moves tab `idx` one place left (`-1`) or right (`1`) within its group (pinned tabs stay
+    /// left of the others). Returns the new index.
+    pub fn move_tab(&mut self, idx: usize, delta: isize) -> Option<usize> {
+        let to = idx.checked_add_signed(delta).filter(|&t| t < self.tabs.len())?;
+        if self.tabs[idx].pinned != self.tabs[to].pinned {
+            return None;
+        }
+        let active_id = self.active().id;
+        self.tabs.swap(idx, to);
+        self.active_idx = self.tabs.iter().position(|t| t.id == active_id).unwrap_or(0);
+        Some(to)
+    }
+
+    /// Pins or unpins tab `idx` and moves it to the edge of its new group.
+    pub fn toggle_pin(&mut self, idx: usize) {
+        if idx >= self.tabs.len() {
+            return;
+        }
+        let active_id = self.active().id;
+        let mut tab = self.tabs.remove(idx);
+        tab.pinned = !tab.pinned;
+        let pinned = self.tabs.iter().filter(|t| t.pinned).count();
+        self.tabs.insert(pinned, tab);
+        self.active_idx = self.tabs.iter().position(|t| t.id == active_id).unwrap_or(0);
+    }
+
+    /// Ids of the tabs "close others" would close: everything but `keep` and the pinned tabs.
+    pub fn others_to_close(&self, keep: usize) -> Vec<usize> {
+        let keep_id = self.tabs.get(keep).map(|t| t.id);
+        self.tabs.iter().filter(|t| !t.pinned && Some(t.id) != keep_id).map(|t| t.id).collect()
+    }
+
+    /// Closes the tab with `id` (the last tab cannot be closed).
+    pub fn close_by_id(&mut self, id: usize) -> bool {
+        let Some(i) = self.tabs.iter().position(|t| t.id == id) else { return false };
+        let active_id = self.active().id;
+        if !self.close_tab(i) {
+            return false;
+        }
+        self.active_idx = self.tabs.iter().position(|t| t.id == active_id).unwrap_or(self.active_idx.min(self.tabs.len() - 1));
+        true
+    }
+
     pub fn switch_next(&mut self) {
         if !self.tabs.is_empty() {
             self.active_idx = (self.active_idx + 1) % self.tabs.len();
         }
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    fn mgr() -> TabManager {
+        let mut m = TabManager::with_initial("a", "");
+        for n in ["b", "c", "d"] {
+            m.new_tab(n, None, "");
+        }
+        m
+    }
+
+    fn titles(m: &TabManager) -> String {
+        m.tabs.iter().map(|t| t.title.as_str()).collect()
+    }
+
+    #[test]
+    fn tabs_move_pin_and_close_others() {
+        let mut m = mgr();
+        m.active_idx = 3; // d
+        assert_eq!(m.move_tab(3, -1), Some(2));
+        assert_eq!(titles(&m), "abdc");
+        assert_eq!(m.active().title, "d");
+        assert_eq!(m.move_tab(0, -1), None);
+        m.toggle_pin(3); // c
+        assert_eq!(titles(&m), "cabd");
+        assert_eq!(m.active().title, "d");
+        assert_eq!(m.move_tab(1, -1), None, "cannot cross the pinned group");
+        m.toggle_pin(0);
+        assert_eq!(titles(&m), "cabd");
+        let m2 = {
+            let mut m = mgr();
+            m.toggle_pin(2);
+            m
+        };
+        let close = m2.others_to_close(1);
+        assert_eq!(close.len(), 2, "keeps the pinned c and the chosen tab");
+    }
+
+    #[test]
+    fn closing_by_id_keeps_the_active_tab() {
+        let mut m = mgr();
+        m.active_idx = 3;
+        let first = m.tabs[0].id;
+        assert!(m.close_by_id(first));
+        assert_eq!(m.active().title, "d");
+        let mut one = TabManager::with_initial("x", "");
+        assert!(!one.close_by_id(one.tabs[0].id));
     }
 }

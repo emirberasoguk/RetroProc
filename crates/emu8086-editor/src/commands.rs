@@ -242,6 +242,7 @@ impl KeyTrie {
         km.bind(&k("f3", false, false, false), "edit.findNext", WhenExpr::Always);
         km.bind(&k("g", true, false, false), "edit.gotoLine", WhenExpr::Always);
         km.bind(&k("+", true, false, false), "view.zoomIn", WhenExpr::Always);
+        km.bind(&k("=", true, false, false), "view.zoomIn", WhenExpr::Always);
         km.bind(&k("-", true, false, false), "view.zoomOut", WhenExpr::Always);
         km.bind(&k("0", true, false, false), "view.zoomReset", WhenExpr::Always);
         km.bind(&k("z", false, false, true), "view.toggleWrap", WhenExpr::Always);

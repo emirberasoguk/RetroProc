@@ -158,6 +158,14 @@ impl FileMeta {
         (text, meta)
     }
 
+    /// Writes the next save in `encoding` and `eol`; the original bytes are no longer reused.
+    pub fn convert(&mut self, encoding: Encoding, eol: Eol) {
+        self.encoding = encoding;
+        self.eol = eol;
+        self.mixed_eol = false;
+        self.raw = None;
+    }
+
     /// Same file, other encoding. `None` when the bytes are not valid in it (UTF-8).
     pub fn reinterpret(&self, enc: Encoding) -> Option<(String, Self)> {
         let bytes = self.raw.clone()?;

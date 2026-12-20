@@ -115,6 +115,24 @@ impl EditorSettings {
     }
 }
 
+/// A CSS `font-family` value for `family` (a comma separated list). Names are quoted, and
+/// `monospace` is added last so a missing font still shows a fixed-width one.
+pub fn css_font_stack(family: &str) -> String {
+    let mut names: Vec<String> = family
+        .split(',')
+        .map(|n| n.trim().trim_matches(['"', '\'']).trim().to_string())
+        .filter(|n| !n.is_empty() && !n.contains(['"', '\\', ';', '{', '}']))
+        .collect();
+    if !names.iter().any(|n| n.eq_ignore_ascii_case("monospace")) {
+        names.push("monospace".into());
+    }
+    names
+        .iter()
+        .map(|n| if n.eq_ignore_ascii_case("monospace") { "monospace".to_string() } else { format!("\"{n}\"") })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Result of reading `settings.json`.
 #[derive(Debug)]
 pub struct LoadedSettings {
@@ -214,6 +232,14 @@ mod tests {
         save_settings_file(&p, &s).unwrap();
         assert_eq!(load_settings_file(&p).settings, s);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn font_stack_is_quoted_and_falls_back_to_monospace() {
+        assert_eq!(css_font_stack("DejaVu Sans Mono, 'Fira Code'"), "\"DejaVu Sans Mono\", \"Fira Code\", monospace");
+        assert_eq!(css_font_stack("monospace"), "monospace");
+        assert_eq!(css_font_stack(""), "monospace");
+        assert_eq!(css_font_stack("a;} body {x"), "monospace");
     }
 
     #[test]
