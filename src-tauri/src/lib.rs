@@ -15,4 +15,5 @@ pub mod i18n_tr_nav;
 pub mod knowledge;
 pub mod lint;
 pub mod platform;
+pub mod snippets;
 pub mod types;
