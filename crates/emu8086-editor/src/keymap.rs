@@ -184,10 +184,10 @@ mod tests {
     }
 
     #[test]
-    fn defaults_have_no_conflicts_and_zoom_keys_are_free() {
+    fn defaults_have_no_conflicts_and_zoom_keeps_ctrl_plus() {
         let d = defaults();
         assert!(conflicts(&d).is_empty(), "{:?}", conflicts(&d));
-        assert!(d.iter().all(|e| e.keys != KeyStroke::new("+", true, true, false)));
+        assert!(d.iter().any(|e| e.command == "view.zoomIn" && e.keys == KeyStroke::new("+", true, true, false)));
     }
 
     #[test]

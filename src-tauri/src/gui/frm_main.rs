@@ -2921,6 +2921,7 @@ unsafe fn execute_editor_command(app: &mut crate::gui::NativeGuiApp, cmd_id: &st
         }
         "view.zoomReset" => {
             app.main_win.settings.zoom_reset();
+            app.main_win.settings.font_reset(); // Ctrl+0 resets both zoom and font size
             app.main_win.apply_zoom_css();
             app.main_win.update_editor_status();
         }
@@ -3060,8 +3061,9 @@ pub(crate) fn gdk_keyval_to_keystroke(kv: u32, st: u32) -> Option<KeyStroke> {
         0xFF55 => "pageup",
         0xFF56 => "pagedown",
         0xFF0D | 0xFF8D => "enter",
-        0x2C => ",",
-        0x2E => ".",
+        // Ctrl+Shift+, and Ctrl+Shift+. give < > on US keyboards and ; : on Turkish ones.
+        0x2C | 0x3C | 0x3B => ",",
+        0x2E | 0x3E | 0x3A => ".",
         0x5B => "[",
         0x5D => "]",
         0xFF52 => "up",
@@ -3151,7 +3153,24 @@ unsafe extern "C" fn on_editor_mark_set(
 
 #[cfg(test)]
 mod tests {
+    use super::gdk_keyval_to_keystroke;
     use super::{filter_inactive_line_errors, line_char_range, normalize_tab_title};
+
+    #[test]
+    fn font_and_zoom_keys_resolve_on_us_and_turkish_layouts() {
+        let (ctrl_shift, ctrl) = (0b101u32, 0b100u32);
+        let ks = |kv, st| gdk_keyval_to_keystroke(kv, st).unwrap().to_string();
+        // US: Ctrl+Shift+. is ">", Ctrl+Shift+, is "<". Turkish: ":" and ";".
+        for (kv, want) in [(0x3E, "ctrl+shift+."), (0x3A, "ctrl+shift+."), (0x3C, "ctrl+shift+,"), (0x3B, "ctrl+shift+,")] {
+            assert_eq!(ks(kv, ctrl_shift), want);
+        }
+        // Ctrl+"+" is Shift+4 on a Turkish keyboard, Ctrl+Shift+= on a US one: both are zoom.
+        assert_eq!(ks(0x2B, ctrl_shift), "ctrl+shift++");
+        assert_eq!(ks(0x5F, ctrl_shift), "ctrl+shift+-");
+        assert_eq!(ks(0x2D, ctrl), "ctrl+-");
+        // AltGr (Ctrl+Alt on Windows) is never a shortcut.
+        assert!(gdk_keyval_to_keystroke(0x5B, 0b1100).is_none());
+    }
 
     #[test]
     fn normalize_tab_title_appends_asm_when_missing() {
