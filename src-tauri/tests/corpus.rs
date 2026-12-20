@@ -1,0 +1,51 @@
+//! Checks over a folder of real student programs. The programs are not part of this repository;
+//! run with `EMU8086_CORPUS=<folder> cargo test -p emu8086-native --test corpus -- --ignored --nocapture`.
+
+use emu8086_core::{assembler::assemble, lint::lint};
+use std::path::{Path, PathBuf};
+
+fn asm_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            asm_files(&p, out);
+        } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("asm")) {
+            out.push(p);
+        }
+    }
+}
+
+fn corpus() -> Vec<(PathBuf, String)> {
+    let Some(dir) = std::env::var_os("EMU8086_CORPUS") else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    asm_files(Path::new(&dir), &mut files);
+    files.sort();
+    files
+        .into_iter()
+        .map(|p| {
+            (
+                p.clone(),
+                String::from_utf8_lossy(&std::fs::read(&p).unwrap()).into_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs EMU8086_CORPUS"]
+fn lint_corpus() {
+    let files = corpus();
+    let (mut ok, mut warned) = (0, 0);
+    for (path, src) in &files {
+        let asm = assemble(src);
+        ok += asm.ok as usize;
+        let found = lint(src, &asm);
+        warned += !found.is_empty() as usize;
+        for l in found {
+            println!("{}|{}:{}|{}", l.code, path.display(), l.line, l.message());
+        }
+    }
+    println!("{} files, {ok} assemble, {warned} with warnings", files.len());
+}

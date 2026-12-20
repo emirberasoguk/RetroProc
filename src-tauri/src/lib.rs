@@ -10,5 +10,6 @@ pub mod i18n_tr_asm;
 pub mod i18n_tr_debug;
 pub mod i18n_tr_edit;
 pub mod i18n_tr_nav;
+pub mod lint;
 pub mod platform;
 pub mod types;
