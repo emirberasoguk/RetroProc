@@ -1,7 +1,7 @@
 //! Checks over a folder of real student programs. The programs are not part of this repository;
 //! run with `EMU8086_CORPUS=<folder> cargo test -p emu8086-native --test corpus -- --ignored --nocapture`.
 
-use emu8086_core::{assembler::assemble, lint::lint};
+use emu8086_core::{assembler::assemble, format::format, lint::lint};
 use std::path::{Path, PathBuf};
 
 fn asm_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -48,4 +48,22 @@ fn lint_corpus() {
         }
     }
     println!("{} files, {ok} assemble, {warned} with warnings", files.len());
+}
+
+#[test]
+#[ignore = "needs EMU8086_CORPUS"]
+fn format_corpus() {
+    let files = corpus();
+    for (path, src) in &files {
+        let done = format(src, 4);
+        assert_eq!(format(&done, 4), done, "not stable: {}", path.display());
+        assert_eq!(done.split('\n').count(), src.split('\n').count());
+        let (a, b) = (assemble(src), assemble(&done));
+        assert!(
+            a.ok == b.ok && a.binary == b.binary && a.symbol_text == b.symbol_text,
+            "{}",
+            path.display()
+        );
+    }
+    println!("{} files keep their bytes", files.len());
 }
