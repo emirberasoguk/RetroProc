@@ -118,7 +118,7 @@ pub unsafe fn selection(app: &NativeGuiApp) -> Option<(usize, usize)> {
         .then(|| (gtk_text_iter_get_offset(&a).max(0) as usize, gtk_text_iter_get_offset(&b).max(0) as usize))
 }
 
-/// The whole text. Hidden (folded) text belongs to it; `get_text_view_text` leaves that out.
+/// The whole text, folded lines included.
 pub unsafe fn full_text(buf: *mut GtkTextBuffer) -> String {
     let (mut s, mut e) = (GtkTextIter::default(), GtkTextIter::default());
     gtk_text_buffer_get_start_iter(buf, &mut s);

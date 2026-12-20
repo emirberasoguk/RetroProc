@@ -656,13 +656,14 @@ pub unsafe fn apply_text_view_diff(tv: *mut GtkWidget, new_text: &str) {
     gtk_text_buffer_end_user_action(buf);
 }
 
+/// The whole text, lines hidden by a fold included.
 pub unsafe fn get_text_view_text(tv: *mut GtkWidget) -> String {
     let buf = gtk_text_view_get_buffer(tv);
     let mut start = GtkTextIter::default();
     let mut end = GtkTextIter::default();
     gtk_text_buffer_get_start_iter(buf, &mut start);
     gtk_text_buffer_get_end_iter(buf, &mut end);
-    let p = gtk_text_buffer_get_text(buf, &start, &end, GFALSE);
+    let p = gtk_text_buffer_get_text(buf, &start, &end, GTRUE);
     if p.is_null() {
         return String::new();
     }

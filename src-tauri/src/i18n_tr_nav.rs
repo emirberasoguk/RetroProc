@@ -51,6 +51,10 @@ pub static TABLE: &[(&str, &str)] = &[
     ("The folder does not exist", "Klasör yok"),
     ("The file could not be opened", "Dosya açılamadı"),
     ("Search", "Ara"),
+    // Window names in the taskbar
+    ("problems", "sorunlar"),
+    ("results", "sonuçlar"),
+    ("preview", "önizleme"),
     ("segment", "segment"),
     ("proc", "yordam"),
     ("macro", "makro"),
@@ -90,7 +94,6 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Insert {}", "{} ekle"),
     ("This file has no bookmarks (Ctrl+Shift+B sets one)", "Bu dosyada yer imi yok (Ctrl+Shift+B koyar)"),
     ("No PROC, MACRO or SEGMENT block here", "Burada PROC, MACRO ya da SEGMENT bloğu yok"),
-    ("Folding is off: hidden lines would be lost when saving", "Katlama kapalı: gizli satırlar kaydederken kaybolurdu"),
     ("The language server stopped; starting it again...", "Dil sunucusu durdu; yeniden başlatılıyor..."),
     (
         "The language server keeps stopping. Editing goes on without it; \"Restart Language Server\" in the command palette tries again.",

@@ -1824,7 +1824,7 @@ unsafe fn update_bracket_highlight(buf: *mut GtkTextBuffer) {
     let mut it = GtkTextIter::default();
     gtk_text_buffer_get_iter_at_mark(buf, &mut it, mark);
     let off = gtk_text_iter_get_offset(&it).max(0) as usize;
-    let p = gtk_text_buffer_get_text(buf, &s, &e, GFALSE);
+    let p = gtk_text_buffer_get_text(buf, &s, &e, GTRUE);
     if p.is_null() {
         return;
     }

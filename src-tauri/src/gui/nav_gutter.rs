@@ -19,13 +19,11 @@ pub struct State {
     /// Blocks of the active tab as (first, last) line, for the text of `nav_ext.rev`
     blocks: Vec<(usize, usize)>,
     blocks_rev: usize,
-    /// Reading the text dropped hidden lines, so folding stays off.
-    unsafe_to_fold: bool,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { canvas: std::ptr::null_mut(), blocks: Vec::new(), blocks_rev: usize::MAX, unsafe_to_fold: false }
+        Self { canvas: std::ptr::null_mut(), blocks: Vec::new(), blocks_rev: usize::MAX }
     }
 }
 
@@ -248,18 +246,6 @@ pub unsafe fn open_between(app: &mut NativeGuiApp, from: usize, to: usize) {
 pub unsafe fn apply(app: &mut NativeGuiApp) {
     let ranges = hidden(app);
     hide_lines(app, &ranges);
-    if !ranges.is_empty() {
-        let tv = app.main_win.editor_tv;
-        let buf = gtk_text_view_get_buffer(tv);
-        // The rest of the program reads the text with this function. If it leaves hidden lines
-        // out, a save or an edit would lose them, so nothing may be hidden.
-        if app.nav_ext.gutter.unsafe_to_fold || get_text_view_text(tv) != full_text(buf) {
-            app.nav_ext.gutter.unsafe_to_fold = true;
-            app.nav_ext.folds.clear();
-            hide_lines(app, &[]);
-            set_label_text(app.main_win.status_lbl, "Folding is off: hidden lines would be lost when saving");
-        }
-    }
     gtk_widget_queue_draw(app.nav_ext.gutter.canvas);
 }
 
