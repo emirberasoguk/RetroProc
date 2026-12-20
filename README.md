@@ -216,6 +216,10 @@ Switch to the `javascript` branch (`git checkout javascript`) for the React/Vite
 python3 emu8086-mcp/tests/test_engine.py
 ```
 
+### License
+
+This project is dual-licensed under [AGPL-3.0](LICENSE) or a commercial license; see [LICENSING.md](LICENSING.md). Versions up to v0.2.1 were released under MIT.
+
 ---
 
 ## Türkçe
@@ -429,3 +433,7 @@ Web arayüzü ve TypeScript CLI için `javascript` dalına geçin (`git checkout
 ```bash
 python3 emu8086-mcp/tests/test_engine.py
 ```
+
+### Lisans
+
+Bu proje [AGPL-3.0](LICENSE) ya da ticari lisans ile çift lisanslıdır; ayrıntılar [LICENSING.md](LICENSING.md) içinde. v0.2.1 ve öncesi MIT ile yayımlandı.

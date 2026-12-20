@@ -4,7 +4,7 @@
   "description": "8086 assembly for emu8086: language server and debugger.",
   "version": "0.1.0",
   "publisher": "emirberasoguk",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "repository": { "type": "git", "url": "https://github.com/emirberasoguk/emu8086-native.git" },
   "engines": { "vscode": "^1.82.0" },
   "categories": ["Programming Languages", "Debuggers"],

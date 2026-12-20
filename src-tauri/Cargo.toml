@@ -2,7 +2,7 @@
 name = "emu8086-native"
 version = "0.3.0"
 edition = "2021"
-license = "MIT"
+license = "AGPL-3.0-only"
 authors = ["Emir Bera Soguk"]
 description = "Cross-Platform Bit-for-Bit emu8086 v4.08 Microprocessor Assembler & Emulator (Rust + Native GTK3/Cairo Win95 Multi-Window GUI)"
 
