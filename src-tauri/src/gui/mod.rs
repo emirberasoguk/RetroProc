@@ -5,6 +5,7 @@ pub mod asm_ext;
 pub mod aux_windows;
 pub mod cp437_font;
 pub mod debug_ext;
+pub mod debug_list;
 pub mod device_windows;
 pub mod edit_ext;
 pub mod editor_ops;
@@ -25,6 +26,7 @@ pub mod win95_dialogs;
 pub mod win95_theme;
 
 use crate::assembler::assemble;
+use crate::cpu::breakpoints::{Goal, Stop};
 use crate::cpu::Cpu8086;
 use crate::devices::{parse_start_directives, DeviceManager, VirtualDeviceId};
 use crate::gui::aux_windows::AuxWindows;
@@ -37,9 +39,18 @@ use crate::gui::help_window::HelpWindow;
 use crate::gui::history_window::HistoryWindow;
 use crate::gui::tool_windows::ToolWindows;
 use crate::gui::win95_theme::{install_win95_theme, Win95Window};
-use crate::types::{AssemblerResult, CpuStatus};
+use crate::types::{AssemblerResult, StepResult};
 use std::cell::RefCell;
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// A program at full speed runs in slices of this length; the rest of the timer's interval is
+/// for drawing and input, so that it can be paused.
+const SLICE: Duration = Duration::from_millis(12);
+const SLICE_INTERVAL_MS: u32 = 20;
+/// The first slice runs before anything is drawn; most programs end in it.
+const FIRST_SLICE: Duration = Duration::from_millis(60);
+const REFRESH_INTERVAL: Duration = Duration::from_millis(60);
 
 thread_local! {
     static APP: RefCell<Option<NativeGuiApp>> = RefCell::new(None);
@@ -78,6 +89,11 @@ pub struct NativeGuiApp {
     pub current_file: Option<String>,
     pub running: bool,
     pub resume_after_key: bool,
+    /// What the running program runs towards.
+    pub goal: Goal,
+    /// The goal of a run that stopped to wait for a key.
+    pub pending_goal: Option<Goal>,
+    last_refresh: Instant,
     pub step_delay_ms: u32,
     pub run_timer_id: Option<u32>,
     pub highlight_timer_id: Option<u32>,
@@ -129,6 +145,9 @@ impl NativeGuiApp {
             current_file: None,
             running: false,
             resume_after_key: false,
+            goal: Goal::Continue,
+            pending_goal: None,
+            last_refresh: Instant::now(),
             step_delay_ms: 0,
             run_timer_id: None,
             highlight_timer_id: None,
@@ -187,6 +206,12 @@ impl NativeGuiApp {
         ];
         wins.extend(ext::windows(self));
         wins
+    }
+
+    /// Windows on the screen, without the minimised ones.
+    pub fn all_windows_shown(&self) -> Vec<&Win95Window> {
+        let shown = |w: &&Win95Window| unsafe { w.is_visible() } && !w.is_minimized();
+        unsafe { self.all_windows() }.into_iter().filter(shown).collect()
     }
 
     pub unsafe fn present_window_by_index(&self, idx: usize) {
@@ -250,6 +275,7 @@ impl NativeGuiApp {
             );
             self.last_asm = Some(res);
             self.aux.sync_vars(self.last_asm.as_ref(), &self.cpu);
+            debug_ext::program_loaded(self, open_emulator);
             if open_emulator {
                 self.emu_win.win.present();
             }
@@ -257,6 +283,7 @@ impl NativeGuiApp {
             set_label_text(self.main_win.status_lbl, "Compilation failed (see output)");
             self.last_asm = Some(res);
             self.aux.sync_vars(self.last_asm.as_ref(), &self.cpu);
+            debug_ext::program_gone(self);
         }
 
         set_output_text(self.main_win.output_tv, &out);
@@ -384,6 +411,7 @@ impl NativeGuiApp {
         );
         self.last_asm = Some(res);
         self.aux.sync_vars(self.last_asm.as_ref(), &self.cpu);
+        debug_ext::program_loaded(self, open_emulator);
         if open_emulator {
             self.emu_win.win.present();
         }
@@ -404,26 +432,7 @@ impl NativeGuiApp {
     }
 
     pub unsafe fn step_once_and_tick(&mut self) {
-        let res = self.cpu.step();
-        self.devices.tick_all_once(&mut self.cpu.port_bus);
-        self.auto_open_port_devices();
-        if res.status == CpuStatus::WaitingKey {
-            self.resume_after_key = self.running;
-        }
-        if matches!(
-            res.status,
-            CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
-        ) || res.stop_condition_matched.is_some()
-        {
-            self.stop_running();
-        }
-        if res.status == CpuStatus::Error {
-            if let Some(ref err) = res.error {
-                set_output_text(self.main_win.output_tv, err);
-                set_label_text(self.main_win.status_lbl, "Runtime Error (see dialog/output)");
-                g_timeout_add(1, on_show_runtime_error_dialog, std::ptr::null_mut());
-            }
-        }
+        self.run_towards(Goal::Step);
         self.refresh_all();
     }
 
@@ -431,47 +440,91 @@ impl NativeGuiApp {
         if self.running {
             return;
         }
+        let goal = self.pending_goal.take().unwrap_or(Goal::Continue);
         // If previous execution already halted or errored, restart cleanly from the loaded program
-        if matches!(self.cpu.status, CpuStatus::Halted | CpuStatus::Error) {
+        if self.cpu.has_ended() {
             self.cpu.reload();
             self.devices.reset(&mut self.cpu.port_bus, true);
         }
+        self.run_towards(goal);
+    }
 
-        // Delay == 0ms: execute all remaining steps immediately in one go (up to 100k safety cap)
-        if self.step_delay_ms == 0 {
-            let cond_opt = if self.cpu.stop_condition.enabled {
-                Some(self.cpu.stop_condition.expression.clone())
-            } else {
-                None
-            };
-            let res = self.cpu.run_batch_with_condition(100_000, cond_opt.as_deref());
-            self.devices.tick_all_once(&mut self.cpu.port_bus);
-            self.auto_open_port_devices();
-            self.resume_after_key = res.status == CpuStatus::WaitingKey;
-            if res.status == CpuStatus::Error {
-                if let Some(ref err) = res.error {
-                    set_output_text(self.main_win.output_tv, err);
+    /// Runs until the goal, a breakpoint or the end. A short run is over when this returns; a
+    /// longer one goes on in a timer, so the windows stay usable and it can be paused.
+    pub unsafe fn run_towards(&mut self, goal: Goal) {
+        self.stop_running();
+        self.emu_win.stop_note.clear();
+        if goal == Goal::Continue || goal == Goal::Step {
+            self.cpu.check_entry_breakpoint();
+        }
+        self.goal = goal;
+        self.running = true;
+        // A delay shows every step of a run, but stepping over a call is one action.
+        let slow = goal == Goal::Continue && self.step_delay_ms > 0;
+        if !slow {
+            self.run_slice(FIRST_SLICE);
+        }
+        if self.running {
+            let interval = if slow { self.step_delay_ms.max(10) } else { SLICE_INTERVAL_MS };
+            self.run_timer_id = Some(g_timeout_add(interval, on_run_tick, std::ptr::null_mut()));
+        }
+    }
+
+    unsafe fn run_slice(&mut self, time: Duration) {
+        let single = self.goal == Goal::Step;
+        let condition = if single { None } else { self.cpu.active_stop_condition() };
+        let slow = self.goal == Goal::Continue && self.step_delay_ms > 0;
+        let steps = match self.step_delay_ms {
+            _ if single => 1,
+            _ if !slow => 200,
+            0..=10 => 25,
+            _ => 1,
+        };
+        let end = Instant::now() + time;
+        let (stop, res) = loop {
+            let (stop, res) = self.cpu.run_goal(&mut self.goal, condition.as_deref(), steps);
+            if stop != Stop::Budget || slow || Instant::now() >= end {
+                break (stop, res);
+            }
+        };
+        self.devices.tick_all_once(&mut self.cpu.port_bus);
+        self.auto_open_port_devices();
+        if stop != Stop::Budget {
+            self.run_ended(stop, res);
+        }
+    }
+
+    unsafe fn run_ended(&mut self, stop: Stop, res: StepResult) {
+        let goal = self.goal;
+        self.stop_running();
+        match stop {
+            Stop::WaitingKey if goal != Goal::Step => {
+                self.resume_after_key = true;
+                self.pending_goal = Some(goal);
+            }
+            Stop::Error => {
+                if let Some(err) = res.error {
+                    set_output_text(self.main_win.output_tv, &err);
                     set_label_text(self.main_win.status_lbl, "Runtime Error (see dialog/output)");
                     g_timeout_add(1, on_show_runtime_error_dialog, std::ptr::null_mut());
                 }
             }
-            return;
+            _ => debug_ext::stopped(self, stop),
         }
-
-        self.running = true;
-        let interval = self.step_delay_ms.max(10);
-        let id = g_timeout_add(interval, on_run_tick, std::ptr::null_mut());
-        self.run_timer_id = Some(id);
     }
 
     pub unsafe fn stop_running(&mut self) {
         self.running = false;
+        self.resume_after_key = false;
+        self.pending_goal = None;
+        self.cpu.mark_paused();
         if let Some(id) = self.run_timer_id.take() {
             g_source_remove(id);
         }
     }
 
     pub unsafe fn refresh_all(&mut self) {
+        self.last_refresh = Instant::now();
         let reg_changed = self.emu_win.refresh(&self.cpu, self.running);
         self.screen_win.refresh(self.cpu.screen.mode, self.cpu.status);
         let aux_changed = self
@@ -571,48 +624,23 @@ fn on_window_state_changed() {
 }
 
 unsafe extern "C" fn on_run_tick(_data: gpointer) -> gboolean {
-    let mut keep = true;
-    let mut runtime_err: Option<(*mut GtkWindow, String)> = None;
+    let mut keep = GFALSE;
     with_app_mut(|app| {
         if !app.running {
-            keep = false;
             return;
         }
-        let batch = if app.step_delay_ms <= 10 { 25 } else { 1 };
-        let cond_opt = if app.cpu.stop_condition.enabled {
-            Some(app.cpu.stop_condition.expression.clone())
-        } else {
-            None
-        };
-        let res = app.cpu.run_batch_with_condition(batch, cond_opt.as_deref());
-        app.devices.tick_all_once(&mut app.cpu.port_bus);
-        app.auto_open_port_devices();
-        if matches!(
-            res.status,
-            CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey | CpuStatus::Paused
-        ) || res.stop_condition_matched.is_some()
-        {
-            app.running = false;
-            app.run_timer_id = None;
-            keep = false;
+        // Returning false removes this timer; `stop_running` must not remove it as well.
+        let timer = app.run_timer_id.take();
+        app.run_slice(SLICE);
+        if app.running {
+            app.run_timer_id = timer;
+            keep = GTRUE;
         }
-        if res.status == CpuStatus::Error {
-            if let Some(err) = res.error.clone() {
-                set_output_text(app.main_win.output_tv, &err);
-                set_label_text(app.main_win.status_lbl, "Runtime Error (see dialog/output)");
-                runtime_err = Some((app.emu_win.win.window, err));
-            }
+        if !app.running || app.step_delay_ms > 0 || app.last_refresh.elapsed() >= REFRESH_INTERVAL {
+            app.refresh_all();
         }
-        app.refresh_all();
     });
-    if let Some((parent, err)) = runtime_err {
-        show_error_dialog(parent, "emu8086 Runtime Error", &err);
-    }
-    if keep {
-        GTRUE
-    } else {
-        GFALSE
-    }
+    keep
 }
 
 unsafe extern "C" fn on_show_runtime_error_dialog(_data: gpointer) -> gboolean {
@@ -1023,6 +1051,7 @@ pub fn detect_context_windows(src: &str) -> ContextWindows {
 mod tests {
     use super::*;
     use crate::gui::frm_main::tokenize_8086_for_highlight;
+    use crate::types::CpuStatus;
 
     fn rects_overlap(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
         a.0 < b.0 + b.2 && a.0 + a.2 > b.0 && a.1 < b.1 + b.3 && a.1 + a.3 > b.1

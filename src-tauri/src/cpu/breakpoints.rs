@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Log lines kept until the front end collects them.
-const MAX_LOG: usize = 1000;
+const MAX_LOG: usize = 5000;
 
 /// Extra rules of a breakpoint; empty strings mean "none".
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +237,17 @@ impl Cpu8086 {
             .collect();
         open.sort_by_key(|&(sp, _)| sp);
         open.into_iter().map(|(_, f)| f).collect()
+    }
+
+    /// A run that is cut between two slices leaves the status at `Running`.
+    pub fn mark_paused(&mut self) {
+        if self.status == CpuStatus::Running {
+            self.status = CpuStatus::Paused;
+        }
+    }
+
+    pub fn has_ended(&self) -> bool {
+        matches!(self.status, CpuStatus::Halted | CpuStatus::Error)
     }
 
     pub fn over_goal(&self) -> Goal {
