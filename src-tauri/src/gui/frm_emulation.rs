@@ -6,12 +6,34 @@
 use crate::cpu::disassembler::{disassemble_one, disassemble_range};
 use crate::cpu::Cpu8086;
 use crate::devices::VirtualDeviceId;
-use crate::gui::aux_windows::{parse_hex_u16, parse_seg_off};
+use crate::cpu::breakpoints::Goal;
+use crate::gui::aux_windows::{cell_key, parse_hex_u16, parse_seg_off, CellKey, MemEdit, RAM_END};
+use crate::gui::debug_ext;
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
 use crate::gui::{with_app, with_app_mut};
 use std::cell::RefCell;
 use crate::types::{phys_addr, CpuStatus, RegisterState};
+
+const ROW_H: f64 = 18.0;
+/// Names of the register fields, in the order of `EmulationWindow::reg_entries`.
+const REG_FIELDS: [&str; 17] = [
+    "AH", "AL", "BH", "BL", "CH", "CL", "DH", "DL", "CS", "IP", "SS", "SP", "BP", "SI", "DI", "DS", "ES",
+];
+
+extern "C" {
+    fn gtk_widget_has_focus(w: *mut GtkWidget) -> gboolean;
+}
+
+fn reg_texts(r: &RegisterState) -> [String; 17] {
+    let half = |v: u16, high: bool| format!("{:02X}", if high { v >> 8 } else { v & 0xFF });
+    let word = |v: u16| format!("{v:04X}");
+    [
+        half(r.ax, true), half(r.ax, false), half(r.bx, true), half(r.bx, false),
+        half(r.cx, true), half(r.cx, false), half(r.dx, true), half(r.dx, false),
+        word(r.cs), word(r.ip), word(r.ss), word(r.sp), word(r.bp), word(r.si), word(r.di), word(r.ds), word(r.es),
+    ]
+}
 
 pub struct EmulationWindow {
     pub win: Win95Window,
@@ -42,6 +64,13 @@ pub struct EmulationWindow {
 
     // Middle column: 1-Byte Memory List
     pub mem_list_canvas: *mut GtkWidget,
+    pub list_edit: Option<MemEdit>,
+    /// First address of the list after it was scrolled; `None` follows CS:IP.
+    pub list_top: Option<usize>,
+    /// First address, row count and glyph width of the last draw, for clicks and keys.
+    list_shown: std::cell::Cell<(usize, usize, f64)>,
+    /// Why a run stopped, for the status bar.
+    pub stop_note: String,
 
     // Disassembly
     pub disasm_addr_entry: *mut GtkWidget,
@@ -178,6 +207,15 @@ impl EmulationWindow {
                 ),
                 std::ptr::null_mut(),
             );
+            connect_signal(
+                entry,
+                "focus-out-event",
+                std::mem::transmute::<
+                    unsafe extern "C" fn(*mut GtkWidget, *mut libc::c_void, gpointer) -> gboolean,
+                    GCallback,
+                >(on_reg_focus_out),
+                std::ptr::null_mut(),
+            );
             gtk_widget_add_events(entry, GDK_BUTTON_PRESS_MASK);
             connect_signal(
                 entry,
@@ -274,6 +312,36 @@ impl EmulationWindow {
                 unsafe extern "C" fn(*mut GtkWidget, *mut cairo_t, gpointer) -> gboolean,
                 GCallback,
             >(on_mem_list_draw),
+            std::ptr::null_mut(),
+        );
+        gtk_widget_set_can_focus(mem_list_canvas, GTRUE);
+        gtk_widget_add_events(mem_list_canvas, GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK | GDK_KEY_PRESS_MASK);
+        gtk_widget_set_tooltip_text(mem_list_canvas, cstr("Click a byte or character to change it").as_ptr());
+        connect_signal(
+            mem_list_canvas,
+            "button-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventButton, gpointer) -> gboolean,
+                GCallback,
+            >(on_mem_list_click),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_list_canvas,
+            "key-press-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventKey, gpointer) -> gboolean,
+                GCallback,
+            >(on_mem_list_key),
+            std::ptr::null_mut(),
+        );
+        connect_signal(
+            mem_list_canvas,
+            "scroll-event",
+            std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkWidget, *mut GdkEventScroll, gpointer) -> gboolean,
+                GCallback,
+            >(on_mem_list_scroll),
             std::ptr::null_mut(),
         );
 
@@ -468,6 +536,10 @@ impl EmulationWindow {
             reg_es,
             prev_regs: RegisterState::default(),
             mem_list_canvas,
+            list_edit: None,
+            list_top: None,
+            list_shown: std::cell::Cell::new((0, 0, 7.0)),
+            stop_note: String::new(),
             disasm_addr_entry,
             disasm_canvas,
             disasm_addrs: RefCell::new(Vec::new()),
@@ -494,6 +566,7 @@ impl EmulationWindow {
                     ("Run / Stop", 23usize),
                     ("Step (Next)", 20),
                     ("Step Over (Call/Int)", 21),
+                    ("Step Out (Shift+F8)", 26),
                     ("Step Back (Previous)", 22),
                     ("Reset Program", 2),
                 ],
@@ -522,6 +595,7 @@ impl EmulationWindow {
                     ("Listing", 39),
                     ("Debug Log", 24),
                     ("Stop Condition", 25),
+                    ("Watches and Breakpoints", 27),
                 ],
             ),
             (
@@ -574,54 +648,27 @@ impl EmulationWindow {
     }
 
     pub unsafe fn refresh(&mut self, cpu: &Cpu8086, running: bool) -> bool {
-        set_entry_text(self.reg_ah, &format!("{:02X}", (cpu.regs.ax >> 8) as u8));
-        set_entry_text(self.reg_al, &format!("{:02X}", (cpu.regs.ax & 0xFF) as u8));
-        set_entry_text(self.reg_bh, &format!("{:02X}", (cpu.regs.bx >> 8) as u8));
-        set_entry_text(self.reg_bl, &format!("{:02X}", (cpu.regs.bx & 0xFF) as u8));
-        set_entry_text(self.reg_ch, &format!("{:02X}", (cpu.regs.cx >> 8) as u8));
-        set_entry_text(self.reg_cl, &format!("{:02X}", (cpu.regs.cx & 0xFF) as u8));
-        set_entry_text(self.reg_dh, &format!("{:02X}", (cpu.regs.dx >> 8) as u8));
-        set_entry_text(self.reg_dl, &format!("{:02X}", (cpu.regs.dx & 0xFF) as u8));
-        set_entry_text(self.reg_cs, &format!("{:04X}", cpu.regs.cs));
-        set_entry_text(self.reg_ip, &format!("{:04X}", cpu.regs.ip));
-        set_entry_text(self.reg_ss, &format!("{:04X}", cpu.regs.ss));
-        set_entry_text(self.reg_sp, &format!("{:04X}", cpu.regs.sp));
-        set_entry_text(self.reg_bp, &format!("{:04X}", cpu.regs.bp));
-        set_entry_text(self.reg_si, &format!("{:04X}", cpu.regs.si));
-        set_entry_text(self.reg_di, &format!("{:04X}", cpu.regs.di));
-        set_entry_text(self.reg_ds, &format!("{:04X}", cpu.regs.ds));
-        set_entry_text(self.reg_es, &format!("{:04X}", cpu.regs.es));
-
+        let p = self.prev_regs;
+        let (old, new) = (reg_texts(&p), reg_texts(&cpu.regs));
         let mut any_changed = false;
         let cls = cstr("win95-reg-changed");
-        let mut mark_reg = |w: *mut GtkWidget, changed: bool| {
+        for (i, w) in self.reg_entries().into_iter().enumerate() {
+            // A value that is being typed stays until Enter or the focus leaves the field.
+            if gtk_widget_has_focus(w) == GFALSE || get_entry_text(w) == old[i] {
+                set_entry_text(w, &new[i]);
+            }
             let ctx = gtk_widget_get_style_context(w);
-            if changed {
+            if old[i] != new[i] {
                 any_changed = true;
                 gtk_style_context_add_class(ctx, cls.as_ptr());
             } else {
                 gtk_style_context_remove_class(ctx, cls.as_ptr());
             }
-        };
-        let p = self.prev_regs;
-        mark_reg(self.reg_ah, (cpu.regs.ax >> 8) != (p.ax >> 8));
-        mark_reg(self.reg_al, (cpu.regs.ax & 0xFF) != (p.ax & 0xFF));
-        mark_reg(self.reg_bh, (cpu.regs.bx >> 8) != (p.bx >> 8));
-        mark_reg(self.reg_bl, (cpu.regs.bx & 0xFF) != (p.bx & 0xFF));
-        mark_reg(self.reg_ch, (cpu.regs.cx >> 8) != (p.cx >> 8));
-        mark_reg(self.reg_cl, (cpu.regs.cx & 0xFF) != (p.cx & 0xFF));
-        mark_reg(self.reg_dh, (cpu.regs.dx >> 8) != (p.dx >> 8));
-        mark_reg(self.reg_dl, (cpu.regs.dx & 0xFF) != (p.dx & 0xFF));
-        mark_reg(self.reg_cs, cpu.regs.cs != p.cs);
-        mark_reg(self.reg_ip, cpu.regs.ip != p.ip);
-        mark_reg(self.reg_ss, cpu.regs.ss != p.ss);
-        mark_reg(self.reg_sp, cpu.regs.sp != p.sp);
-        mark_reg(self.reg_bp, cpu.regs.bp != p.bp);
-        mark_reg(self.reg_si, cpu.regs.si != p.si);
-        mark_reg(self.reg_di, cpu.regs.di != p.di);
-        mark_reg(self.reg_ds, cpu.regs.ds != p.ds);
-        mark_reg(self.reg_es, cpu.regs.es != p.es);
+        }
         self.prev_regs = cpu.regs;
+        if (cpu.regs.cs, cpu.regs.ip) != (p.cs, p.ip) {
+            self.list_top = None;
+        }
 
         // Auto-follow CS:IP in Disassembly when IP moves outside visible rows
         let ip_visible = self
@@ -639,6 +686,8 @@ impl EmulationWindow {
         set_label_text(self.btn_run_lbl, if running { "Stop" } else { "Run" });
 
         let st_str = crate::i18n::t(match cpu.status {
+            // Between two slices of a run the CPU itself is paused.
+            _ if running => "Running",
             CpuStatus::Ready => "Ready",
             CpuStatus::Running => "Running",
             CpuStatus::Paused => "Paused",
@@ -652,6 +701,8 @@ impl EmulationWindow {
                 .and_then(|m| m.lines().next())
                 .map(|line| format!(" — {}", line))
                 .unwrap_or_default()
+        } else if cpu.status == CpuStatus::Paused && !self.stop_note.is_empty() {
+            format!(" — {}", self.stop_note)
         } else {
             String::new()
         };
@@ -668,27 +719,24 @@ impl EmulationWindow {
         any_changed
     }
 
+    fn reg_entries(&self) -> [*mut GtkWidget; 17] {
+        [
+            self.reg_ah, self.reg_al, self.reg_bh, self.reg_bl, self.reg_ch, self.reg_cl, self.reg_dh, self.reg_dl,
+            self.reg_cs, self.reg_ip, self.reg_ss, self.reg_sp, self.reg_bp, self.reg_si, self.reg_di, self.reg_ds,
+            self.reg_es,
+        ]
+    }
+
+    /// Shows the disassembly from a physical address on, in the code segment when it is there.
+    pub unsafe fn show_code_at(&self, cpu: &Cpu8086, addr: usize) {
+        let (seg, off) = crate::gui::aux_windows::seg_off_at(cpu.regs.cs, addr);
+        set_entry_text(self.disasm_addr_entry, &format!("{seg:04X}:{off:04X}"));
+        gtk_widget_queue_draw(self.disasm_canvas);
+    }
+
     pub unsafe fn clear_change_highlights(&self) {
         let cls = cstr("win95-reg-changed");
-        for w in [
-            self.reg_ah,
-            self.reg_al,
-            self.reg_bh,
-            self.reg_bl,
-            self.reg_ch,
-            self.reg_cl,
-            self.reg_dh,
-            self.reg_dl,
-            self.reg_cs,
-            self.reg_ip,
-            self.reg_ss,
-            self.reg_sp,
-            self.reg_bp,
-            self.reg_si,
-            self.reg_di,
-            self.reg_ds,
-            self.reg_es,
-        ] {
+        for w in self.reg_entries() {
             let ctx = gtk_widget_get_style_context(w);
             gtk_style_context_remove_class(ctx, cls.as_ptr());
         }
@@ -893,18 +941,19 @@ unsafe extern "C" fn on_emu_step_back(_w: *mut GtkWidget, _data: gpointer) {
 
 unsafe extern "C" fn on_emu_step(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
-        app.stop_running();
-        app.step_once_and_tick();
+        debug_ext::step_now(app, |_| Goal::Step);
     });
 }
 
 unsafe extern "C" fn on_emu_step_over(_w: *mut GtkWidget, _data: gpointer) {
     with_app_mut(|app| {
-        app.stop_running();
-        let _ = app.cpu.step_over();
-        app.devices.tick_all_once(&mut app.cpu.port_bus);
-        app.auto_open_port_devices();
-        app.refresh_all();
+        debug_ext::step_now(app, Cpu8086::over_goal);
+    });
+}
+
+unsafe extern "C" fn on_emu_step_out(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| {
+        debug_ext::step_now(app, Cpu8086::out_goal);
     });
 }
 
@@ -913,6 +962,7 @@ unsafe extern "C" fn on_emu_run_toggle(_w: *mut GtkWidget, _data: gpointer) {
         if app.running {
             app.stop_running();
         } else {
+            app.pending_goal = None;
             app.start_running();
         }
         app.refresh_all();
@@ -1000,62 +1050,34 @@ unsafe extern "C" fn on_reg_ext(_w: *mut GtkWidget, data: gpointer) {
     });
 }
 
-unsafe extern "C" fn on_apply_regs(_w: *mut GtkWidget, _data: gpointer) {
-    with_app_mut(|app| {
-        let ew = &app.emu_win;
-        if let (Some(h), Some(l)) = (
-            parse_hex_u16(&get_entry_text(ew.reg_ah)),
-            parse_hex_u16(&get_entry_text(ew.reg_al)),
-        ) {
-            app.cpu.regs.ax = ((h & 0xFF) << 8) | (l & 0xFF);
+/// Writes the register fields that were changed by hand; a text that is no number is put back.
+unsafe fn commit_regs(app: &mut crate::gui::NativeGuiApp) {
+    let shown = reg_texts(&app.emu_win.prev_regs);
+    let mut edited = false;
+    for (i, w) in app.emu_win.reg_entries().into_iter().enumerate() {
+        let text = get_entry_text(w);
+        if text == shown[i] {
+            continue;
         }
-        if let (Some(h), Some(l)) = (
-            parse_hex_u16(&get_entry_text(ew.reg_bh)),
-            parse_hex_u16(&get_entry_text(ew.reg_bl)),
-        ) {
-            app.cpu.regs.bx = ((h & 0xFF) << 8) | (l & 0xFF);
+        edited = true;
+        let max = if shown[i].len() == 2 { 0xFF } else { 0xFFFF };
+        if let Some(v) = parse_hex_u16(&text).filter(|&v| v <= max) {
+            let _ = app.cpu.assign(REG_FIELDS[i], &format!("0{v:X}h"));
         }
-        if let (Some(h), Some(l)) = (
-            parse_hex_u16(&get_entry_text(ew.reg_ch)),
-            parse_hex_u16(&get_entry_text(ew.reg_cl)),
-        ) {
-            app.cpu.regs.cx = ((h & 0xFF) << 8) | (l & 0xFF);
-        }
-        if let (Some(h), Some(l)) = (
-            parse_hex_u16(&get_entry_text(ew.reg_dh)),
-            parse_hex_u16(&get_entry_text(ew.reg_dl)),
-        ) {
-            app.cpu.regs.dx = ((h & 0xFF) << 8) | (l & 0xFF);
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_cs)) {
-            app.cpu.regs.cs = v;
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_ip)) {
-            app.cpu.regs.ip = v;
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_ss)) {
-            app.cpu.regs.ss = v;
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_sp)) {
-            app.cpu.regs.sp = v;
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_bp)) {
-            app.cpu.regs.bp = v;
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_si)) {
-            app.cpu.regs.si = v;
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_di)) {
-            app.cpu.regs.di = v;
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_ds)) {
-            app.cpu.regs.ds = v;
-        }
-        if let Some(v) = parse_hex_u16(&get_entry_text(ew.reg_es)) {
-            app.cpu.regs.es = v;
-        }
+        set_entry_text(w, &shown[i]);
+    }
+    if edited {
         app.refresh_all();
-    });
+    }
+}
+
+unsafe extern "C" fn on_apply_regs(_w: *mut GtkWidget, _data: gpointer) {
+    with_app_mut(|app| commit_regs(app));
+}
+
+unsafe extern "C" fn on_reg_focus_out(_w: *mut GtkWidget, _ev: *mut libc::c_void, _data: gpointer) -> gboolean {
+    with_app_mut(|app| commit_regs(app));
+    GFALSE
 }
 
 unsafe extern "C" fn on_dis_refresh(_w: *mut GtkWidget, _data: gpointer) {
@@ -1084,6 +1106,24 @@ unsafe extern "C" fn on_reg_dbl_click(
     GFALSE
 }
 
+const LIST_X: f64 = 4.0;
+/// Columns of `AAAAA  HHh DDD  C` in characters: the byte and the character.
+const LIST_HEX: usize = 7;
+const LIST_CHAR: usize = 16;
+
+/// Row and column (true = character) under a click on the memory list.
+fn list_hit(x: f64, y: f64, char_w: f64) -> Option<(usize, bool)> {
+    if y < ROW_H || x < LIST_X {
+        return None;
+    }
+    let row = (y / ROW_H) as usize - 1;
+    match ((x - LIST_X) / char_w) as usize {
+        c if (LIST_HEX..LIST_HEX + 3).contains(&c) => Some((row, false)),
+        c if (LIST_CHAR - 1..LIST_CHAR + 2).contains(&c) => Some((row, true)),
+        _ => None,
+    }
+}
+
 unsafe extern "C" fn on_mem_list_draw(
     widget: *mut GtkWidget,
     cr: *mut cairo_t,
@@ -1094,45 +1134,100 @@ unsafe extern "C" fn on_mem_list_draw(
     cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
     cairo_rectangle(cr, 0.0, 0.0, w, h);
     cairo_fill(cr);
+    cairo_set_source_rgb(cr, 0.83, 0.82, 0.78);
+    cairo_rectangle(cr, 0.0, 0.0, w, ROW_H);
+    cairo_fill(cr);
 
     with_app(|app| {
-        let cs = app.cpu.regs.cs;
-        let ip = app.cpu.regs.ip;
-        let cur_len = crate::cpu::disassembler::disassemble_one(&app.cpu.ram, cs, ip)
-            .length
-            .max(1) as u16;
-        let base_off = ip.saturating_sub(4);
-        let row_h = 18.0;
-        let rows = ((h / row_h) as usize).clamp(16, 32);
+        let (cs, ip) = (app.cpu.regs.cs, app.cpu.regs.ip);
+        let rows = ((h / ROW_H) as usize).saturating_sub(1).max(1);
+        let top = app.emu_win.list_top.unwrap_or_else(|| phys_addr(cs, ip.saturating_sub(4))).min(RAM_END - rows);
+        cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, true);
+        cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+        cairo_text(cr, LIST_X, 13.0, "ADDR   HEX DEC  CHR");
         cairo_set_font(cr, crate::platform::mono_font_family(), 11.0, false);
+        let char_w = crate::gui::aux_windows::char_width(cr);
+        app.emu_win.list_shown.set((top, rows, char_w));
 
+        let here = phys_addr(cs, ip);
+        let inst = here..here + disassemble_one(&app.cpu.ram, cs, ip).length.max(1);
         for i in 0..rows {
-            let off = base_off.wrapping_add(i as u16);
-            let p = phys_addr(cs, off);
-            let b = app.cpu.ram[p % app.cpu.ram.len()];
-            let y = (i as f64) * row_h;
-            let in_inst = off >= ip && off < ip.wrapping_add(cur_len);
-
-            if in_inst {
-                cairo_set_source_rgb(cr, 1.0, 1.0, 0.55);
-                cairo_rectangle(cr, 0.0, y, w, row_h);
-                cairo_fill(cr);
-            } else if i % 2 == 1 {
-                cairo_set_source_rgb(cr, 0.96, 0.96, 0.96);
-                cairo_rectangle(cr, 0.0, y, w, row_h);
+            let p = top + i;
+            let b = app.cpu.read_phys8(p);
+            let y = (i + 1) as f64 * ROW_H;
+            let in_inst = inst.contains(&p);
+            if in_inst || i % 2 == 1 {
+                let c = if in_inst { (1.0, 1.0, 0.55) } else { (0.96, 0.96, 0.96) };
+                cairo_set_source_rgb(cr, c.0, c.1, c.2);
+                cairo_rectangle(cr, 0.0, y, w, ROW_H);
                 cairo_fill(cr);
             }
             let ch = if (0x20..=0x7E).contains(&b) { b as char } else { '.' };
             cairo_set_source_rgb(cr, 0.0, 0.0, if in_inst { 0.5 } else { 0.0 });
-            cairo_text(
-                cr,
-                4.0,
-                y + 13.0,
-                &format!("{:05X}: {:02X} {:>3} {}", p, b, b, ch),
-            );
+            cairo_text(cr, LIST_X, y + 13.0, &format!("{p:05X}  {b:02X}h {b:>3}  {ch}"));
+            if let Some(ed) = app.emu_win.list_edit.as_ref().filter(|e| e.phys == p) {
+                let (col, n) = if ed.ascii { (LIST_CHAR, 1) } else { (LIST_HEX, 2) };
+                ed.draw(cr, LIST_X + col as f64 * char_w, y, n as f64 * char_w, b);
+            }
         }
     });
     GFALSE
+}
+
+unsafe extern "C" fn on_mem_list_click(w: *mut GtkWidget, ev: *mut GdkEventButton, _data: gpointer) -> gboolean {
+    gtk_widget_grab_focus(w);
+    with_app_mut(|app| {
+        let ew = &mut app.emu_win;
+        let (top, rows, char_w) = ew.list_shown.get();
+        let hit = list_hit((*ev).x, (*ev).y, char_w).filter(|h| h.0 < rows);
+        ew.list_edit = hit.map(|(row, ascii)| MemEdit::at(top + row, ascii));
+        gtk_widget_queue_draw(w);
+    });
+    GTRUE
+}
+
+unsafe extern "C" fn on_mem_list_key(w: *mut GtkWidget, ev: *mut GdkEventKey, _data: gpointer) -> gboolean {
+    let mut used = GFALSE;
+    with_app_mut(|app| {
+        let Some(ed) = app.emu_win.list_edit.as_mut() else { return };
+        let Some(action) = cell_key(ed, (*ev).keyval, (*ev).state, 1) else { return };
+        used = GTRUE;
+        let at = ed.phys;
+        match action {
+            CellKey::Redraw => {}
+            CellKey::Close => app.emu_win.list_edit = None,
+            CellKey::Move(d) => ed.step(d),
+            CellKey::Write(v, d) => {
+                ed.step(d);
+                app.cpu.write_phys8(at, v);
+                app.refresh_all();
+            }
+        }
+        // The list follows the cell out of the view.
+        if let Some(p) = app.emu_win.list_edit.as_ref().map(|e| e.phys) {
+            let (top, rows, _) = app.emu_win.list_shown.get();
+            if p < top {
+                app.emu_win.list_top = Some(p);
+            } else if p >= top + rows {
+                app.emu_win.list_top = Some(p + 1 - rows);
+            }
+        }
+        gtk_widget_queue_draw(w);
+    });
+    used
+}
+
+unsafe extern "C" fn on_mem_list_scroll(w: *mut GtkWidget, ev: *mut GdkEventScroll, _data: gpointer) -> gboolean {
+    let up = (*ev).direction == GDK_SCROLL_UP || (*ev).delta_y < 0.0;
+    if !up && (*ev).direction != GDK_SCROLL_DOWN && (*ev).delta_y <= 0.0 {
+        return GFALSE;
+    }
+    with_app_mut(|app| {
+        let (top, rows, _) = app.emu_win.list_shown.get();
+        app.emu_win.list_top = Some(if up { top.saturating_sub(3) } else { (top + 3).min(RAM_END - rows) });
+        gtk_widget_queue_draw(w);
+    });
+    GTRUE
 }
 
 unsafe extern "C" fn on_disasm_scroll(
@@ -1185,6 +1280,10 @@ unsafe extern "C" fn on_emu_key_press(
 ) -> gboolean {
     let kv = (*ev).keyval;
     let ctrl = ((*ev).state & (1 << 2)) != 0;
+    let shift = ((*ev).state & 1) != 0;
+    if (0xFFBE..=0xFFC9).contains(&kv) {
+        with_app_mut(|app| commit_regs(app)); // a value that was typed but not entered yet
+    }
     match kv {
         0xFFC3 => {
             on_emu_step_back(std::ptr::null_mut(), std::ptr::null_mut()); // F6
@@ -1192,6 +1291,10 @@ unsafe extern "C" fn on_emu_key_press(
         }
         0xFFC4 => {
             on_emu_step_over(std::ptr::null_mut(), std::ptr::null_mut()); // F7
+            GTRUE
+        }
+        0xFFC5 if shift => {
+            on_emu_step_out(std::ptr::null_mut(), std::ptr::null_mut()); // Shift+F8
             GTRUE
         }
         0xFFC5 => {
@@ -1208,16 +1311,7 @@ unsafe extern "C" fn on_emu_key_press(
         }
         0xFFBF => {
             // F2: toggle breakpoint at CS:IP
-            with_app_mut(|app| {
-                let p = phys_addr(app.cpu.regs.cs, app.cpu.regs.ip);
-                if app.cpu.breakpoints.contains(&p) {
-                    app.cpu.breakpoints.remove(&p);
-                } else {
-                    app.cpu.breakpoints.insert(p);
-                }
-                gtk_widget_queue_draw(app.emu_win.disasm_canvas);
-                gtk_widget_queue_draw(app.aux.orig_canvas);
-            });
+            with_app_mut(|app| debug_ext::toggle_at_ip(app));
             GTRUE
         }
         _ => GFALSE,
@@ -1240,6 +1334,7 @@ unsafe extern "C" fn on_disasm_draw(
             .unwrap_or((app.cpu.regs.cs, app.cpu.regs.ip));
         let max_rows = ((h / 18.0).floor() as usize).max(1);
         let list = disassemble_range(&app.cpu.ram, seg, off, max_rows);
+        let with_bytes = crate::gui::ext::enabled(app, debug_ext::BYTES);
         let mut addrs = app.emu_win.disasm_addrs.borrow_mut();
         addrs.clear();
         let row_h = 18.0;
@@ -1250,7 +1345,6 @@ unsafe extern "C" fn on_disasm_draw(
             let y = i as f64 * row_h;
             let is_ip = ins.segment == app.cpu.regs.cs && ins.offset == app.cpu.regs.ip;
             let paddr = phys_addr(ins.segment, ins.offset);
-            let is_bp = app.cpu.breakpoints.contains(&paddr);
 
             if is_ip {
                 cairo_set_source_rgb(cr, 1.0, 1.0, 0.55);
@@ -1262,18 +1356,18 @@ unsafe extern "C" fn on_disasm_draw(
                 cairo_fill(cr);
             }
 
-            if is_bp {
-                cairo_set_source_rgb(cr, 0.85, 0.0, 0.0);
-                cairo_arc(cr, 9.0, y + 9.0, 5.0, 0.0, 2.0 * std::f64::consts::PI);
-                cairo_fill(cr);
+            if let Some(bp) = app.debug_ext.at(paddr) {
+                debug_ext::draw_mark(cr, 9.0, y + 9.0, 5.0, bp, true);
             }
 
             cairo_set_source_rgb(cr, 0.0, 0.0, if is_ip { 0.5 } else { 0.0 });
-            let bytes_hex: String = ins.bytes.iter().map(|b| format!("{:02X}", b)).collect();
-            let line = format!(
-                "{:04X}:{:04X}  {:<12}  {}",
-                ins.segment, ins.offset, bytes_hex, ins.text
-            );
+            let at = format!("{:04X}:{:04X}", ins.segment, ins.offset);
+            let line = if with_bytes {
+                let hex: String = ins.bytes.iter().map(|b| format!("{b:02X}")).collect();
+                format!("{at}  {hex:<12}  {}", ins.text)
+            } else {
+                format!("{at}  {}", ins.text)
+            };
             cairo_text(cr, 20.0, y + 13.0, &line);
         }
     });
@@ -1292,14 +1386,7 @@ unsafe extern "C" fn on_disasm_click(
     with_app_mut(|app| {
         let target = app.emu_win.disasm_addrs.borrow().get(row).copied();
         if let Some((seg, off)) = target {
-            let p = phys_addr(seg, off);
-            if app.cpu.breakpoints.contains(&p) {
-                app.cpu.breakpoints.remove(&p);
-            } else {
-                app.cpu.breakpoints.insert(p);
-            }
-            gtk_widget_queue_draw(app.emu_win.disasm_canvas);
-            gtk_widget_queue_draw(app.aux.orig_canvas);
+            debug_ext::toggle_address(app, phys_addr(seg, off));
         }
     });
     GTRUE
@@ -1314,6 +1401,10 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
         21 => on_emu_step_over(std::ptr::null_mut(), std::ptr::null_mut()),
         22 => on_emu_step_back(std::ptr::null_mut(), std::ptr::null_mut()),
         23 => on_emu_run_toggle(std::ptr::null_mut(), std::ptr::null_mut()),
+        26 => on_emu_step_out(std::ptr::null_mut(), std::ptr::null_mut()),
+        27 => {
+            debug_ext::run("debug.panel");
+        }
         50..=57 => on_dev_open(std::ptr::null_mut(), (cmd - 50) as gpointer),
         60 => {
             let mut parent = std::ptr::null_mut();
@@ -1382,6 +1473,7 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
                     app.stop_running();
                     let r = app.cpu.load_state_file(std::path::Path::new(&path));
                     if r.is_ok() {
+                        debug_ext::state_loaded(app);
                         set_entry_text(
                             app.emu_win.disasm_addr_entry,
                             &format!("{:04X}:{:04X}", app.cpu.regs.cs, app.cpu.regs.ip),
@@ -1553,4 +1645,19 @@ unsafe extern "C" fn on_cli_args_apply(_w: *mut GtkWidget, _data: gpointer) {
         );
         app.refresh_all();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_clicks_find_the_byte_and_the_character() {
+        let x = |col: usize| LIST_X + col as f64 * 7.0 + 1.0;
+        assert_eq!(list_hit(x(LIST_HEX), ROW_H + 1.0, 7.0), Some((0, false)));
+        assert_eq!(list_hit(x(LIST_HEX + 1), 3.0 * ROW_H + 1.0, 7.0), Some((2, false)));
+        assert_eq!(list_hit(x(LIST_CHAR), ROW_H * 2.0, 7.0), Some((1, true)));
+        assert_eq!(list_hit(x(2), ROW_H * 2.0, 7.0), None);
+        assert_eq!(list_hit(x(LIST_HEX), 5.0, 7.0), None);
+    }
 }
