@@ -92,8 +92,8 @@ pub fn auto_pair(text: &str, sel: (usize, usize), typed: char) -> Option<Edit> {
 pub fn backspace_pair(text: &str, at: usize) -> Option<Edit> {
     let chars: Vec<char> = text.chars().collect();
     let (prev, next) = (chars.get(at.checked_sub(1)?)?, chars.get(at)?);
-    let pair = closer(*prev) == Some(*next) || (matches!(prev, '"' | '\'') && prev == next);
-    (pair && context(&line_prefix(&chars, at - 1)) != Ctx::Comment || pair && closer(*prev) == Some(*next))
+    let quotes = matches!(prev, '"' | '\'') && prev == next && context(&line_prefix(&chars, at - 1)) != Ctx::Comment;
+    (closer(*prev) == Some(*next) || quotes)
         .then(|| Edit { start: at - 1, end: at + 1, text: String::new(), select: (at - 1, at - 1) })
 }
 
@@ -143,7 +143,8 @@ pub fn expand_selection(text: &str, sel: (usize, usize)) -> Option<(usize, usize
     }
     cands.push((ws, we));
     let ls = chars[..s].iter().rposition(|&c| c == '\n').map_or(0, |i| i + 1);
-    let le = chars[e..].iter().position(|&c| c == '\n').map_or(n, |i| e + i);
+    let e_eff = if e > s && chars[e - 1] == '\n' { e - 1 } else { e };
+    let le = chars[e_eff..].iter().position(|&c| c == '\n').map_or(n, |i| e_eff + i);
     let mut ts = ls;
     while ts < le && chars[ts].is_whitespace() {
         ts += 1;
@@ -323,8 +324,7 @@ mod tests {
         assert_eq!(seen[2], "[bx+si]");
         assert_eq!(seen[3], "mov ax, [bx+si]");
         assert_eq!(seen[4], "    mov ax, [bx+si]\n");
-        assert_eq!(seen[5], "    mov ax, [bx+si]\n    ret\n");
-        assert_eq!(seen[6], "start:\n    mov ax, [bx+si]\n    ret");
+        assert_eq!(seen[5], "start:\n    mov ax, [bx+si]\n    ret");
         assert_eq!(seen.last().unwrap(), t);
     }
 
