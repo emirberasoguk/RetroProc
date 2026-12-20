@@ -1,0 +1,44 @@
+{
+  "scopeName": "source.asm8086",
+  "name": "8086 Assembly",
+  "patterns": [
+    {
+      "name": "comment.line.semicolon.asm8086",
+      "match": ";.*$"
+    },
+    {
+      "name": "string.quoted.double.asm8086",
+      "begin": "\"",
+      "end": "\"|$"
+    },
+    {
+      "name": "string.quoted.single.asm8086",
+      "begin": "'",
+      "end": "'|$"
+    },
+    {
+      "name": "entity.name.function.asm8086",
+      "match": "^\\s*[A-Za-z_@?][\\w@?]*(?=:)"
+    },
+    {
+      "name": "constant.numeric.asm8086",
+      "match": "(?i)\\b(0x[0-9a-f]+|[0-9][0-9a-f]*h|[01]+b|[0-7]+[oq]|[0-9]+d?)\\b"
+    },
+    {
+      "name": "variable.language.register.asm8086",
+      "match": "(?i)\\b(FLAGS|AH|AL|AX|BH|BL|BP|BX|CH|CL|CS|CX|DH|DI|DL|DS|DX|ES|IP|SI|SP|SS)\\b"
+    },
+    {
+      "name": "keyword.mnemonic.asm8086",
+      "match": "(?i)\\b(FNINIT|LOOPNE|LOOPNZ|CMPSB|CMPSW|FCOMP|FINIT|FISTP|FLDPI|FSQRT|FWAIT|LODSB|LODSW|LOOPE|LOOPZ|MOVSB|MOVSW|PUSHA|PUSHF|REPNE|REPNZ|SCASB|SCASW|STOSB|STOSW|CALL|FADD|FCOM|FCOS|FDIV|FILD|FIST|FLD1|FLDZ|FMUL|FSIN|FSTP|FSUB|FXCH|IDIV|IMUL|INTO|IRET|JCXZ|JNAE|JNBE|JNGE|JNLE|LAHF|LOCK|LOOP|POPA|POPF|PUSH|REPE|REPZ|RETF|SAHF|TEST|WAIT|XCHG|XLAT|AAA|AAD|AAM|AAS|ADC|ADD|AND|CBW|CLC|CLD|CLI|CMC|CMP|CWD|DAA|DAS|DEC|DIV|FLD|FST|HLT|INC|INT|JAE|JBE|JGE|JLE|JMP|JNA|JNB|JNC|JNE|JNG|JNL|JNO|JNP|JNS|JNZ|JPE|JPO|LDS|LEA|LES|MOV|MUL|NEG|NOP|NOT|OUT|POP|RCL|RCR|REP|RET|ROL|ROR|SAL|SAR|SBB|SHL|SHR|STC|STD|STI|SUB|XOR|IN|JA|JB|JC|JE|JG|JL|JO|JP|JS|JZ|OR)\\b"
+    },
+    {
+      "name": "keyword.control.directive.asm8086",
+      "match": "(?i)\\b(INCLUDE|SEGMENT|STARTUP|ASSUME|OFFSET|ALIGN|DWORD|LOCAL|MACRO|MODEL|SHORT|STACK|BYTE|CODE|DATA|ENDM|ENDP|ENDS|EVEN|EXIT|NEAR|PROC|WORD|DUP|END|EQU|FAR|ORG|PTR|DB|DD|DW)\\b"
+    },
+    {
+      "name": "support.function.macro.asm8086",
+      "match": "(?i)\\b(DEFINE_PRINT_NUM_UNS|DEFINE_CLEAR_SCREEN|DEFINE_PRINT_STRING|DEFINE_GET_STRING|DEFINE_PRINT_NUM|DEFINE_SCAN_NUM|PRINT_NUM_UNS|CLEAR_SCREEN|PRINT_STRING|GET_STRING|PRINT_NUM|SCAN_NUM|GOTOXY|PRINTN|PRINT|PUTC)\\b"
+    }
+  ]
+}

@@ -39,6 +39,9 @@ Download the archive for your platform from GitHub Releases:
 
 ## Editor Integration
 
+### VS Code
+See [`packaging/emu8086-vscode`](../emu8086-vscode/README.md).
+
 ### Neovim (0.11+ & `nvim-lspconfig`)
 Copy `packaging/emu8086-lsp/nvim/emu8086_lsp.lua` to `~/.config/nvim/plugin/emu8086_lsp.lua`.
 
