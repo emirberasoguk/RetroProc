@@ -1,6 +1,8 @@
 pub mod bios_rom;
+pub mod breakpoints;
 pub mod debug_cli;
 pub mod disassembler;
+pub mod expr;
 pub mod interrupts;
 
 use crate::cpu::bios_rom::initialize_bios_and_ivt;
@@ -101,6 +103,10 @@ pub struct Cpu8086 {
     pub exit_code: u8,
     pub step_count: u64,
     pub breakpoints: HashSet<usize>,
+    /// Conditions, hit counts and log messages of the breakpoints that have any.
+    bp_rules: HashMap<usize, breakpoints::RuleState>,
+    bp_log: Vec<String>,
+    bp_error: Option<String>,
     pub watchpoints: HashSet<usize>,
     last_watchpoint_hit: Option<usize>,
     pub last_step_ports: Vec<u16>,
@@ -154,6 +160,9 @@ impl Cpu8086 {
             exit_code: 0,
             step_count: 0,
             breakpoints: HashSet::new(),
+            bp_rules: HashMap::new(),
+            bp_log: Vec::new(),
+            bp_error: None,
             watchpoints: HashSet::new(),
             last_watchpoint_hit: None,
             last_step_ports: Vec::new(),
@@ -217,6 +226,7 @@ impl Cpu8086 {
         self.last_watchpoint_hit = None;
         self.last_step_ports.clear();
         self.stack_annotations.clear();
+        self.reset_hit_counts();
     }
 
     pub fn load_program(&mut self, res: &AssemblerResult) {
@@ -391,6 +401,7 @@ impl Cpu8086 {
             exit_code: self.exit_code,
             step_count: self.step_count,
             breakpoints: self.breakpoints.iter().copied().collect(),
+            bp_rules: self.bp_rules.iter().map(|(&a, r)| (a, r.clone())).collect(),
             watchpoints: self.watchpoints.iter().copied().collect(),
             stack_annotations: self
                 .stack_annotations
@@ -432,6 +443,7 @@ impl Cpu8086 {
         self.exit_code = snap.exit_code;
         self.step_count = snap.step_count;
         self.breakpoints = snap.breakpoints.iter().copied().collect();
+        self.bp_rules = snap.bp_rules.iter().cloned().collect();
         self.watchpoints = snap.watchpoints.iter().copied().collect();
         self.stack_annotations = snap.stack_annotations.iter().cloned().collect();
         self.stop_condition = snap.stop_condition.clone();
@@ -1468,62 +1480,12 @@ impl Cpu8086 {
     }
 
     pub fn step_over(&mut self) -> StepResult {
-        if matches!(self.status, CpuStatus::Halted | CpuStatus::Error) {
-            return StepResult {
-                executed: None,
-                status: self.status,
-                changed_regs: Vec::new(),
-                error: self.error_message.clone(),
-                stop_condition_matched: None,
-                watchpoint_hit: None,
-            };
-        }
-        let start_regs = self.regs;
-        let first = disassemble_one(&self.ram, self.regs.cs, self.regs.ip);
-        let mnem = first.mnemonic.to_ascii_lowercase();
-        let text_lc = first.text.to_ascii_lowercase();
-        let is_rep = mnem.starts_with("rep")
-            || text_lc.starts_with("rep ")
-            || text_lc.starts_with("repe ")
-            || text_lc.starts_with("repz ")
-            || text_lc.starts_with("repne ")
-            || text_lc.starts_with("repnz ");
-        let should_step_over =
-            first.is_call || first.is_int || mnem.starts_with("loop") || is_rep;
-
-        if !should_step_over {
-            return self.step();
-        }
-
-        let ret_seg = self.regs.cs;
-        let ret_off = self.regs.ip.wrapping_add(first.length as u16);
-
-        let mut ports_seen: Vec<u16> = Vec::new();
-        let mut last = self.step();
-        ports_seen.extend(self.last_step_ports.iter().copied());
-        let mut guard = 0usize;
-        while matches!(last.status, CpuStatus::Paused | CpuStatus::Running)
-            && (self.regs.cs != ret_seg || self.regs.ip != ret_off)
-            && last.watchpoint_hit.is_none()
-            && !self.breakpoints.contains(&phys_addr(self.regs.cs, self.regs.ip))
-            && guard < 500_000
-        {
-            last = self.step();
-            ports_seen.extend(self.last_step_ports.iter().copied());
-            guard += 1;
-        }
-        ports_seen.sort_unstable();
-        ports_seen.dedup();
-        self.last_step_ports = ports_seen;
-
-        StepResult {
-            executed: Some(first),
-            status: last.status,
-            changed_regs: self.diff_regs(&start_regs),
-            error: last.error,
-            stop_condition_matched: None,
-            watchpoint_hit: last.watchpoint_hit,
-        }
+        let first = (!matches!(self.status, CpuStatus::Halted | CpuStatus::Error))
+            .then(|| disassemble_one(&self.ram, self.regs.cs, self.regs.ip));
+        let mut goal = self.over_goal();
+        let (_, mut res) = self.run_goal(&mut goal, None, 500_000);
+        res.executed = first;
+        res
     }
 
     pub fn step_back(&mut self) -> bool {
@@ -1570,66 +1532,16 @@ impl Cpu8086 {
         max_steps: usize,
         stop_condition: Option<&str>,
     ) -> StepResult {
-        let start_regs = self.regs;
-        let owned_cond: Option<String> = match stop_condition {
+        let cond = match stop_condition {
             Some(c) => Some(c.to_string()),
-            None if self.stop_condition.enabled => Some(self.stop_condition.expression.clone()),
-            None => None,
+            None => self.active_stop_condition(),
         };
+        self.run_goal(&mut breakpoints::Goal::Continue, cond.as_deref(), max_steps).1
+    }
 
-        let mut last = StepResult {
-            executed: None,
-            status: self.status,
-            changed_regs: Vec::new(),
-            error: self.error_message.clone(),
-            stop_condition_matched: None,
-            watchpoint_hit: None,
-        };
-
-        for _ in 0..max_steps {
-            if matches!(
-                self.status,
-                CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
-            ) {
-                break;
-            }
-            last = self.step();
-            if matches!(
-                last.status,
-                CpuStatus::Halted | CpuStatus::Error | CpuStatus::WaitingKey
-            ) {
-                break;
-            }
-            if last.watchpoint_hit.is_some() {
-                self.status = CpuStatus::Paused;
-                last.status = CpuStatus::Paused;
-                break;
-            }
-            if self.breakpoints.contains(&phys_addr(self.regs.cs, self.regs.ip)) {
-                self.status = CpuStatus::Paused;
-                last.status = CpuStatus::Paused;
-                break;
-            }
-            if let Some(cond) = owned_cond.as_deref() {
-                if !cond.trim().is_empty() {
-                    if let Ok(true) = self.evaluate_condition(cond) {
-                        last.stop_condition_matched = Some(cond.to_string());
-                        self.status = CpuStatus::Paused;
-                        last.status = CpuStatus::Paused;
-                        break;
-                    }
-                }
-            }
-        }
-
-        StepResult {
-            executed: last.executed,
-            status: self.status,
-            changed_regs: self.diff_regs(&start_regs),
-            error: last.error,
-            stop_condition_matched: last.stop_condition_matched,
-            watchpoint_hit: last.watchpoint_hit,
-        }
+    /// The "stop on condition" expression, when that window has it switched on.
+    pub fn active_stop_condition(&self) -> Option<String> {
+        self.stop_condition.enabled.then(|| self.stop_condition.expression.clone())
     }
 
     pub fn run_to_phys(&mut self, target_phys: usize, max_steps: usize) -> StepResult {
@@ -1668,7 +1580,7 @@ impl Cpu8086 {
                 break;
             }
             if phys_addr(self.regs.cs, self.regs.ip) == target_phys
-                || self.breakpoints.contains(&phys_addr(self.regs.cs, self.regs.ip))
+                || self.breakpoint_stops()
             {
                 self.status = CpuStatus::Paused;
                 last.status = CpuStatus::Paused;
@@ -1724,7 +1636,7 @@ impl Cpu8086 {
                 last.status = CpuStatus::Paused;
                 break;
             }
-            if self.breakpoints.contains(&phys_addr(self.regs.cs, self.regs.ip)) {
+            if self.breakpoint_stops() {
                 self.status = CpuStatus::Paused;
                 last.status = CpuStatus::Paused;
                 break;
@@ -3384,428 +3296,6 @@ impl Cpu8086 {
             _ => {}
         }
     }
-
-    pub fn evaluate_condition(&self, expr: &str) -> Result<bool, String> {
-        let mut parser = ConditionParser::new(self, expr);
-        let val = parser.parse()?;
-        Ok(val != 0)
-    }
-}
-
-struct ConditionParser<'a> {
-    cpu: &'a Cpu8086,
-    src: &'a str,
-    pos: usize,
-}
-
-impl<'a> ConditionParser<'a> {
-    fn new(cpu: &'a Cpu8086, src: &'a str) -> Self {
-        Self { cpu, src, pos: 0 }
-    }
-
-    fn parse(&mut self) -> Result<i64, String> {
-        let v = self.parse_or()?;
-        self.skip_ws();
-        if self.pos < self.src.len() {
-            return Err(format!("Unexpected token '{}'", &self.src[self.pos..]));
-        }
-        Ok(v)
-    }
-
-    fn rest(&self) -> &'a str {
-        &self.src[self.pos..]
-    }
-
-    fn skip_ws(&mut self) {
-        while let Some(b) = self.src.as_bytes().get(self.pos) {
-            if b.is_ascii_whitespace() {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn match_tok(&mut self, tok: &str) -> bool {
-        self.skip_ws();
-        if self.rest().starts_with(tok) {
-            self.pos += tok.len();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn parse_or(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_and()?;
-        while self.match_tok("||") {
-            let right = self.parse_and()?;
-            left = if left != 0 || right != 0 { 1 } else { 0 };
-        }
-        Ok(left)
-    }
-
-    fn parse_and(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_bit_or()?;
-        while self.match_tok("&&") {
-            let right = self.parse_bit_or()?;
-            left = if left != 0 && right != 0 { 1 } else { 0 };
-        }
-        Ok(left)
-    }
-
-    fn parse_bit_or(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_bit_xor()?;
-        loop {
-            self.skip_ws();
-            if self.rest().starts_with('|') && !self.rest().starts_with("||") {
-                self.pos += 1;
-                left |= self.parse_bit_xor()?;
-            } else {
-                break;
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_bit_xor(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_bit_and()?;
-        while self.match_tok("^") {
-            left ^= self.parse_bit_and()?;
-        }
-        Ok(left)
-    }
-
-    fn parse_bit_and(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_eq()?;
-        loop {
-            self.skip_ws();
-            if self.rest().starts_with('&') && !self.rest().starts_with("&&") {
-                self.pos += 1;
-                left &= self.parse_eq()?;
-            } else {
-                break;
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_eq(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_rel()?;
-        loop {
-            if self.match_tok("==") {
-                let r = self.parse_rel()?;
-                left = if left == r { 1 } else { 0 };
-            } else if self.match_tok("!=") {
-                let r = self.parse_rel()?;
-                left = if left != r { 1 } else { 0 };
-            } else {
-                self.skip_ws();
-                if self.rest().starts_with('=') && !self.rest().starts_with("==") {
-                    self.pos += 1;
-                    let r = self.parse_rel()?;
-                    left = if left == r { 1 } else { 0 };
-                } else {
-                    break;
-                }
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_rel(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_shift()?;
-        loop {
-            if self.match_tok("<=") {
-                let r = self.parse_shift()?;
-                left = if left <= r { 1 } else { 0 };
-            } else if self.match_tok(">=") {
-                let r = self.parse_shift()?;
-                left = if left >= r { 1 } else { 0 };
-            } else {
-                self.skip_ws();
-                if self.rest().starts_with('<') && !self.rest().starts_with("<<") {
-                    self.pos += 1;
-                    let r = self.parse_shift()?;
-                    left = if left < r { 1 } else { 0 };
-                } else if self.rest().starts_with('>') && !self.rest().starts_with(">>") {
-                    self.pos += 1;
-                    let r = self.parse_shift()?;
-                    left = if left > r { 1 } else { 0 };
-                } else {
-                    break;
-                }
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_shift(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_add()?;
-        loop {
-            if self.match_tok("<<") {
-                let r = self.parse_add()?;
-                left = left.wrapping_shl((r & 63) as u32);
-            } else if self.match_tok(">>") {
-                let r = self.parse_add()?;
-                left = left.wrapping_shr((r & 63) as u32);
-            } else {
-                break;
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_add(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_mul()?;
-        loop {
-            if self.match_tok("+") {
-                left = left.wrapping_add(self.parse_mul()?);
-            } else if self.match_tok("-") {
-                left = left.wrapping_sub(self.parse_mul()?);
-            } else {
-                break;
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_mul(&mut self) -> Result<i64, String> {
-        let mut left = self.parse_unary()?;
-        loop {
-            if self.match_tok("*") {
-                left = left.wrapping_mul(self.parse_unary()?);
-            } else if self.match_tok("/") {
-                let d = self.parse_unary()?;
-                left = if d == 0 { 0 } else { left.wrapping_div(d) };
-            } else if self.match_tok("%") {
-                let d = self.parse_unary()?;
-                left = if d == 0 { 0 } else { left.wrapping_rem(d) };
-            } else {
-                break;
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_unary(&mut self) -> Result<i64, String> {
-        if self.match_tok("+") {
-            return self.parse_unary();
-        }
-        if self.match_tok("-") {
-            return Ok(self.parse_unary()?.wrapping_neg());
-        }
-        if self.match_tok("~") {
-            return Ok(!self.parse_unary()?);
-        }
-        if self.match_tok("!") {
-            return Ok(if self.parse_unary()? == 0 { 1 } else { 0 });
-        }
-        self.parse_primary()
-    }
-
-    fn parse_primary(&mut self) -> Result<i64, String> {
-        self.skip_ws();
-        if self.match_tok("(") {
-            let v = self.parse_or()?;
-            if !self.match_tok(")") {
-                return Err("Expected )".to_string());
-            }
-            return Ok(v);
-        }
-
-        let bytes = self.src.as_bytes();
-        if bytes.get(self.pos) == Some(&b'\'') {
-            self.pos += 1;
-            let ch = *bytes
-                .get(self.pos)
-                .ok_or_else(|| "Unterminated char literal".to_string())?;
-            self.pos += 1;
-            if bytes.get(self.pos) != Some(&b'\'') {
-                return Err("Unterminated char literal".to_string());
-            }
-            self.pos += 1;
-            return Ok(ch as i64);
-        }
-
-        if bytes.get(self.pos) == Some(&b'[') {
-            return self.parse_mem_access(false);
-        }
-
-        // Identifier
-        if let Some(&b) = bytes.get(self.pos) {
-            if b.is_ascii_alphabetic() || b == b'_' {
-                let start = self.pos;
-                let mut end = start + 1;
-                while let Some(&c) = bytes.get(end) {
-                    if c.is_ascii_alphanumeric() || c == b'_' {
-                        end += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let raw = &self.src[start..end];
-                let upper = raw.to_ascii_uppercase();
-
-                if matches!(upper.as_str(), "MEM" | "BYTE" | "WORD") && bytes.get(end) == Some(&b'[') {
-                    self.pos = end;
-                    return self.parse_mem_access(upper == "WORD");
-                }
-
-                if let Some(reg_val) = self.lookup_ident(&upper) {
-                    self.pos = end;
-                    return Ok(reg_val);
-                }
-
-                if let Some(hex_body) = raw.strip_suffix('h').or_else(|| raw.strip_suffix('H')) {
-                    if !hex_body.is_empty() && hex_body.chars().all(|c| c.is_ascii_hexdigit()) {
-                        if let Ok(v) = i64::from_str_radix(hex_body, 16) {
-                            self.pos = end;
-                            return Ok(v);
-                        }
-                    }
-                }
-
-                return Err(format!("Unknown identifier '{}'", raw));
-            }
-        }
-
-        // Numeric literal: 0x..., $..., ...h, ...b, ...o/q, decimal
-        let rest = self.rest();
-        if let Some(hex_start) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
-            let len = hex_start.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
-            if len > 0 {
-                let v = i64::from_str_radix(&hex_start[..len], 16).map_err(|e| e.to_string())?;
-                self.pos += 2 + len;
-                return Ok(v);
-            }
-        }
-        if let Some(hex_start) = rest.strip_prefix('$') {
-            let len = hex_start.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
-            if len > 0 {
-                let v = i64::from_str_radix(&hex_start[..len], 16).map_err(|e| e.to_string())?;
-                self.pos += 1 + len;
-                return Ok(v);
-            }
-        }
-        if rest.as_bytes().first().map(|b| b.is_ascii_digit()).unwrap_or(false) {
-            let len = rest.bytes().take_while(|b| b.is_ascii_alphanumeric()).count();
-            let tok = &rest[..len];
-            self.pos += len;
-            if let Some(body) = tok.strip_suffix('h').or_else(|| tok.strip_suffix('H')) {
-                return i64::from_str_radix(body, 16).map_err(|e| e.to_string());
-            }
-            if let Some(body) = tok.strip_suffix('b').or_else(|| tok.strip_suffix('B')) {
-                return i64::from_str_radix(body, 2).map_err(|e| e.to_string());
-            }
-            if let Some(body) = tok
-                .strip_suffix('o')
-                .or_else(|| tok.strip_suffix('O'))
-                .or_else(|| tok.strip_suffix('q'))
-                .or_else(|| tok.strip_suffix('Q'))
-            {
-                return i64::from_str_radix(body, 8).map_err(|e| e.to_string());
-            }
-            return tok.parse::<i64>().map_err(|e| e.to_string());
-        }
-
-        Err(format!("Expected expression at '{}'", rest))
-    }
-
-    fn parse_mem_access(&mut self, is_word: bool) -> Result<i64, String> {
-        if !self.match_tok("[") {
-            return Err("Expected [".to_string());
-        }
-        if let Some(rel_close) = self.rest().find(']') {
-            let inner = self.rest()[..rel_close].trim();
-            let parts: Vec<&str> = inner.split(':').collect();
-            if parts.len() == 2 {
-                let s_tok = parts[0].trim();
-                let o_tok = parts[1].trim();
-                let is_pure_hex = |t: &str| -> bool {
-                    let body = t.strip_suffix('h').or_else(|| t.strip_suffix('H')).unwrap_or(t);
-                    !body.is_empty()
-                        && body.chars().all(|c| c.is_ascii_hexdigit())
-                        && self.lookup_ident(&t.to_ascii_uppercase()).is_none()
-                };
-                if is_pure_hex(s_tok) && is_pure_hex(o_tok) {
-                    let s_body = s_tok.strip_suffix('h').or_else(|| s_tok.strip_suffix('H')).unwrap_or(s_tok);
-                    let o_body = o_tok.strip_suffix('h').or_else(|| o_tok.strip_suffix('H')).unwrap_or(o_tok);
-                    let seg = u16::from_str_radix(s_body, 16).unwrap_or(0);
-                    let off = u16::from_str_radix(o_body, 16).unwrap_or(0);
-                    self.pos += rel_close + 1;
-                    return Ok(if is_word {
-                        self.cpu.read_mem16(seg, off) as i64
-                    } else {
-                        self.cpu.read_mem8(seg, off) as i64
-                    });
-                }
-            }
-        }
-        let first = self.parse_add()?;
-        self.skip_ws();
-        if self.match_tok(":") {
-            let off = self.parse_add()?;
-            if !self.match_tok("]") {
-                return Err("Expected ]".to_string());
-            }
-            let s16 = (first & 0xFFFF) as u16;
-            let o16 = (off & 0xFFFF) as u16;
-            return Ok(if is_word {
-                self.cpu.read_mem16(s16, o16) as i64
-            } else {
-                self.cpu.read_mem8(s16, o16) as i64
-            });
-        }
-        if !self.match_tok("]") {
-            return Err("Expected ]".to_string());
-        }
-        let addr = (first as u32) as usize;
-        Ok(if is_word {
-            self.cpu.read_phys16(addr) as i64
-        } else {
-            self.cpu.read_phys8(addr) as i64
-        })
-    }
-
-    fn lookup_ident(&self, upper: &str) -> Option<i64> {
-        let r = &self.cpu.regs;
-        let v: u16 = match upper {
-            "AX" => r.ax,
-            "BX" => r.bx,
-            "CX" => r.cx,
-            "DX" => r.dx,
-            "SP" => r.sp,
-            "BP" => r.bp,
-            "SI" => r.si,
-            "DI" => r.di,
-            "CS" => r.cs,
-            "DS" => r.ds,
-            "ES" => r.es,
-            "SS" => r.ss,
-            "IP" => r.ip,
-            "FLAGS" => r.flags,
-            "AL" => r.ax & 0xFF,
-            "AH" => (r.ax >> 8) & 0xFF,
-            "BL" => r.bx & 0xFF,
-            "BH" => (r.bx >> 8) & 0xFF,
-            "CL" => r.cx & 0xFF,
-            "CH" => (r.cx >> 8) & 0xFF,
-            "DL" => r.dx & 0xFF,
-            "DH" => (r.dx >> 8) & 0xFF,
-            "CF" => u16::from((r.flags & flag_masks::CF) != 0),
-            "PF" => u16::from((r.flags & flag_masks::PF) != 0),
-            "AF" => u16::from((r.flags & flag_masks::AF) != 0),
-            "ZF" => u16::from((r.flags & flag_masks::ZF) != 0),
-            "SF" => u16::from((r.flags & flag_masks::SF) != 0),
-            "TF" => u16::from((r.flags & flag_masks::TF) != 0),
-            "IF" => u16::from((r.flags & flag_masks::IF) != 0),
-            "DF" => u16::from((r.flags & flag_masks::DF) != 0),
-            "OF" => u16::from((r.flags & flag_masks::OF) != 0),
-            _ => return None,
-        };
-        Some(v as i64)
-    }
 }
 
 /// Lexical Flag Analyzer helper for the Win95 `frmFlagAnalyzer` window.
@@ -4276,6 +3766,8 @@ pub struct CpuSnapshot {
     pub exit_code: u8,
     pub step_count: u64,
     pub breakpoints: Vec<usize>,
+    #[serde(default)]
+    bp_rules: Vec<(usize, breakpoints::RuleState)>,
     pub watchpoints: Vec<usize>,
     pub stack_annotations: Vec<(u16, StackAnnotation)>,
     pub stop_condition: StopCondition,
