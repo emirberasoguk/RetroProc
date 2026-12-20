@@ -29,34 +29,53 @@ impl Lint {
     }
 }
 
+/// An INT whose function number in AH is the same on every path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Service {
+    pub line: usize,
+    pub int: u8,
+    pub ah: u8,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Analysis {
+    pub lints: Vec<Lint>,
+    pub services: Vec<Service>,
+}
+
 /// `asm` must be the result of assembling `src`.
 pub fn lint(src: &str, asm: &AssemblerResult) -> Vec<Lint> {
+    analyze(src, asm).lints
+}
+
+/// `asm` must be the result of assembling `src`.
+pub fn analyze(src: &str, asm: &AssemblerResult) -> Analysis {
     let lines = preprocess(src).lines;
-    let mut out = Vec::new();
-    inc_rules(&lines, &mut out);
+    let mut found = Analysis::default();
+    inc_rules(&lines, &mut found.lints);
     // Half-written programs give misleading paths; the assembler's own errors come first.
     if asm.ok {
         if let Some(prog) = Prog::new(&lines, asm) {
-            prog.check(&mut out);
+            prog.check(&mut found);
         }
     }
-    out.sort_by_key(|l| l.line);
-    out.dedup_by(|a, b| a.line == b.line && a.code == b.code);
-    out
+    found.lints.sort_by_key(|l| l.line);
+    found.lints.dedup_by(|a, b| a.line == b.line && a.code == b.code);
+    // Code shared by two procedures may run with different functions.
+    found.services.sort_by_key(|s| (s.line, s.int, s.ah));
+    found.services.dedup();
+    let lines: Vec<usize> = found.services.iter().map(|s| s.line).collect();
+    found.services.retain(|s| {
+        lines.iter().skip(lines.partition_point(|&l| l < s.line)).take_while(|&&l| l == s.line).count() == 1
+    });
+    found
 }
 
 // ---- emu8086.inc ----
 
 const INC_MACROS: &[&str] = &["PRINT", "PRINTN", "PUTC", "GOTOXY", "CURSOROFF", "CURSORON"];
-const INC_PROCS: &[&str] = &[
-    "PRINT_STRING",
-    "PTHIS",
-    "GET_STRING",
-    "CLEAR_SCREEN",
-    "SCAN_NUM",
-    "PRINT_NUM",
-    "PRINT_NUM_UNS",
-];
+const INC_PROCS: &[&str] =
+    &["PRINT_STRING", "PTHIS", "GET_STRING", "CLEAR_SCREEN", "SCAN_NUM", "PRINT_NUM", "PRINT_NUM_UNS"];
 
 /// These look at unresolved names, so they also work on programs that do not assemble.
 fn inc_rules(lines: &[PreprocessedLine], out: &mut Vec<Lint>) {
@@ -65,22 +84,10 @@ fn inc_rules(lines: &[PreprocessedLine], out: &mut Vec<Lint>) {
         .iter()
         .filter(|l| !l.clean.is_empty())
         .map(|l| {
-            (
-                l.line_num,
-                l.clean
-                    .replace(':', " : ")
-                    .split_whitespace()
-                    .take(3)
-                    .map(str::to_ascii_uppercase)
-                    .collect(),
-            )
+            (l.line_num, l.clean.replace(':', " : ").split_whitespace().take(3).map(str::to_ascii_uppercase).collect())
         })
         .collect();
-    let defined = |name: &str| {
-        words
-            .iter()
-            .any(|(_, w)| w[0] == name && (w.len() == 1 || w[1] != "EQU"))
-    };
+    let defined = |name: &str| words.iter().any(|(_, w)| w[0] == name && (w.len() == 1 || w[1] != "EQU"));
     let mut told_inc = false;
     for (line, w) in &words {
         // Macros that are known were already replaced by their lines, so a name left over is unknown.
@@ -90,8 +97,7 @@ fn inc_rules(lines: &[PreprocessedLine], out: &mut Vec<Lint>) {
         if unknown
             && !has_inc
             && !told_inc
-            && w.get(1)
-                .is_none_or(|x| !matches!(x.as_str(), ":" | "PROC" | "DB" | "DW" | "EQU"))
+            && w.get(1).is_none_or(|x| !matches!(x.as_str(), ":" | "PROC" | "DB" | "DW" | "EQU"))
         {
             told_inc = true;
             out.push(Lint {
@@ -194,10 +200,7 @@ impl Node {
     /// Label a jump or call goes to; `None` for registers, memory and `$+3`.
     fn target(&self) -> Option<&str> {
         let op = self.op(0);
-        let skip = op
-            .iter()
-            .take_while(|t| matches!(t.upper.as_str(), "SHORT" | "NEAR" | "FAR" | "PTR"))
-            .count();
+        let skip = op.iter().take_while(|t| matches!(t.upper.as_str(), "SHORT" | "NEAR" | "FAR" | "PTR")).count();
         match &op[skip..] {
             [t] if t.kind == TokenKind::Ident => Some(&t.upper),
             _ => None,
@@ -274,11 +277,7 @@ impl St {
     fn join(&self, o: &St) -> St {
         St {
             depth: if self.depth == o.depth { self.depth } else { None },
-            last_pop: if self.last_pop == o.last_pop {
-                self.last_pop
-            } else {
-                None
-            },
+            last_pop: if self.last_pop == o.last_pop { self.last_pop } else { None },
             ah: self.ah.join(o.ah),
             cx: self.cx.join(o.cx),
             dx_sym: if self.dx_sym == o.dx_sym { self.dx_sym } else { None },
@@ -375,13 +374,7 @@ impl<'a> Prog<'a> {
             }
             let toks = tokenize(&l.clean, radix);
             let up = |i: usize| {
-                toks.get(i).map_or("", |t: &Token| {
-                    if t.kind == TokenKind::String {
-                        ""
-                    } else {
-                        t.upper.as_str()
-                    }
-                })
+                toks.get(i).map_or("", |t: &Token| if t.kind == TokenKind::String { "" } else { t.upper.as_str() })
             };
             let in_far = far;
             let add = |p: &mut Prog, kind: Kind| {
@@ -400,11 +393,7 @@ impl<'a> Prog<'a> {
             if up(0) == "." {
                 match up(1) {
                     "RADIX" => {
-                        radix = toks
-                            .get(2)
-                            .and_then(|t| t.num_value)
-                            .and_then(|n| u8::try_from(n).ok())
-                            .unwrap_or(10)
+                        radix = toks.get(2).and_then(|t| t.num_value).and_then(|n| u8::try_from(n).ok()).unwrap_or(10)
                     }
                     "DATA" if !exe => add(&mut p, Kind::JumpToCode),
                     "CODE" if !exe => {
@@ -455,11 +444,7 @@ impl<'a> Prog<'a> {
                     continue;
                 }
                 ("ENDP", _) | (_, "ENDP") => {
-                    let name = if up(0) == "ENDP" {
-                        String::new()
-                    } else {
-                        up(0).to_string()
-                    };
+                    let name = if up(0) == "ENDP" { String::new() } else { up(0).to_string() };
                     add(&mut p, Kind::Endp(name));
                     far = false;
                     continue;
@@ -492,9 +477,7 @@ impl<'a> Prog<'a> {
             };
             if let Some(d) = data_at {
                 let named = d > 0 || p.labels.values().any(|&i| i == p.nodes.len());
-                let text = toks[d..]
-                    .iter()
-                    .any(|t| t.kind == TokenKind::String && t.text.len() > 1);
+                let text = toks[d..].iter().any(|t| t.kind == TokenKind::String && t.text.len() > 1);
                 add(&mut p, Kind::Data { certain: named || text });
                 continue;
             }
@@ -527,12 +510,7 @@ impl<'a> Prog<'a> {
             Some(i) if exe => i,
             _ => code_entry.unwrap_or(0),
         };
-        p.called = p
-            .nodes
-            .iter()
-            .filter(|n| n.mnem == "CALL")
-            .filter_map(|n| label_node(&p, n.target()?))
-            .collect();
+        p.called = p.nodes.iter().filter(|n| n.mnem == "CALL").filter_map(|n| label_node(&p, n.target()?)).collect();
         p.called.sort_unstable();
         p.called.dedup();
         for n in &p.nodes {
@@ -552,11 +530,9 @@ impl<'a> Prog<'a> {
         match t.kind {
             TokenKind::Number => t.num_value.map(|v| v as u16),
             TokenKind::String if t.text.chars().count() == 1 => t.text.chars().next().map(|c| c as u16),
-            TokenKind::Ident => self
-                .symbol(&t.upper)
-                .filter(|s| s.kind == "equ")
-                .and_then(|s| s.value)
-                .map(|v| v as u16),
+            TokenKind::Ident => {
+                self.symbol(&t.upper).filter(|s| s.kind == "equ").and_then(|s| s.value).map(|v| v as u16)
+            }
             _ => None,
         }
     }
@@ -660,17 +636,8 @@ impl<'a> Prog<'a> {
         // ADD DL, '0' turns the remainder into a digit but leaves it in DX.
         let adjusts = matches!(m, "ADD" | "OR") && n.word(0) != "AL" && n.word(0) != "AX";
         let reads = |regs: &[&str]| {
-            let from = if adjusts || matches!(m, "PUSH" | "CMP" | "TEST" | "XCHG" | "OUT") {
-                0
-            } else {
-                1
-            };
-            n.ops
-                .iter()
-                .skip(from)
-                .flatten()
-                .any(|t| regs.contains(&t.upper.as_str()))
-                && n.word(0) != n.word(1)
+            let from = if adjusts || matches!(m, "PUSH" | "CMP" | "TEST" | "XCHG" | "OUT") { 0 } else { 1 };
+            n.ops.iter().skip(from).flatten().any(|t| regs.contains(&t.upper.as_str())) && n.word(0) != n.word(1)
         };
         if div16 != Div::No && (s.div16 != Div::No || adjusts) && reads(&["DX", "DL", "DH"]) {
             s.div16 = Div::RemainderUsed;
@@ -703,16 +670,9 @@ impl<'a> Prog<'a> {
         }
         if n.word(0) == "DX" && (m == "LEA" || (m == "MOV" && n.op(1).first().is_some_and(|t| t.upper == "OFFSET"))) {
             s.dx_addr = true;
-            let mut names = n
-                .op(1)
-                .iter()
-                .filter(|t| !matches!(t.upper.as_str(), "OFFSET" | "[" | "]"));
+            let mut names = n.op(1).iter().filter(|t| !matches!(t.upper.as_str(), "OFFSET" | "[" | "]"));
             if let (Some(t), None) = (names.next(), names.next()) {
-                s.dx_sym = self
-                    .asm
-                    .symbols
-                    .iter()
-                    .position(|y| y.name == t.upper && y.kind == "var");
+                s.dx_sym = self.asm.symbols.iter().position(|y| y.name == t.upper && y.kind == "var");
             }
         }
         s
@@ -760,15 +720,11 @@ impl<'a> Prog<'a> {
     }
 
     fn proc_around(&self, entry: usize) -> Option<&str> {
-        self.nodes[..=entry]
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, n)| match &n.kind {
-                Kind::Proc(name) => Some(Some(name.as_str())),
-                Kind::Endp(_) if i != entry => Some(None),
-                _ => None,
-            })?
+        self.nodes[..=entry].iter().enumerate().rev().find_map(|(i, n)| match &n.kind {
+            Kind::Proc(name) => Some(Some(name.as_str())),
+            Kind::Endp(_) if i != entry => Some(None),
+            _ => None,
+        })?
     }
 
     /// Follows all paths from `entry`. Fills `states` (and `touched`) and returns the procedure's
@@ -780,7 +736,7 @@ impl<'a> Prog<'a> {
         states: &mut [Option<St>],
         touched: &mut Vec<usize>,
         budget: &mut usize,
-        mut report: Option<&mut Vec<Lint>>,
+        report: &mut Analysis,
     ) -> Option<Effect> {
         let main = entry == self.entry;
         let own = self.proc_around(entry).map(str::to_string);
@@ -850,15 +806,7 @@ impl<'a> Prog<'a> {
                 "CALL" => {
                     if let Some(e) = n.target().and_then(|t| self.labels.get(t)).and_then(|t| effects.get(t)) {
                         runs_on = e.returns;
-                        while e.odd
-                            && matches!(
-                                self.nodes.get(after),
-                                Some(Node {
-                                    kind: Kind::Data { .. },
-                                    ..
-                                })
-                            )
-                        {
+                        while e.odd && matches!(self.nodes.get(after), Some(Node { kind: Kind::Data { .. }, .. })) {
                             after += 1;
                         }
                     }
@@ -904,21 +852,13 @@ impl<'a> Prog<'a> {
         for &r in &rets {
             let s = states[r].as_ref().unwrap();
             let n = &self.nodes[r];
-            let args = if n.ops.is_empty() {
-                Some(0)
-            } else {
-                self.constant(n.op(0)).map(|v| v as i32 / 2)
-            };
+            let args = if n.ops.is_empty() { Some(0) } else { self.constant(n.op(0)).map(|v| v as i32 / 2) };
             let near = n.mnem != "RETF" && n.mnem != "IRET" && !n.far;
             let depth = match (s.depth, args) {
                 (Some(d), Some(a)) if near && (d == 0 || s.popped_ret) => Some(d - a),
                 _ => None,
             };
-            let e = Effect {
-                returns: true,
-                depth,
-                odd: s.popped_ret,
-            };
+            let e = Effect { returns: true, depth, odd: s.popped_ret };
             effect = Some(match effect {
                 None => e,
                 Some(o) => Effect {
@@ -931,21 +871,19 @@ impl<'a> Prog<'a> {
         let effect = match effect {
             Some(e) if falls.is_empty() && !unsure_fall => e,
             Some(e) => Effect { depth: None, ..e },
-            None => Effect {
-                returns: !falls.is_empty() || unsure_fall,
-                depth: None,
-                odd: false,
-            },
+            None => Effect { returns: !falls.is_empty() || unsure_fall, depth: None, odd: false },
         };
 
-        if let Some(out) = report.as_deref_mut() {
-            for (i, code, key, arg) in falls {
-                self.say(out, i, code, key, if arg.is_empty() { vec![] } else { vec![arg] });
+        for (i, code, key, arg) in falls {
+            self.say(&mut report.lints, i, code, key, if arg.is_empty() { vec![] } else { vec![arg] });
+        }
+        touched.sort_unstable();
+        for &i in touched.iter() {
+            let (n, s) = (&self.nodes[i], states[i].as_ref().unwrap());
+            if let (true, "INT", Some(int), Val::Const(ah)) = (n.user, n.mnem.as_str(), self.constant(n.op(0)), s.ah) {
+                report.services.push(Service { line: n.line, int: int as u8, ah: ah as u8 });
             }
-            touched.sort_unstable();
-            for &i in touched.iter() {
-                self.check_ins(i, states[i].as_ref().unwrap(), main, out);
-            }
+            self.check_ins(i, s, main, &mut report.lints);
         }
         Some(effect)
     }
@@ -954,12 +892,7 @@ impl<'a> Prog<'a> {
         let n = &self.nodes[i];
         // Lines of the user's own macros are reported where the macro is used; emu8086.inc is trusted.
         if n.line > 0 && !n.inc {
-            out.push(Lint {
-                line: n.line,
-                code,
-                key,
-                args,
-            });
+            out.push(Lint { line: n.line, code, key, args });
         }
     }
 
@@ -968,13 +901,7 @@ impl<'a> Prog<'a> {
         let m = n.mnem.as_str();
         if m == "INT" && self.constant(n.op(0)) == Some(0x21) {
             if s.ah == Val::Unset {
-                self.say(
-                    out,
-                    i,
-                    "int21-no-ah",
-                    "INT 21h but AH was never set: the function number goes in AH",
-                    vec![],
-                );
+                self.say(out, i, "int21-no-ah", "INT 21h but AH was never set: the function number goes in AH", vec![]);
             }
             if s.ah == Val::Const(9) {
                 if let Some(sym) = s.dx_sym.map(|k| &self.asm.symbols[k]).filter(|y| self.lacks_dollar(y)) {
@@ -1071,48 +998,28 @@ impl<'a> Prog<'a> {
             return false;
         };
         // A program that stores '$' itself ends the text at run time.
-        !rest.contains(&b'$')
-            && !self
-                .nodes
-                .iter()
-                .any(|n| n.ops.iter().any(|o| self.constant(o) == Some(0x24)))
+        !rest.contains(&b'$') && !self.nodes.iter().any(|n| n.ops.iter().any(|o| self.constant(o) == Some(0x24)))
     }
 
-    fn check(&self, out: &mut Vec<Lint>) {
+    fn check(&self, out: &mut Analysis) {
         if self.nodes.is_empty() || self.entry >= self.nodes.len() {
             return;
         }
         let mut entries = vec![self.entry];
-        entries.extend(
-            self.called
-                .iter()
-                .copied()
-                .filter(|&e| e != self.entry && e < self.nodes.len()),
-        );
+        entries.extend(self.called.iter().copied().filter(|&e| e != self.entry && e < self.nodes.len()));
         let mut states: Vec<Option<St>> = vec![None; self.nodes.len()];
         let mut touched = Vec::new();
-        let mut effects: HashMap<usize, Effect> = entries
-            .iter()
-            .map(|&e| {
-                (
-                    e,
-                    Effect {
-                        returns: true,
-                        depth: Some(0),
-                        odd: false,
-                    },
-                )
-            })
-            .collect();
+        let mut effects: HashMap<usize, Effect> =
+            entries.iter().map(|&e| (e, Effect { returns: true, depth: Some(0), odd: false })).collect();
         // Procedures may share code; the limit keeps strange files from taking quadratic time.
         let mut budget = 60 * self.nodes.len() + 1000;
-        let mut found = Vec::new();
+        let mut found = Analysis::default();
         for round in 0..4 {
             let last = round == 3;
             let mut changed = false;
-            found.clear();
+            found = Analysis::default();
             for &e in &entries {
-                let eff = self.flow(e, &effects, &mut states, &mut touched, &mut budget, Some(&mut found));
+                let eff = self.flow(e, &effects, &mut states, &mut touched, &mut budget, &mut found);
                 for i in touched.drain(..) {
                     states[i] = None;
                 }
@@ -1123,7 +1030,9 @@ impl<'a> Prog<'a> {
                 break;
             }
         }
-        out.append(&mut found);
+        out.lints.append(&mut found.lints);
+        out.services = found.services;
+        let out = &mut out.lints;
         self.check_segments(out);
         self.check_unreachable(out);
         self.check_org(out);
@@ -1143,10 +1052,7 @@ impl<'a> Prog<'a> {
                 let name = n
                     .ops
                     .iter()
-                    .filter(|o| {
-                        !o.iter()
-                            .any(|t| t.upper == "OFFSET" || t.upper == "SEG" || is_seg(&t.upper))
-                    })
+                    .filter(|o| !o.iter().any(|t| t.upper == "OFFSET" || t.upper == "SEG" || is_seg(&t.upper)))
                     .flatten()
                     .find_map(|t| {
                         (t.kind == TokenKind::Ident)
@@ -1167,18 +1073,9 @@ impl<'a> Prog<'a> {
             }
         }
         if !self.sets_es {
-            let string_op = |m: &str| {
-                matches!(
-                    m,
-                    "MOVSB" | "MOVSW" | "STOSB" | "STOSW" | "SCASB" | "SCASW" | "CMPSB" | "CMPSW"
-                )
-            };
-            if let Some((i, n)) = self
-                .nodes
-                .iter()
-                .enumerate()
-                .find(|(_, n)| n.user && string_op(&n.mnem))
-            {
+            let string_op =
+                |m: &str| matches!(m, "MOVSB" | "MOVSW" | "STOSB" | "STOSW" | "SCASB" | "SCASW" | "CMPSB" | "CMPSW");
+            if let Some((i, n)) = self.nodes.iter().enumerate().find(|(_, n)| n.user && string_op(&n.mnem)) {
                 self.say(
                     out,
                     i,
@@ -1193,9 +1090,7 @@ impl<'a> Prog<'a> {
     fn check_unreachable(&self, out: &mut Vec<Lint>) {
         // `JMP $+5` can land on a line without a label.
         if self.nodes.iter().any(|n| {
-            n.ops
-                .first()
-                .is_some_and(|o| o.iter().any(|t| t.kind == TokenKind::Dollar))
+            n.ops.first().is_some_and(|o| o.iter().any(|t| t.kind == TokenKind::Dollar))
                 && (n.mnem == "JMP" || JUMPS.contains(&n.mnem.as_str()))
         }) {
             return;
@@ -1235,13 +1130,7 @@ impl<'a> Prog<'a> {
         }
         let dos = |n: &Node| n.user && n.mnem == "INT" && matches!(self.constant(n.op(0)), Some(0x20 | 0x21));
         if let Some((i, _)) = self.nodes.iter().enumerate().find(|(_, n)| dos(n)) {
-            self.say(
-                out,
-                i,
-                "no-org",
-                "DOS program without ORG 100h: it is assembled as .bin, not as .com",
-                vec![],
-            );
+            self.say(out, i, "no-org", "DOS program without ORG 100h: it is assembled as .bin, not as .com", vec![]);
         }
     }
 }
@@ -1408,10 +1297,7 @@ mod tests {
             "unreachable",
             "no-org",
         ] {
-            assert!(
-                source.contains(&format!("\"{rule}\"")) && RULES.iter().any(|r| r.0 == rule),
-                "{rule}"
-            );
+            assert!(source.contains(&format!("\"{rule}\"")) && RULES.iter().any(|r| r.0 == rule), "{rule}");
         }
     }
 
@@ -1468,6 +1354,15 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_function_behind_an_int() {
+        let src =
+            "org 100h\nmov ah, 9\ncall f\nmov ah, 2\na: int 21h\nloop a\nint 16h\nret\nf: mov ax, 0e41h\nint 10h\nret";
+        let got = analyze(src, &crate::assembler::assemble(src)).services;
+        let of = |line| got.iter().find(|s| s.line == line).map(|s| (s.int, s.ah));
+        assert_eq!((of(5), of(7), of(10)), (Some((0x21, 2)), Some((0x16, 2)), Some((0x10, 0x0e))));
+    }
+
+    #[test]
     fn broken_programs_get_no_flow_warnings() {
         assert_eq!(codes("org 100h\nmov ax,\nint 21h"), []);
         assert_eq!(codes(""), []);
@@ -1478,11 +1373,7 @@ mod tests {
     fn messages_have_a_turkish_translation() {
         for (_, _, bad, _) in RULES {
             for l in lint(bad, &crate::assembler::assemble(bad)) {
-                assert!(
-                    crate::i18n_tr_asm::TABLE.iter().any(|(en, _)| *en == l.key),
-                    "{}",
-                    l.key
-                );
+                assert!(crate::i18n_tr_asm::TABLE.iter().any(|(en, _)| *en == l.key), "{}", l.key);
             }
         }
     }

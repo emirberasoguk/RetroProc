@@ -1,4 +1,5 @@
 pub mod assembler;
+pub mod assist;
 pub mod bla_shield;
 pub mod cpu;
 pub mod devices;
@@ -11,6 +12,7 @@ pub mod i18n_tr_asm;
 pub mod i18n_tr_debug;
 pub mod i18n_tr_edit;
 pub mod i18n_tr_nav;
+pub mod knowledge;
 pub mod lint;
 pub mod platform;
 pub mod types;

@@ -22,15 +22,7 @@ fn corpus() -> Vec<(PathBuf, String)> {
     let mut files = Vec::new();
     asm_files(Path::new(&dir), &mut files);
     files.sort();
-    files
-        .into_iter()
-        .map(|p| {
-            (
-                p.clone(),
-                String::from_utf8_lossy(&std::fs::read(&p).unwrap()).into_owned(),
-            )
-        })
-        .collect()
+    files.into_iter().map(|p| (p.clone(), String::from_utf8_lossy(&std::fs::read(&p).unwrap()).into_owned())).collect()
 }
 
 #[test]
@@ -59,11 +51,7 @@ fn format_corpus() {
         assert_eq!(format(&done, 4), done, "not stable: {}", path.display());
         assert_eq!(done.split('\n').count(), src.split('\n').count());
         let (a, b) = (assemble(src), assemble(&done));
-        assert!(
-            a.ok == b.ok && a.binary == b.binary && a.symbol_text == b.symbol_text,
-            "{}",
-            path.display()
-        );
+        assert!(a.ok == b.ok && a.binary == b.binary && a.symbol_text == b.symbol_text, "{}", path.display());
     }
     println!("{} files keep their bytes", files.len());
 }

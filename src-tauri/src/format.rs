@@ -22,7 +22,10 @@ enum Line {
     /// Not to be touched, except for spaces at the end.
     Raw(String),
     /// A comment alone, with the column it was in.
-    Comment { text: String, column: usize },
+    Comment {
+        text: String,
+        column: usize,
+    },
     Code {
         code: Code,
         comment: String,
@@ -84,28 +87,19 @@ pub fn format(src: &str, indent: usize) -> String {
             lines.push(if comment.is_empty() {
                 Line::Raw(String::new())
             } else {
-                Line::Comment {
-                    text: comment,
-                    column: comment_column,
-                }
+                Line::Comment { text: comment, column: comment_column }
             });
             continue;
         }
         ended = word(&clean).eq_ignore_ascii_case("END") && !clean[3..].trim_start().starts_with(':');
-        lines.push(Line::Code {
-            code: split_code(&clean, indent),
-            comment,
-            comment_column,
-        });
+        lines.push(Line::Code { code: split_code(&clean, indent), comment, comment_column });
     }
 
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
     let mut i = 0;
     while i < lines.len() {
         // A block ends at an empty or untouched line.
-        let end = (i..lines.len())
-            .find(|&j| matches!(lines[j], Line::Raw(_)))
-            .unwrap_or(lines.len());
+        let end = (i..lines.len()).find(|&j| matches!(lines[j], Line::Raw(_))).unwrap_or(lines.len());
         format_block(&lines[i..end], indent, &mut out);
         if let Some(Line::Raw(text)) = lines.get(end) {
             out.push(text.clone());
@@ -133,11 +127,7 @@ fn format_block(block: &[Line], indent: usize, out: &mut Vec<String>) {
         let mut name_width = 0;
         let mut op_width = 0;
         let mut constants = None;
-        while let Some(Line::Code {
-            code: Code::Data { name, op, .. },
-            ..
-        }) = block.get(end)
-        {
+        while let Some(Line::Code { code: Code::Data { name, op, .. }, .. }) = block.get(end) {
             // Constants and variables do not share columns.
             let constant = !op.to_ascii_uppercase().starts_with('D');
             if *constants.get_or_insert(constant) != constant {
@@ -148,19 +138,13 @@ fn format_block(block: &[Line], indent: usize, out: &mut Vec<String>) {
             end += 1;
         }
         for line in &block[i..end] {
-            if let Line::Code {
-                code: Code::Data { name, op, rest },
-                ..
-            } = line
-            {
+            if let Line::Code { code: Code::Data { name, op, rest }, .. } = line {
                 let column = if name_width == 0 { indent } else { name_width + 1 };
                 codes.push(format!("{name:column$}{op:op_width$} {rest}").trim_end().to_string());
             }
         }
         match block.get(end) {
-            Some(Line::Code {
-                code: Code::Done(text), ..
-            }) => codes.push(text.clone()),
+            Some(Line::Code { code: Code::Done(text), .. }) => codes.push(text.clone()),
             Some(Line::Comment { .. }) => codes.push(String::new()),
             _ => end -= 1,
         }
@@ -194,11 +178,7 @@ fn format_block(block: &[Line], indent: usize, out: &mut Vec<String>) {
                 };
                 out.push(format!("{:at$}{text}", ""));
             }
-            Line::Code {
-                comment,
-                comment_column,
-                ..
-            } => {
+            Line::Code { comment, comment_column, .. } => {
                 if comment.is_empty() {
                     above = None;
                     out.push(code);
@@ -231,25 +211,13 @@ fn split_code(clean: &str, indent: usize) -> Code {
     }
     let second = word(rest);
     if is(DATA, first) {
-        return Code::Data {
-            name: String::new(),
-            op: first.into(),
-            rest: rest.into(),
-        };
+        return Code::Data { name: String::new(), op: first.into(), rest: rest.into() };
     }
     if is(DATA, second) || second.eq_ignore_ascii_case("EQU") {
-        return Code::Data {
-            name: first.into(),
-            op: second.into(),
-            rest: rest[second.len()..].trim_start().into(),
-        };
+        return Code::Data { name: first.into(), op: second.into(), rest: rest[second.len()..].trim_start().into() };
     }
     if let Some(value) = rest.strip_prefix('=') {
-        return Code::Data {
-            name: first.into(),
-            op: "=".into(),
-            rest: value.trim_start().into(),
-        };
+        return Code::Data { name: first.into(), op: "=".into(), rest: value.trim_start().into() };
     }
     if is(TO_MARGIN, first) || is(AFTER_NAME, second) || first.to_ascii_uppercase().starts_with("DEFINE_") {
         return Code::Done(clean.to_string());
@@ -272,10 +240,8 @@ fn instruction(text: &str) -> String {
 }
 
 fn word(text: &str) -> &str {
-    let end = text
-        .char_indices()
-        .find(|&(i, c)| !(is_ident_cont(c) || (c == '.' && i == 0)))
-        .map_or(text.len(), |(i, _)| i);
+    let end =
+        text.char_indices().find(|&(i, c)| !(is_ident_cont(c) || (c == '.' && i == 0))).map_or(text.len(), |(i, _)| i);
     &text[..end]
 }
 
@@ -318,13 +284,7 @@ fn squash(code: &str) -> Option<String> {
 
 /// Columns a text takes when a tab goes to the next multiple of `tab`.
 fn width(text: &str, tab: usize) -> usize {
-    text.chars().fold(0, |w, c| {
-        if c == '\t' {
-            w + tab.max(1) - w % tab.max(1)
-        } else {
-            w + 1
-        }
-    })
+    text.chars().fold(0, |w, c| if c == '\t' { w + tab.max(1) - w % tab.max(1) } else { w + 1 })
 }
 
 #[cfg(test)]
@@ -395,10 +355,7 @@ f endp
 
     #[test]
     fn keeps_line_endings() {
-        assert_eq!(
-            format("ret  \r\n nop\r\n\r\nhlt\n", 4),
-            "    ret\r\n    nop\r\n\r\n    hlt\n"
-        );
+        assert_eq!(format("ret  \r\n nop\r\n\r\nhlt\n", 4), "    ret\r\n    nop\r\n\r\n    hlt\n");
     }
 
     #[test]
