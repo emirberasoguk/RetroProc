@@ -140,6 +140,8 @@ pub unsafe fn init() {
         debug_ext::init(app);
         asm_ext::init(app);
         let _ = gtk_widget_show_all(app.main_win.gutter_box);
+        // The line numbers are in that box too and may be turned off.
+        edit_ext::apply_view(&app.main_win);
     });
 }
 

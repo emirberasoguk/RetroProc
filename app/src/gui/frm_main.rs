@@ -220,8 +220,6 @@ impl MainWindow {
         let vadj = gtk_scrolled_window_get_vadjustment(sw_ed);
         let sw_ln = gtk_scrolled_window_new(std::ptr::null_mut(), vadj);
         gtk_scrolled_window_set_policy(sw_ln, GTK_POLICY_NEVER, GTK_POLICY_EXTERNAL);
-        gtk_widget_set_size_request(sw_ln, 44, -1);
-        add_class(sw_ln, "win95-gutter-wrap");
         let line_num_tv = gtk_text_view_new();
         gtk_widget_set_name(line_num_tv, cstr("retroproc-editor").as_ptr());
         add_class(line_num_tv, "win95-gutter");
@@ -231,16 +229,17 @@ impl MainWindow {
         gtk_widget_set_can_focus(line_num_tv, GFALSE);
         gtk_text_view_set_wrap_mode(line_num_tv, GTK_WRAP_NONE);
         gtk_text_view_set_justification(line_num_tv, GTK_JUSTIFY_RIGHT);
-        gtk_text_view_set_left_margin(line_num_tv, 4);
-        gtk_text_view_set_right_margin(line_num_tv, 6);
+        gtk_text_view_set_left_margin(line_num_tv, LINE_NUM_PAD);
+        gtk_text_view_set_right_margin(line_num_tv, LINE_NUM_PAD);
         init_gutter_tags(gtk_text_view_get_buffer(line_num_tv));
         update_line_numbers(line_num_tv, DEFAULT_SOURCE, &[]);
         gtk_container_add(sw_ln, line_num_tv);
 
-        // Left: line numbers gutter, Right: source code editor
+        // Left: gutter (bytes, marks, line numbers, fold boxes), Right: source code editor
         let gutter_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_box_pack_start(editor_row, gutter_box, GFALSE, GFALSE, 0);
-        gtk_box_pack_start(editor_row, sw_ln, GFALSE, GFALSE, 0);
+        add_class(gutter_box, "win95-gutter-wrap");
+        gtk_box_pack_end(gutter_box, sw_ln, GFALSE, GFALSE, 0);
         gtk_container_add(sw_ed, editor_tv);
         gtk_box_pack_start(editor_row, sw_ed, GTRUE, GTRUE, 0);
 
@@ -864,6 +863,9 @@ impl MainWindow {
         for tv in [self.editor_tv, self.line_num_tv] {
             crate::gui::edit_gtk::set_line_spacing(tv, st.line_spacing as i32);
         }
+        // Room for three digits, so the text does not move at line 10 or 100.
+        let digits = 3.0 * (st.effective_font_px() as f64 * 0.6 + st.letter_spacing as f64);
+        gtk_widget_set_size_request(crate::gui::edit_gtk::gtk_widget_get_parent(self.line_num_tv), digits.ceil() as i32 + 2 * LINE_NUM_PAD, -1);
         gtk_button_set_label(
             self.zoom_btn,
             cstr(&format!("{}%", self.settings.zoom_percent)).as_ptr(),
@@ -1873,6 +1875,9 @@ unsafe fn update_bracket_highlight(buf: *mut GtkTextBuffer) {
         None => apply("brk_bad", pos),
     }
 }
+
+/// Space left and right of the line numbers.
+const LINE_NUM_PAD: libc::c_int = 3;
 
 unsafe fn init_gutter_tags(buf: *mut GtkTextBuffer) {
     let cname = cstr("err_line");

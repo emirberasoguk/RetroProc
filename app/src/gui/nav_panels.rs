@@ -119,7 +119,7 @@ pub unsafe fn refresh(app: &mut NativeGuiApp) {
 }
 
 pub unsafe fn refresh_problems(app: &mut NativeGuiApp) {
-    gtk_widget_queue_draw(app.nav_ext.gutter.canvas);
+    crate::gui::debug_ext::refresh_margin(app);
     let Some(p) = &app.nav_ext.panels else { return };
     if !p.problems.win.is_visible() {
         return;

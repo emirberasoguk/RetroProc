@@ -16,6 +16,8 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Breakpoint margin in the editor", "Editörde kesme noktası kenarı"),
     ("Machine code bytes in Disassembly", "Disassembly içinde makine kodu baytları"),
     ("Reopen the windows of the last session", "Son oturumun pencerelerini yeniden aç"),
+    ("No instruction on this line or after it, a breakpoint would never stop", "Bu satırda ve sonrasında komut yok, kesme noktası hiç durmaz"),
+    ("This breakpoint never stops: no instruction on this line or after it. Click to remove it.", "Bu kesme noktası hiç durmaz: bu satırda ve sonrasında komut yok. Kaldırmak için tıkla."),
     ("Click: breakpoint, right click: options", "Tıkla: kesme noktası, sağ tık: seçenekler"),
     ("watches and breakpoints", "izleme ve kesme noktaları"),
     ("breakpoint", "kesme noktası"),

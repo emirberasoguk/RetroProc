@@ -8,7 +8,7 @@ use crate::gui::debug_list::{Bp, Breakpoints, LineMap, Program, ADDRESSES};
 use crate::gui::ext::{enabled, Cmd, Toggle};
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
-use crate::gui::{frm_main, with_app, with_app_mut, NativeGuiApp};
+use crate::gui::{frm_main, nav_actions, nav_gtk, nav_gutter, nav_list, nav_panels, with_app, with_app_mut, NativeGuiApp};
 use crate::i18n::{t, tf};
 use crate::types::{phys_addr, AssemblerResult};
 use serde_json::{json, Value};
@@ -38,9 +38,9 @@ pub const TOGGLES: &[Toggle] = &[
     Toggle { key: REOPEN, label: "Reopen the windows of the last session", default: true },
 ];
 
-const MARGIN_W: i32 = 22;
-/// Centre of the breakpoint marks; the arrow of the current line is right of them.
-const MARK_X: f64 = 7.0;
+/// One column for breakpoints, the current line, problems and bookmarks.
+const MARGIN_W: i32 = 18;
+const MARK_X: f64 = MARGIN_W as f64 / 2.0;
 const ROW_H: f64 = 18.0;
 const HISTORY_MAX: usize = 64 * 1024;
 
@@ -180,14 +180,12 @@ pub unsafe fn init(app: &mut NativeGuiApp) {
     let margin = gtk_drawing_area_new();
     gtk_widget_set_size_request(margin, MARGIN_W, -1);
     gtk_widget_add_events(margin, GDK_BUTTON_PRESS_MASK);
-    gtk_widget_set_tooltip_text(margin, cstr("Click: breakpoint, right click: options").as_ptr());
     connect_signal(margin, "draw", std::mem::transmute::<Draw, GCallback>(on_margin_draw), std::ptr::null_mut());
-    connect_signal(
-        margin,
-        "button-press-event",
-        std::mem::transmute::<Button, GCallback>(on_margin_click),
-        std::ptr::null_mut(),
-    );
+    // The line numbers take the same clicks: the margin alone is hard to hit.
+    for w in [margin, app.main_win.line_num_tv] {
+        nav_gtk::on_tooltip(w, on_margin_tooltip, std::ptr::null_mut());
+        connect_signal(w, "button-press-event", std::mem::transmute::<Button, GCallback>(on_margin_click), std::ptr::null_mut());
+    }
     gtk_box_pack_end(app.main_win.gutter_box, margin, GFALSE, GFALSE, 0);
     // The text view is drawn again after every scroll, edit and fold.
     connect_signal(tv, "draw", std::mem::transmute::<Draw, GCallback>(on_text_drawn), margin);
@@ -270,14 +268,21 @@ pub unsafe fn init(app: &mut NativeGuiApp) {
     });
 }
 
-/// Draws everything that shows breakpoints again.
-unsafe fn redraw(app: &NativeGuiApp) {
+/// Shows the margin when breakpoints or marks are on, and draws it again.
+pub unsafe fn refresh_margin(app: &NativeGuiApp) {
     let Some(ui) = &app.debug_ext.ui else { return };
-    let want = enabled(app, MARGIN);
+    let want = enabled(app, MARGIN) || nav_gutter::marks_on(app);
     if want != (gtk_widget_get_visible(ui.margin) != 0) {
         if want { gtk_widget_show(ui.margin) } else { gtk_widget_hide(ui.margin) }
     }
-    for w in [ui.margin, app.emu_win.disasm_canvas, app.aux.orig_canvas] {
+    gtk_widget_queue_draw(ui.margin);
+}
+
+/// Draws everything that shows breakpoints again.
+unsafe fn redraw(app: &NativeGuiApp) {
+    let Some(ui) = &app.debug_ext.ui else { return };
+    refresh_margin(app);
+    for w in [app.emu_win.disasm_canvas, app.aux.orig_canvas] {
         gtk_widget_queue_draw(w);
     }
     let s = &app.debug_ext;
@@ -435,6 +440,15 @@ pub unsafe fn stopped(app: &mut NativeGuiApp, stop: Stop) {
 
 // ---- Breakpoint list ----
 
+/// False when no instruction follows `line`. Without a compiled program every line is accepted.
+fn can_stop(code: &BTreeMap<usize, usize>, line: usize) -> bool {
+    code.is_empty() || nearest_code_line(code, line).is_some()
+}
+
+fn has_error(app: &NativeGuiApp, line: usize) -> bool {
+    nav_actions::problems(app).iter().any(|p| !p.warning && p.line + 1 == line)
+}
+
 /// Adds or removes the breakpoint of an editor line.
 unsafe fn toggle_line(app: &mut NativeGuiApp, line: usize) {
     let key = sync_now(app);
@@ -442,6 +456,10 @@ unsafe fn toggle_line(app: &mut NativeGuiApp, line: usize) {
     if s.breakpoints.get(&key, line).is_some() {
         s.breakpoints.remove(&key, line);
     } else {
+        if !can_stop(&s.code, line) {
+            set_label_text(app.main_win.status_lbl, "No instruction on this line or after it, a breakpoint would never stop");
+            return;
+        }
         let line = nearest_code_line(&s.code, line).map_or(line, |(l, _)| l);
         if s.breakpoints.get(&key, line).is_none() {
             s.breakpoints.set(&key, Bp::at(line));
@@ -606,20 +624,49 @@ unsafe extern "C" fn on_margin_draw(w: *mut GtkWidget, cr: *mut cairo_t, _d: gpo
     with_app(|app| {
         let tv = app.main_win.editor_tv;
         let s = &app.debug_ext;
-        for bp in s.breakpoints.list(s.breakpoints.tab_key(app.main_win.tabs.active().id)) {
+        let bps = if enabled(app, MARGIN) {
+            s.breakpoints.list(s.breakpoints.tab_key(app.main_win.tabs.active().id))
+        } else {
+            Default::default()
+        };
+        let marks = if nav_gutter::marks_on(app) { nav_gutter::marks(app, w) } else { Vec::new() };
+        for (line, mark, y, h) in &marks {
+            // An error hides the breakpoint: the program does not run before it is fixed.
+            if *mark == nav_list::Mark::Error || !bps.iter().any(|b| b.line == line + 1) {
+                nav_list::draw_mark(cr, *mark, MARK_X - 5.5, (y + (h.min(22.0) - 11.0) / 2.0).round());
+            }
+        }
+        for bp in bps {
+            if marks.iter().any(|m| m.0 + 1 == bp.line && m.1 == nav_list::Mark::Error) {
+                continue;
+            }
             let Some((y, h)) = line_in_margin(tv, w, bp.line) else { continue };
             if y + h > 0.0 && y < height {
-                let valid = s.code.is_empty() || nearest_code_line(&s.code, bp.line).is_some();
+                let valid = can_stop(&s.code, bp.line);
                 draw_mark(cr, MARK_X, y + h / 2.0, (h * 0.34).clamp(3.0, 5.5), bp, valid);
+                let badge = match marks.iter().find(|m| m.0 + 1 == bp.line).map(|m| m.1) {
+                    Some(nav_list::Mark::Warning) => (0.95, 0.75, 0.0),
+                    Some(nav_list::Mark::Bookmark) => (0.06, 0.3, 0.8),
+                    _ => continue,
+                };
+                for (r, (red, green, blue)) in [(3.5, (0.831, 0.816, 0.784)), (2.5, badge)] {
+                    cairo_set_source_rgb(cr, red, green, blue);
+                    cairo_arc(cr, MARK_X + 3.5, y + h / 2.0 + 3.5, r, 0.0, std::f64::consts::TAU);
+                    cairo_fill(cr);
+                }
             }
         }
         if let Some((y, h)) = app.editor_exec_line.get().and_then(|l| line_in_margin(tv, w, l)) {
-            let (x, y, r) = (MARGIN_W as f64 - 8.0, y + h / 2.0, (h * 0.34).clamp(3.0, 6.0));
-            cairo_set_source_rgb(cr, 0.0, 0.0, 0.6);
-            cairo_move_to(cr, x, y - r);
-            cairo_line_to(cr, x + r, y);
-            cairo_line_to(cr, x, y + r);
-            cairo_fill(cr);
+            let (y, r) = (y + h / 2.0, (h * 0.34).clamp(3.0, 6.0));
+            // The light edge keeps the arrow apart from a breakpoint under it.
+            for (r, (red, green, blue)) in [(r + 1.5, (1.0, 1.0, 1.0)), (r, (0.0, 0.0, 0.6))] {
+                let x = MARK_X - r / 2.0;
+                cairo_set_source_rgb(cr, red, green, blue);
+                cairo_move_to(cr, x, y - r);
+                cairo_line_to(cr, x + r, y);
+                cairo_line_to(cr, x, y + r);
+                cairo_fill(cr);
+            }
         }
     });
     GFALSE
@@ -641,6 +688,37 @@ unsafe fn line_at_margin(app: &NativeGuiApp, margin: *mut GtkWidget, y: f64) -> 
     (buffer_y < top + h).then(|| gtk_text_iter_get_line(&it) as usize + 1)
 }
 
+unsafe extern "C" fn on_margin_tooltip(
+    w: *mut GtkWidget,
+    _x: libc::c_int,
+    y: libc::c_int,
+    _keyboard: gboolean,
+    tip: *mut libc::c_void,
+    _d: gpointer,
+) -> gboolean {
+    let mut text = String::new();
+    with_app(|app| {
+        let line = line_at_margin(app, w, y as f64);
+        text = line.map_or(String::new(), |l| nav_gutter::problem_text(app, l - 1));
+        if text.is_empty() && enabled(app, MARGIN) {
+            let s = &app.debug_ext;
+            let key = s.breakpoints.tab_key(app.main_win.tabs.active().id);
+            let dead = line.is_some_and(|l| !can_stop(&s.code, l) && s.breakpoints.get(key, l).is_some());
+            text = t(if dead {
+                "This breakpoint never stops: no instruction on this line or after it. Click to remove it."
+            } else {
+                "Click: breakpoint, right click: options"
+            })
+            .to_string();
+        }
+    });
+    if text.is_empty() {
+        return GFALSE;
+    }
+    nav_gtk::gtk_tooltip_set_markup(tip, cstr(&text).as_ptr());
+    GTRUE
+}
+
 unsafe extern "C" fn on_margin_click(w: *mut GtkWidget, ev: *mut GdkEventButton, _d: gpointer) -> gboolean {
     if (*ev).event_type != GDK_BUTTON_PRESS {
         return GTRUE;
@@ -648,7 +726,11 @@ unsafe extern "C" fn on_margin_click(w: *mut GtkWidget, ev: *mut GdkEventButton,
     let mut menu = None;
     with_app_mut(|app| {
         let Some(line) = line_at_margin(app, w, (*ev).y) else { return };
-        if (*ev).button == 1 {
+        let margin = enabled(app, MARGIN);
+        if (*ev).button == 1 && (has_error(app, line) || !margin && !nav_gutter::problem_text(app, line - 1).is_empty()) {
+            nav_panels::open_problems_at(app, line - 1);
+        } else if !margin {
+        } else if (*ev).button == 1 {
             toggle_line(app, line);
         } else if (*ev).button == 3 {
             let key = sync_now(app);

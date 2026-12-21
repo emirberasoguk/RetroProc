@@ -1,4 +1,5 @@
-//! The strip left of the line numbers: error, warning and bookmark marks, and the fold boxes.
+//! The fold boxes right of the line numbers, and the error, warning and bookmark marks that the
+//! breakpoint margin (`debug_ext`) draws.
 //!
 //! A fold hides the lines between the first and the last line of a block with an `invisible` tag.
 //! The tag is only a view: the text stays in the buffer and must be read with hidden text included.
@@ -7,12 +8,12 @@ use crate::asm_scan;
 use crate::gui::gtk_ffi::*;
 use crate::gui::nav_ext::key_of;
 use crate::gui::nav_gtk::*;
-use crate::gui::nav_list::{draw_box, draw_mark, Mark};
-use crate::gui::{nav_actions, nav_panels, with_app, with_app_mut, NativeGuiApp};
+use crate::gui::nav_list::{draw_box, Mark};
+use crate::gui::{debug_ext, nav_actions, with_app, with_app_mut, NativeGuiApp};
 use libc::{c_int, c_void};
 
-const WIDTH: c_int = 28;
-const BOX_X: f64 = 16.0;
+const WIDTH: c_int = 14;
+const BOX_X: f64 = 2.0;
 
 pub struct State {
     pub canvas: *mut GtkWidget,
@@ -30,10 +31,11 @@ impl Default for State {
 pub unsafe fn init(app: &mut NativeGuiApp) {
     let canvas = gtk_drawing_area_new();
     gtk_widget_set_size_request(canvas, WIDTH, -1);
-    gtk_box_pack_start(app.main_win.gutter_box, canvas, GFALSE, GFALSE, 0);
+    // Packed from the end, so the first child is the rightmost one.
+    gtk_box_pack_end(app.main_win.gutter_box, canvas, GFALSE, GFALSE, 0);
+    gtk_box_reorder_child(app.main_win.gutter_box, canvas, 0);
     on_draw(canvas, draw, std::ptr::null_mut());
     on_press(canvas, press, std::ptr::null_mut());
-    on_tooltip(canvas, tooltip, std::ptr::null_mut());
     app.nav_ext.gutter.canvas = canvas;
     for tv in [app.main_win.editor_tv, app.main_win.line_num_tv] {
         gtk_text_buffer_create_tag(
@@ -53,20 +55,43 @@ pub unsafe fn init(app: &mut NativeGuiApp) {
 #[link(name = "gtk-3")]
 extern "C" {
     fn gtk_scrollable_get_vadjustment(w: *mut GtkWidget) -> *mut c_void;
+    fn gtk_box_reorder_child(b: *mut GtkWidget, child: *mut GtkWidget, position: c_int);
 }
 
 unsafe extern "C" fn on_scrolled(_adj: *mut GtkWidget, _d: gpointer) {
     with_app(|app| gtk_widget_queue_draw(app.nav_ext.gutter.canvas));
 }
 
-/// Shows or hides the strip by its setting.
+/// Shows or hides the fold boxes by their setting.
 pub unsafe fn refresh(app: &mut NativeGuiApp) {
-    let on = crate::gui::ext::enabled(app, "nav.gutter");
+    let on = marks_on(app);
     let canvas = app.nav_ext.gutter.canvas;
     if (gtk_widget_get_visible(canvas) != 0) != on {
         gtk_widget_set_visible(canvas, if on { GTRUE } else { GFALSE });
     }
     gtk_widget_queue_draw(canvas);
+    debug_ext::refresh_margin(app);
+}
+
+pub fn marks_on(app: &NativeGuiApp) -> bool {
+    crate::gui::ext::enabled(app, "nav.gutter")
+}
+
+/// Marks of the lines in view as (line, mark, top, height) on `w`.
+pub unsafe fn marks(app: &NativeGuiApp, w: *mut GtkWidget) -> Vec<(usize, Mark, f64, f64)> {
+    let bookmarks = app.nav_ext.bookmarks.get(&key_of(app.main_win.tabs.active()));
+    let mark = |line| match nav_actions::problems(app).iter().find(|p| p.line == line) {
+        Some(p) if p.warning => Some(Mark::Warning),
+        Some(_) => Some(Mark::Error),
+        None => bookmarks.is_some_and(|b| b.contains(&line)).then_some(Mark::Bookmark),
+    };
+    visible_lines(app, w).into_iter().filter_map(|(l, y, h)| Some((l, mark(l)?, y, h))).collect()
+}
+
+/// Messages of the problems on `line`, as tooltip markup.
+pub fn problem_text(app: &NativeGuiApp, line: usize) -> String {
+    let all = nav_actions::problems(app);
+    all.iter().filter(|p| p.line == line).map(|p| escape(&p.message)).collect::<Vec<_>>().join("\n")
 }
 
 fn blocks(app: &mut NativeGuiApp) -> Vec<(usize, usize)> {
@@ -78,8 +103,8 @@ fn blocks(app: &mut NativeGuiApp) -> Vec<(usize, usize)> {
     app.nav_ext.gutter.blocks.clone()
 }
 
-/// Visible lines as (line, top, height) on the canvas.
-unsafe fn visible_lines(app: &NativeGuiApp) -> Vec<(usize, f64, f64)> {
+/// Visible lines as (line, top, height) on `w`.
+unsafe fn visible_lines(app: &NativeGuiApp, w: *mut GtkWidget) -> Vec<(usize, f64, f64)> {
     let tv = app.main_win.editor_tv;
     let mut r = GdkRectangle::default();
     gtk_text_view_get_visible_rect(tv, &mut r);
@@ -93,7 +118,7 @@ unsafe fn visible_lines(app: &NativeGuiApp) -> Vec<(usize, f64, f64)> {
             return out;
         }
         gtk_text_view_buffer_to_window_coords(tv, GTK_TEXT_WINDOW_WIDGET, 0, y, &mut wx, &mut wy);
-        gtk_widget_translate_coordinates(tv, app.nav_ext.gutter.canvas, 0, wy, &mut cx, &mut cy);
+        gtk_widget_translate_coordinates(tv, w, 0, wy, &mut cx, &mut cy);
         if h > 0 {
             out.push((gtk_text_iter_get_line(&it).max(0) as usize, cy as f64, h as f64));
         }
@@ -108,20 +133,12 @@ unsafe extern "C" fn draw(w: *mut GtkWidget, cr: *mut cairo_t, _d: gpointer) -> 
     cairo_rectangle(cr, 0.0, 0.0, WIDTH as f64, gtk_widget_get_allocated_height(w) as f64);
     cairo_fill(cr);
     with_app_mut(|app| {
-        let problems = nav_actions::problems(app).to_vec();
         let blocks = blocks(app);
         let key = key_of(app.main_win.tabs.active());
         let st = &app.nav_ext;
-        for (line, y, h) in visible_lines(app) {
-            let mark = match problems.iter().find(|p| p.line == line) {
-                Some(p) if p.warning => Mark::Warning,
-                Some(_) => Mark::Error,
-                None if st.bookmarks.get(&key).is_some_and(|b| b.contains(&line)) => Mark::Bookmark,
-                None => Mark::None,
-            };
+        for (line, y, h) in visible_lines(app, w) {
             // The first row of a wrapped line
             let row = h.min(22.0);
-            draw_mark(cr, mark, 2.0, (y + (row - 11.0) / 2.0).round());
             if blocks.iter().any(|b| b.0 == line) {
                 let open = !st.folds.get(&key).is_some_and(|f| f.contains(&line));
                 draw_box(cr, BOX_X, (y + (row - 9.0) / 2.0).round(), open);
@@ -132,7 +149,7 @@ unsafe extern "C" fn draw(w: *mut GtkWidget, cr: *mut cairo_t, _d: gpointer) -> 
 }
 
 unsafe fn line_at_y(app: &NativeGuiApp, y: f64) -> Option<usize> {
-    visible_lines(app).iter().find(|(_, top, h)| y >= *top && y < top + h).map(|l| l.0)
+    visible_lines(app, app.nav_ext.gutter.canvas).iter().find(|(_, top, h)| y >= *top && y < top + h).map(|l| l.0)
 }
 
 unsafe extern "C" fn press(_w: *mut GtkWidget, ev: *mut GdkEventButton, _d: gpointer) -> gboolean {
@@ -141,34 +158,8 @@ unsafe extern "C" fn press(_w: *mut GtkWidget, ev: *mut GdkEventButton, _d: gpoi
     }
     with_app_mut(|app| {
         let Some(line) = line_at_y(app, (*ev).y) else { return };
-        if (*ev).x >= BOX_X - 2.0 {
-            toggle(app, line);
-        } else if nav_actions::problems(app).iter().any(|p| p.line == line) {
-            nav_panels::open_problems_at(app, line);
-        }
+        toggle(app, line);
     });
-    GTRUE
-}
-
-unsafe extern "C" fn tooltip(
-    _w: *mut GtkWidget,
-    _x: c_int,
-    y: c_int,
-    _keyboard: gboolean,
-    tip: *mut c_void,
-    _d: gpointer,
-) -> gboolean {
-    let mut text = String::new();
-    with_app(|app| {
-        if let Some(line) = line_at_y(app, y as f64) {
-            let all = nav_actions::problems(app);
-            text = all.iter().filter(|p| p.line == line).map(|p| escape(&p.message)).collect::<Vec<_>>().join("\n");
-        }
-    });
-    if text.is_empty() {
-        return GFALSE;
-    }
-    gtk_tooltip_set_markup(tip, cstr(&text).as_ptr());
     GTRUE
 }
 

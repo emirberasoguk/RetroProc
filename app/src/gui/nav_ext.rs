@@ -342,7 +342,7 @@ unsafe fn toggle_bookmark(app: &mut NativeGuiApp) {
     if !set.remove(&line) {
         set.insert(line);
     }
-    gtk_widget_queue_draw(app.nav_ext.gutter.canvas);
+    crate::gui::debug_ext::refresh_margin(app);
 }
 
 /// The next bookmark after (or before) `line`, going around at the end.
