@@ -41,7 +41,7 @@ front-ends live on their own branches (`egui`, `rune`, `javascript`); see
 
 - **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `retroproc` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
 - **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
-- **Tests:** all 283 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
+- **Tests:** all 287 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
 - **Intended divergence:** where `emu8086 v4.08` contradicts real 8086 behaviour, RetroProc follows the chip, not the original; a few original-only bugs are deliberately not reproduced. So "compatible" means the assembler and the common programs match byte for byte, not that every original quirk is copied.
 
 ### Editor and Debugger
@@ -62,7 +62,11 @@ front-ends live on their own branches (`egui`, `rune`, `javascript`); see
 
 Type a snippet word such as `com`, `forcx` or `print9` on an empty line and press `Tab`; **Edit > Insert Snippet...** lists them all. Shortcuts can be changed under **View > Keyboard Shortcuts...**.
 
-The **View** menu also has the listing with addresses and bytes, the symbol table, and hints at line ends. On closing you choose which changed files to save, and the editor asks when another program changes an open file.
+The **Welcome** window opens at startup, with a tutorial that goes on when you have really done each step; both are also in the **Help** menu. When a program uses the port of a virtual device, a line under the editor offers to open its window.
+
+**View > Customize Buttons and Areas**, or a right click on a toolbar, chooses which buttons and areas the main window and the emulator show.
+
+Hints at line ends show number conversions and what an `INT` does; **View > Hints at Line Ends On/Off** hides them. The **View** menu also has the listing with addresses and bytes, and the symbol table. On closing you choose which changed files to save, and the editor asks when another program changes an open file.
 
 ### Code History (F4)
 
@@ -255,7 +259,7 @@ dallarındadır (`egui`, `rune`, `javascript`); bkz.
 
 - **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `retroproc` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
-- **Testler:** 283 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
+- **Testler:** 287 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
 - **Bilerek ayrışma:** `emu8086 v4.08` gerçek 8086 davranışıyla çeliştiğinde RetroProc özgünü değil çipi izler; özgüne özel birkaç hata bilerek kopyalanmaz. Yani "uyumlu", assembler ve yaygın programların baytı baytına eşleştiği anlamına gelir; özgünün her tuhaflığının taklit edildiği anlamına gelmez.
 
 ### Editör ve Hata Ayıklama
@@ -276,7 +280,11 @@ dallarındadır (`egui`, `rune`, `javascript`); bkz.
 
 Boş bir satıra `com`, `forcx` ya da `print9` gibi bir şablon adı yazıp `Tab`'a basın; tam liste **Düzen > Hazır Kod Ekle...** menüsündedir. Kısayollar **Görünüm > Klavye Kısayolları...** penceresinden değiştirilir.
 
-**Görünüm** menüsünde ayrıca adres ve baytları gösteren listeleme, sembol tablosu ve satır sonu ipuçları vardır. Kapatırken hangi değişmiş dosyaların kaydedileceğini seçersiniz; açık bir dosyayı başka bir program değiştirirse editör sorar.
+Açılışta **Hoş Geldiniz** penceresi gelir; içindeki öğretici, her adımı gerçekten yaptığınızda ilerler. İkisi de **Yardım** menüsündedir. Program bir sanal aygıtın portunu kullanıyorsa editörün altındaki satır o pencereyi açmayı önerir.
+
+**Görünüm > Düğmeleri ve Alanları Özelleştir** ya da araç çubuğuna sağ tık, ana pencerede ve emülatörde hangi düğme ve alanların görüneceğini seçer.
+
+Satır sonu ipuçları sayı dönüşümlerini ve `INT` işlevlerini gösterir; **Görünüm > Satır Sonu İpuçları Aç/Kapat** ile gizlenir. **Görünüm** menüsünde ayrıca adres ve baytları gösteren listeleme ile sembol tablosu vardır. Kapatırken hangi değişmiş dosyaların kaydedileceğini seçersiniz; açık bir dosyayı başka bir program değiştirirse editör sorar.
 
 ### Kod Geçmişi (F4)
 
