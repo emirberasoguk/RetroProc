@@ -614,6 +614,14 @@ export interface EncodeOptions {
   currentOffset: number;
   isPass1: boolean;
   forceWideJump?: boolean; // when Jcc or JMP expanded in previous relaxation iteration
+  isCom?: boolean;
+}
+
+/** SEG x, a segment name, @DATA or @CODE (the last two also without a matching segment). */
+function isSegmentValue(op: ParsedOperand): boolean {
+  if (op.kind !== 'imm') return false;
+  if (op.isRelocatableSeg) return true;
+  return op.tokens.length === 1 && (op.tokens[0].upper === '@DATA' || op.tokens[0].upper === '@CODE');
 }
 
 export function encodeInstruction(
@@ -728,19 +736,17 @@ export function encodeInstruction(
       return { bytes: [opcode, 0x00], relocByteOffsets: [] };
     }
     const rel = target.value - (opts.currentOffset + 2);
-    if (m === 'JCXZ' && (opts.forceWideJump || (target.resolved && (rel < -128 || rel > 127)))) {
-      const relNear = target.value - (opts.currentOffset + 7);
-      return {
-        bytes: [0x0b, 0xc9, 0x75, 0x03, 0xe9, lo(relNear), hi(relNear)],
-        relocByteOffsets: [],
-      };
-    }
-    if (target.resolved && (rel < -128 || rel > 127)) {
-      return {
-        bytes: [],
-        relocByteOffsets: [],
-        error: `${m} target out of short range (${rel} bytes)`,
-      };
+    if (opts.forceWideJump || (target.resolved && (rel < -128 || rel > 127))) {
+      // Out of short range: same expansions as emu8086.exe v4.08 (<guard> +3 ; JMP rel16)
+      const bytes =
+        m === 'LOOP'
+          ? [0x49, 0xe3, 0x03] // DEC CX ; JCXZ +3
+          : m === 'JCXZ'
+            ? [0x0b, 0xc9, 0x75, 0x03] // OR CX, CX ; JNE +3
+            : [opcode ^ 0x01, 0x03]; // LOOPE <-> LOOPNE +3
+      const relNear = target.value - (opts.currentOffset + bytes.length + 3);
+      bytes.push(0xe9, lo(relNear), hi(relNear));
+      return { bytes, relocByteOffsets: [] };
     }
     return { bytes: [opcode, lo(rel)], relocByteOffsets: [] };
   }
@@ -1241,6 +1247,17 @@ export function encodeInstruction(
   if (m === 'MOV') {
     if (ops.length !== 2) return { bytes: [], relocByteOffsets: [], error: 'MOV requires 2 operands' };
     const [dest, src] = ops;
+
+    // .COM has no relocations: emu8086.exe v4.08 emits MOV r/m16, CS for SEG x / @DATA
+    if (opts.isCom && src.kind === 'imm' && isSegmentValue(src)) {
+      if (dest.kind === 'reg16') {
+        return { bytes: [0x8c, modRmByte(3, 1, dest.reg)], relocByteOffsets: [] };
+      }
+      if (dest.kind === 'mem' && dest.symSize !== 1) {
+        const mrm = encodeMemModRm(1, dest, opts.isPass1);
+        return emitWithSegPrefix(dest, [0x8c, mrm.modrm, ...mrm.dispBytes]);
+      }
+    }
 
     // Reg, Reg -> d=1 (Rule 1: 8A / 8B)
     if (dest.kind === 'reg8' && src.kind === 'reg8') {

@@ -504,9 +504,10 @@ export function assemble(source: string): AssemblerResult {
           currentSegName = 'STACK';
           const stackBytes = tokens.length > 2 ? evaluateExpression(tokens.slice(2), ctx).value : 256;
           const cnt = Math.max(2, stackBytes);
+          // emu8086.exe v4.08 fills .STACK space with 'T'
           for (let k = 0; k < cnt; k++) {
-            activeSeg.bytes.push(0);
-            emittedBytes.push(0);
+            activeSeg.bytes.push(0x54);
+            emittedBytes.push(0x54);
           }
           activeSeg.currentOffset += cnt;
           registerSymbol({
@@ -892,17 +893,19 @@ export function assemble(source: string): AssemblerResult {
         currentOffset: activeSeg.currentOffset + prefixBytes.length,
         isPass1,
         forceWideJump: lineStates[li].wideJump,
+        isCom: format === 'com',
       });
 
       if (enc.error && !isPass1) {
         passErrors.push({ line: pl.lineNum, message: enc.error, severity: 'error' });
       }
 
-      // Track if Jcc, JCXZ, or JMP widened in pass 2+ so subsequent pass keeps monotonic size
+      // Track if Jcc, LOOPcc, JCXZ, or JMP widened in pass 2+ so subsequent pass keeps monotonic size
       if (
         !isPass1 &&
         ((mnemTok.upper === 'JMP' && enc.bytes.length === 3) ||
           (enc.bytes.length === 5 && enc.bytes[1] === 0x03 && enc.bytes[2] === 0xe9) ||
+          (mnemTok.upper === 'LOOP' && enc.bytes.length === 6) ||
           (mnemTok.upper === 'JCXZ' && enc.bytes.length === 7))
       ) {
         lineStates[li].wideJump = true;
@@ -1040,7 +1043,9 @@ export function assemble(source: string): AssemblerResult {
     const e_cp = Math.ceil(totalFileSize / 512);
     const stackSeg = finalPass.segments.find((s) => s.isStack);
     const e_ss = stackSeg ? stackSeg.paraOffset : 0;
-    const e_sp = stackSeg ? Math.max(0x100, stackSeg.bytes.length) : 0x0100;
+    // emu8086.exe v4.08: a stack segment gives SP = its byte length (0x0100 when empty);
+    // no stack segment writes SP = 0.
+    const e_sp = stackSeg ? (stackSeg.bytes.length === 0 ? 0x0100 : stackSeg.bytes.length & 0xffff) : 0;
     const e_cs = segParaMap.get(finalPass.entrySegName) ?? 0;
     const e_ip = finalPass.entryOffset & 0xffff;
 
