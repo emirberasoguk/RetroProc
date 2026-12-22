@@ -1,23 +1,26 @@
 # RetroProc
 
+> Open-source, native-Linux 8086 assembler, emulator and IDE — a Win95-style desktop app in Rust, closely compatible with `emu8086 v4.08`.
+
+**Install on Linux (one line):**
+
+```bash
+curl -fsSL https://github.com/emirberasoguk/retroproc/releases/latest/download/install-linux.sh | bash
+```
+
 [English](#english) | [Türkçe](#türkçe)
 
 ---
 
 ## English
 
-RetroProc is a Win95-style assembler, emulator and IDE for microprocessors (formerly `emu8086-native`). It starts with the 8086; more processors are planned. Today it is a bit-for-bit `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, CPU emulator, virtual hardware devices, LSP server, and MCP toolkit. This `main` branch holds the native Rust GTK3/Cairo Win95 desktop application.
+RetroProc is a Win95-style assembler, emulator and IDE for microprocessors (formerly `emu8086-native`). It starts with the 8086; more processors are planned. Today it is a closely `emu8086 v4.08`-compatible 8086/80186/8087 assembler, disassembler, CPU emulator, virtual hardware devices, LSP server, and MCP toolkit; many programs assemble to byte-identical output (see [Verified Parity & Quality](#verified-parity--quality) for what is checked, and where it diverges on purpose). This `main` branch holds the native Rust GTK3/Cairo Win95 desktop application.
 
 The interface and the built-in help are available in Turkish and English; choose the language in Options or View > Language (a restart applies it).
 
-### Branches
-
-| Branch | UI / Stack | Contents |
-| :--- | :--- | :--- |
-| **`main`** *(this branch)* | Native Rust + GTK3/Cairo | Primary release: `retroproc` Win95 desktop app, `retroproc_core`, `retroproc-lsp`, MCP server (`mcp/`) |
-| `egui` | Pure Rust (`eframe`/`egui`) | Cross-platform desktop IDE without GTK dependencies (`crates/emu8086-gui`), `emu8086_core`, `emu8086-lsp` |
-| `rune` | Pure Rust (`anomalyco/rune` GPU) | GPU-rendered IDE (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
-| `javascript` | React 19 + Vite + TypeScript | Standalone web IDE, virtual devices, and CLI (`src/`, `tests/`) |
+This `main` branch is the primary, released stack. Three alternative
+front-ends live on their own branches (`egui`, `rune`, `javascript`); see
+[docs/branches.md](docs/branches.md).
 
 ### Repository Structure (`main`)
 
@@ -39,6 +42,7 @@ The interface and the built-in help are available in Turkish and English; choose
 - **Official `emu8086 v4.08` Examples (`examples/*.asm`):** **83 / 84** examples assemble cleanly in `retroproc` (the single remaining file is `fasm_compatibility.asm`, which uses FASM syntax and also fails in the original `emu8086.exe` integrated assembler).
 - **Bit-for-Bit Oracle Verification:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com`, and `test_seg.exe` match `emu8086.exe v4.08` byte for byte.
 - **Tests:** all 283 Rust tests pass (`cargo test --workspace`); CI runs them on Linux, Windows and macOS.
+- **Intended divergence:** where `emu8086 v4.08` contradicts real 8086 behaviour, RetroProc follows the chip, not the original; a few original-only bugs are deliberately not reproduced. So "compatible" means the assembler and the common programs match byte for byte, not that every original quirk is copied.
 
 ### Editor and Debugger
 
@@ -224,18 +228,13 @@ This project is dual-licensed under [AGPL-3.0](LICENSE) or a commercial license;
 
 ## Türkçe
 
-RetroProc, mikroişlemciler için Win95 görünümlü bir assembler, emülatör ve IDE'dir (eski adı `emu8086-native`). 8086 ile başlar, başka işlemciler de eklenecek. Bugün bit-for-bit `emu8086 v4.08` uyumlu 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları, LSP sunucusu ve MCP araç takımı. Bu `main` dalı GTK3/Cairo Win95 masaüstü uygulamasını içerir.
+RetroProc, mikroişlemciler için Win95 görünümlü bir assembler, emülatör ve IDE'dir (eski adı `emu8086-native`). 8086 ile başlar, başka işlemciler de eklenecek. Bugün `emu8086 v4.08` ile yüksek uyumlu bir 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları, LSP sunucusu ve MCP araç takımı; birçok program baytı baytına aynı çıktıya derlenir (neyin doğrulandığı ve nerede bilerek ayrıştığı için bkz. [Doğrulanmış Parite ve Kalite Durumu](#doğrulanmış-parite-ve-kalite-durumu)). Bu `main` dalı GTK3/Cairo Win95 masaüstü uygulamasını içerir.
 
 Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenekler'den veya Görünüm > Dil menüsünden seçilir (değişiklik yeniden başlatınca uygulanır).
 
-### Dallar
-
-| Dal | Arayüz / Teknoloji | İçerik |
-| :--- | :--- | :--- |
-| **`main`** *(bu dal)* | Native Rust + GTK3/Cairo | Ana sürüm: `retroproc` Win95 masaüstü uygulaması, `retroproc_core`, `retroproc-lsp`, MCP server (`mcp/`) |
-| `egui` | Saf Rust (`eframe`/`egui`) | GTK bağımlılığı olmayan çapraz platform arayüz (`crates/emu8086-gui`), `emu8086_core`, `emu8086-lsp` |
-| `rune` | Saf Rust (`anomalyco/rune` GPU) | GPU hızlandırmalı arayüz (`crates/emu8086-rune`), `crates/emu8086-smart`, `emu8086_core` |
-| `javascript` | React 19 + Vite + TypeScript | Bağımsız web IDE, sanal aygıtlar ve CLI (`src/`, `tests/`) |
+Bu `main` dalı ana, yayınlanan sürümdür. Üç alternatif arayüz kendi
+dallarındadır (`egui`, `rune`, `javascript`); bkz.
+[docs/branches.md](docs/branches.md).
 
 ### Depo Yapısı (`main`)
 
@@ -257,6 +256,7 @@ Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenek
 - **Resmi `emu8086 v4.08` Örnekleri (`examples/*.asm`):** `retroproc` derleyicisinde **83 / 84** örnek hatasız derlenir (kalan tek dosya FASM sözdizimine özel `fasm_compatibility.asm` olup orijinal `emu8086.exe` entegre derleyicisinde de hata verir).
 - **Bit-for-Bit Oracle Doğrulaması:** `bin2dec.asm`, `writebin.asm`, `datefile.asm`, `double_word.asm`, `int21.asm`, `float.asm`, `calc.asm`, `hello.asm`, `sort.asm`, `hi-world.com` ve `test_seg.exe` gerçek `emu8086.exe v4.08` çıktılarıyla baytı baytına eşleşir.
 - **Testler:** 283 Rust testinin tamamı geçer (`cargo test --workspace`); CI bunları Linux, Windows ve macOS üzerinde çalıştırır.
+- **Bilerek ayrışma:** `emu8086 v4.08` gerçek 8086 davranışıyla çeliştiğinde RetroProc özgünü değil çipi izler; özgüne özel birkaç hata bilerek kopyalanmaz. Yani "uyumlu", assembler ve yaygın programların baytı baytına eşleştiği anlamına gelir; özgünün her tuhaflığının taklit edildiği anlamına gelmez.
 
 ### Editör ve Hata Ayıklama
 
