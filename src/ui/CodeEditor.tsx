@@ -21,6 +21,58 @@ export interface CodeEditorProps {
   theme?: 'studio' | 'classic';
 }
 
+const INT_INFO: Record<string, string> = {
+  '20': 'DOS: terminate program',
+  '21': 'DOS function (service in AH)',
+  '10': 'BIOS video service (AH)',
+  '11': 'BIOS equipment list',
+  '12': 'BIOS memory size',
+  '13': 'BIOS disk service (AH)',
+  '14': 'BIOS serial port',
+  '15': 'BIOS system service',
+  '16': 'BIOS keyboard service (AH)',
+  '17': 'BIOS printer service',
+  '19': 'BIOS bootstrap loader',
+  '1a': 'BIOS time of day',
+  '05': 'print screen',
+  '03': 'breakpoint (debug)',
+};
+
+/** A short right-margin hint for a source line: interrupt name or a number in dec/hex/bin. */
+function lineHint(line: string): string | null {
+  const code = line.replace(/;.*$/, '');
+  const intM = code.match(/\bint\s+([0-9a-fA-F]{1,2})h?\b/i);
+  if (intM) {
+    const key = parseInt(intM[1], 16).toString(16).padStart(2, '0');
+    const desc = INT_INFO[key] ?? INT_INFO[intM[1].toLowerCase()];
+    if (desc) return `int ${intM[1].toUpperCase()}h → ${desc}`;
+  }
+  // First numeric literal → conversions.
+  let val: number | null = null;
+  let hexM: RegExpMatchArray | null;
+  if ((hexM = code.match(/\b0x([0-9a-fA-F]+)\b/))) val = parseInt(hexM[1], 16);
+  else if ((hexM = code.match(/\b([0-9][0-9a-fA-F]*)h\b/))) val = parseInt(hexM[1], 16);
+  else if ((hexM = code.match(/\b([01]+)b\b/))) val = parseInt(hexM[1], 2);
+  else if ((hexM = code.match(/(?:^|[\s,])(\d{2,})(?![0-9a-fA-Fhb])/))) val = parseInt(hexM[1], 10);
+  if (val !== null && val >= 0 && val <= 0xffff) {
+    const ch = val >= 32 && val < 127 ? ` '${String.fromCharCode(val)}'` : '';
+    return `${val} = ${val.toString(16).toUpperCase()}h = ${val.toString(2)}b${ch}`;
+  }
+  return null;
+}
+
+/** Tab-expandable snippets; `|` marks where the caret lands after expansion. */
+const SNIPPETS: Record<string, string> = {
+  '.com':
+    'org 100h\n\n    mov ah, 09h\n    mov dx, offset msg\n    int 21h\n\n    mov ax, 4c00h\n    int 21h\n\nmsg db "|$"',
+  '.exe':
+    '.model small\n.stack 100h\n.data\n    msg db "|$"\n.code\nmain proc\n    mov ax, @data\n    mov ds, ax\n    mov ah, 09h\n    lea dx, msg\n    int 21h\n    mov ax, 4c00h\n    int 21h\nmain endp\nend main',
+  proc: '|proc_name proc\n    \n    ret\nproc_name endp',
+  loop: 'mov cx, |10\nnext:\n    \n    loop next',
+  print: 'mov ah, 09h\n    mov dx, offset |msg\n    int 21h',
+  exit: 'mov ax, 4c00h\n    int 21h|',
+};
+
 /** The identifier that the caret at `pos` sits inside or just after. */
 function identAround(text: string, pos: number): { word: string; start: number; end: number } {
   const isIdent = (c: string) => /[A-Za-z0-9_@?$.]/.test(c);
@@ -444,6 +496,25 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       const end = ta.selectionEnd;
 
       if (start === end && !e.shiftKey) {
+        // Snippet expansion: the line so far is a single trigger word.
+        const lineStart0 = code.lastIndexOf('\n', start - 1) + 1;
+        const prefix = code.slice(lineStart0, start);
+        const indent = prefix.match(/^\s*/)?.[0] ?? '';
+        const trig = prefix.trim().toLowerCase();
+        const tmpl = SNIPPETS[trig];
+        if (tmpl) {
+          const body = tmpl.replace(/\n/g, '\n' + indent);
+          const caretMark = body.indexOf('|');
+          const inserted = body.replace('|', '');
+          const next = code.slice(0, lineStart0) + indent + inserted + code.slice(start);
+          onChange(next);
+          const caret = lineStart0 + indent.length + (caretMark >= 0 ? caretMark : inserted.length);
+          requestAnimationFrame(() => {
+            ta.selectionStart = ta.selectionEnd = caret;
+            updateCursorPos();
+          });
+          return;
+        }
         const next = code.slice(0, start) + '    ' + code.slice(end);
         onChange(next);
         requestAnimationFrame(() => {
@@ -609,6 +680,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
                       </span>
                     ))
                   )}
+                  {isCursor && !ac && (() => {
+                    const hint = lineHint(lines[idx]);
+                    return hint ? (
+                      <span style={{ color: isClassic ? '#9a9a9a' : '#64748b', fontStyle: 'italic' }}>
+                        {'      ; '}{hint}
+                      </span>
+                    ) : null;
+                  })()}
                 </div>
               );
             })}
