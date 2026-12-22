@@ -68,7 +68,7 @@ import {
 
 type ViewMode = 'editor' | 'emulator' | 'split';
 type ThemeMode = 'classic' | 'studio';
-type EditorMenu = null | 'file' | 'edit' | 'bookmarks' | 'assembler' | 'emulator' | 'math' | 'ascii' | 'help';
+type EditorMenu = null | 'file' | 'edit' | 'view' | 'run' | 'tools' | 'help';
 type EmuMenu = null | 'file' | 'math' | 'debug' | 'view' | 'external' | 'devices' | 'vdrive' | 'help';
 
 const ALL_DEVICE_IDS: VirtualDeviceId[] = [
@@ -682,7 +682,14 @@ export const App: React.FC = () => {
         <div className="flex items-center gap-1.5 min-w-0">
           <Cpu className="w-3.5 h-3.5 text-yellow-200 shrink-0" />
           <span className="truncate">
-            emu8086 - assembler and microprocessor emulator 4.08  [{engineTag}] - {fileName}
+            RetroProc - assembler and microprocessor emulator - {fileName}
+          </span>
+          <span
+            className="shrink-0 px-1 leading-tight text-[10px]"
+            style={{ backgroundColor: 'var(--bg-face)', color: 'var(--text-main)', border: '1px solid var(--border-main)' }}
+            title={engineTag}
+          >
+            web
           </span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
@@ -725,25 +732,18 @@ export const App: React.FC = () => {
         <div className="flex items-center flex-wrap">
           {(
             [
-              { id: 'file', label: 'file' },
-              { id: 'edit', label: 'edit' },
-              { id: 'bookmarks', label: 'bookmarks' },
-              { id: 'assembler', label: 'assembler' },
-              { id: 'emulator', label: 'emulator' },
-              { id: 'math', label: 'math' },
-              { id: 'ascii', label: 'ascii codes' },
-              { id: 'help', label: 'help' },
+              { id: 'file', label: 'File' },
+              { id: 'edit', label: 'Edit' },
+              { id: 'view', label: 'View' },
+              { id: 'run', label: 'Run' },
+              { id: 'tools', label: 'Tools' },
+              { id: 'help', label: 'Help' },
             ] as const
           ).map((m) => (
             <div key={m.id} className="relative">
               <button
                 type="button"
                 onClick={() => {
-                  if (m.id === 'ascii') {
-                    setActiveModal('ascii');
-                    setOpenEditorMenu(null);
-                    return;
-                  }
                   setOpenEmuMenu(null);
                   setOpenEditorMenu(openEditorMenu === m.id ? null : m.id);
                 }}
@@ -756,18 +756,18 @@ export const App: React.FC = () => {
                 <div className="win32-menu-dropdown absolute left-0 top-full w-56 z-50">
                   {m.id === 'file' && (
                     <>
-                      <MenuBtn label="new / choose template..." onClick={() => { setActiveModal('templates'); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="open..." onClick={() => { fileInputRef.current?.click(); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="examples..." onClick={() => { setActiveModal('examples'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="New / choose template..." onClick={() => { setActiveModal('templates'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Open..." onClick={() => { fileInputRef.current?.click(); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Examples..." onClick={() => { setActiveModal('examples'); setOpenEditorMenu(null); }} />
                       <MenuDivider />
-                      <MenuBtn label="save" shortcut="Ctrl+S" onClick={() => { handleSaveAsm(); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="export binary (.com/.exe/.bin)" onClick={() => { handleDownloadBinary(); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Save" shortcut="Ctrl+S" onClick={() => { handleSaveAsm(); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Export binary (.com/.exe/.bin)" onClick={() => { handleDownloadBinary(); setOpenEditorMenu(null); }} />
                     </>
                   )}
                   {m.id === 'edit' && (
                     <>
                       <MenuBtn
-                        label="copy all source"
+                        label="Copy all source"
                         onClick={() => {
                           navigator.clipboard?.writeText(code);
                           setStatusMessage('Source copied to clipboard.');
@@ -775,75 +775,66 @@ export const App: React.FC = () => {
                         }}
                       />
                       <MenuBtn
-                        label="uppercase source"
+                        label="Uppercase source"
                         onClick={() => {
                           setCode((c) => c.toUpperCase());
                           setOpenEditorMenu(null);
                         }}
                       />
                       <MenuBtn
-                        label="lowercase source"
+                        label="Lowercase source"
                         onClick={() => {
                           setCode((c) => c.toLowerCase());
                           setOpenEditorMenu(null);
                         }}
                       />
-                      <MenuDivider />
-                      <MenuBtn
-                        label={showLineNumbers ? '✓ show line numbers' : 'show line numbers'}
-                        onClick={() => { setShowLineNumbers((v) => !v); setOpenEditorMenu(null); }}
-                      />
                     </>
                   )}
-                  {m.id === 'bookmarks' && (
+                  {m.id === 'view' && (
                     <>
                       <MenuBtn
-                        label="toggle bookmark on line 1"
-                        shortcut="Ctrl+F2"
-                        onClick={() => { toggleBookmark(1); setOpenEditorMenu(null); }}
+                        label={showLineNumbers ? '✓ Line numbers' : 'Line numbers'}
+                        onClick={() => { setShowLineNumbers((v) => !v); setOpenEditorMenu(null); }}
                       />
+                      <MenuDivider />
+                      <MenuBtn label="Show emulator" onClick={() => { setViewMode('emulator'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Split editor & emulator" onClick={() => { setViewMode('split'); setOpenEditorMenu(null); }} />
+                      <MenuDivider />
+                      <MenuBtn label="Toggle bookmark on line 1" shortcut="Ctrl+F2" onClick={() => { toggleBookmark(1); setOpenEditorMenu(null); }} />
                       <MenuBtn
-                        label="jump to first bookmark"
+                        label="Jump to first bookmark"
                         onClick={() => {
                           const first = Array.from(bookmarks).sort((a, b) => a - b)[0];
                           if (first) setJumpToLine({ line: first, nonce: Date.now() });
                           setOpenEditorMenu(null);
                         }}
                       />
-                      <MenuBtn
-                        label="clear all bookmarks"
-                        onClick={() => { setBookmarks(new Set()); setOpenEditorMenu(null); }}
-                      />
+                      <MenuBtn label="Clear all bookmarks" onClick={() => { setBookmarks(new Set()); setOpenEditorMenu(null); }} />
                     </>
                   )}
-                  {m.id === 'assembler' && (
+                  {m.id === 'run' && (
                     <>
-                      <MenuBtn label="compile" shortcut="F7" onClick={() => { handleCompile(); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="compile and load in the emulator" shortcut="F5" onClick={() => { handleEmulate(); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Compile" shortcut="F7" onClick={() => { handleCompile(); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Compile and load in the emulator" shortcut="F5" onClick={() => { handleEmulate(); setOpenEditorMenu(null); }} />
                       <MenuDivider />
-                      <MenuBtn label="download compiled executable" onClick={() => { handleDownloadBinary(); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Reset emulator and RAM" onClick={() => { handleResetCpu(); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Download compiled executable" onClick={() => { handleDownloadBinary(); setOpenEditorMenu(null); }} />
                     </>
                   )}
-                  {m.id === 'emulator' && (
+                  {m.id === 'tools' && (
                     <>
-                      <MenuBtn label="show emulator" onClick={() => { setViewMode('emulator'); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="assemble and load in the emulator" shortcut="F5" onClick={() => { handleEmulate(); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="split editor & emulator" onClick={() => { setViewMode('split'); setOpenEditorMenu(null); }} />
-                    </>
-                  )}
-                  {m.id === 'math' && (
-                    <>
-                      <MenuBtn label="multi base calculator" onClick={() => { setActiveModal('calculator'); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="base convertor" onClick={() => { setActiveModal('converter'); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="ascii codes" onClick={() => { setActiveModal('ascii'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Multi base calculator" onClick={() => { setActiveModal('calculator'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Base convertor" onClick={() => { setActiveModal('converter'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="ASCII codes" onClick={() => { setActiveModal('ascii'); setOpenEditorMenu(null); }} />
+                      <MenuDivider />
+                      <MenuBtn label="Options..." onClick={() => { setActiveModal('options'); setOpenEditorMenu(null); }} />
                     </>
                   )}
                   {m.id === 'help' && (
                     <>
-                      <MenuBtn label="documentation and tutorials" shortcut="F1" onClick={() => { setActiveModal('reference'); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="options..." onClick={() => { setActiveModal('options'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Documentation and tutorials" shortcut="F1" onClick={() => { setActiveModal('reference'); setOpenEditorMenu(null); }} />
                       <MenuDivider />
-                      <MenuBtn label="about..." onClick={() => { setActiveModal('about'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="About..." onClick={() => { setActiveModal('about'); setOpenEditorMenu(null); }} />
                     </>
                   )}
                 </div>
@@ -865,29 +856,25 @@ export const App: React.FC = () => {
           borderColor: 'var(--border-main)',
         }}
       >
-        <Win32ToolBtn icon={FilePlus2} iconColor="#0055aa" label="new" onClick={() => setActiveModal('templates')} />
-        <Win32ToolBtn icon={Upload} iconColor="#b07000" label="open" onClick={() => fileInputRef.current?.click()} />
-        <Win32ToolBtn icon={FolderOpen} iconColor="#c08000" label="examples" onClick={() => setActiveModal('examples')} />
-        <Win32ToolBtn icon={Save} iconColor="#0040a0" label="save" onClick={handleSaveAsm} />
+        <Win32ToolBtn icon={FilePlus2} iconColor="#0055aa" label="New" onClick={() => setActiveModal('templates')} />
+        <Win32ToolBtn icon={Upload} iconColor="#b07000" label="Open" onClick={() => fileInputRef.current?.click()} />
+        <Win32ToolBtn icon={Save} iconColor="#0040a0" label="Save" onClick={handleSaveAsm} />
 
         <div className="win32-sep" />
 
-        <Win32ToolBtn icon={Hammer} iconColor="#604000" label="compile" title="Assemble (F7)" onClick={handleCompile} />
+        <Win32ToolBtn icon={Hammer} iconColor="#604000" label="Compile" title="Assemble (F7)" onClick={handleCompile} />
         <Win32ToolBtn
           icon={Play}
           iconColor="#008000"
-          label="emulate"
+          label="Emulate"
           title="Compile & Launch Emulator (F5)"
           onClick={() => handleEmulate()}
         />
 
         <div className="win32-sep" />
 
-        <Win32ToolBtn icon={Calculator} iconColor="#006060" label="calculator" onClick={() => setActiveModal('calculator')} />
-        <Win32ToolBtn icon={Binary} iconColor="#550080" label="convertor" onClick={() => setActiveModal('converter')} />
-        <Win32ToolBtn icon={Settings} iconColor="#404040" label="options" onClick={() => setActiveModal('options')} />
-        <Win32ToolBtn icon={HelpCircle} iconColor="#0050b0" label="help" onClick={() => setActiveModal('reference')} />
-        <Win32ToolBtn icon={Info} iconColor="#0060a0" label="about" onClick={() => setActiveModal('about')} />
+        <Win32ToolBtn icon={FolderOpen} iconColor="#c08000" label="Examples" onClick={() => setActiveModal('examples')} />
+        <Win32ToolBtn icon={HelpCircle} iconColor="#0050b0" label="Help" onClick={() => setActiveModal('reference')} />
       </div>
 
       {/* Editor Body */}
@@ -924,7 +911,7 @@ export const App: React.FC = () => {
         <div className="flex items-center gap-1.5 min-w-0">
           <Bug className="w-3.5 h-3.5 text-yellow-200 shrink-0" />
           <span className="truncate">
-            emulator: {hex4(cpu.regs.cs)}:{hex4(cpu.regs.ip)} - [emu8086 v4.08 {rustHealth.online ? 'Native Rust' : 'Native Rust / JS'}]
+            emulator: {hex4(cpu.regs.cs)}:{hex4(cpu.regs.ip)} - [RetroProc {rustHealth.online ? 'Native Rust' : 'Web'}]
           </span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
