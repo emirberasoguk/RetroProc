@@ -8,6 +8,19 @@
 curl -fsSL https://github.com/emirberasoguk/retroproc/releases/latest/download/install-linux.sh | bash
 ```
 
+**Download the latest release:**
+
+| System | File |
+| :--- | :--- |
+| Windows 10 / 11 | [Installer (.exe)](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-windows-x86_64-setup.exe) · [Portable (.zip)](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-windows-x86_64-portable.zip) |
+| macOS (Apple Silicon) | [.dmg](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-macos-arm64.dmg) |
+| Ubuntu, Debian, Linux Mint, Pop!_OS | [.deb](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.deb) |
+| Fedora, RHEL, Rocky, AlmaLinux | [.rpm](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.rpm) |
+| openSUSE Tumbleweed, Leap | [.rpm](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.rpm) |
+| Arch, CachyOS, Manjaro, other Linux | [.tar.gz](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.tar.gz) |
+
+![Stepping through an 8086 program in RetroProc, then stepping back](docs/images/demo.gif)
+
 [English](#english) | [Türkçe](#türkçe)
 
 ---
@@ -99,19 +112,19 @@ Prebuilt installers and archives are published on [GitHub Releases](https://gith
 No external dependencies (GTK, MSYS2, etc.) are required; all DLLs, themes, and schemas are bundled.
 
 **Option 1: Installer (Recommended)**
-1. Download **`retroproc-windows-x86_64-setup.exe`** from Releases.
+1. Download **[`retroproc-windows-x86_64-setup.exe`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-windows-x86_64-setup.exe)** from Releases.
 2. Run the installer (if Windows SmartScreen prompts, choose *More info → Run anyway*).
 3. Launch **RetroProc** from the Start Menu or Desktop shortcut.
 
 **Option 2: Portable Archive**
-1. Download **`retroproc-windows-x86_64-portable.zip`** and extract it.
+1. Download **[`retroproc-windows-x86_64-portable.zip`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-windows-x86_64-portable.zip)** and extract it.
 2. Run `bin\retroproc.exe` directly.
 
 #### macOS (Apple Silicon — M1 / M2 / M3 / M4)
 
 All GTK3/Cairo `.dylib` libraries are bundled inside the `.app` package; Homebrew is not required.
 
-1. Download and open **`retroproc-macos-arm64.dmg`** from Releases.
+1. Download and open **[`retroproc-macos-arm64.dmg`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-macos-arm64.dmg)** from Releases.
 2. Drag **`retroproc.app`** into **Applications**.
 3. Since the app is not notarized with an Apple Developer certificate, clear the quarantine flag once if Gatekeeper blocks launch:
    ```bash
@@ -121,7 +134,7 @@ All GTK3/Cairo `.dylib` libraries are bundled inside the `.app` package; Homebre
 
 #### Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)
 
-1. Download **`retroproc-linux-x86_64.deb`** from Releases.
+1. Download **[`retroproc-linux-x86_64.deb`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.deb)** from Releases.
 2. Install via `apt` (resolves GTK3 dependencies automatically):
    ```bash
    sudo apt update
@@ -131,7 +144,7 @@ All GTK3/Cairo `.dylib` libraries are bundled inside the `.app` package; Homebre
 
 #### Fedora / RHEL / Rocky / AlmaLinux (`.rpm`)
 
-1. Download **`retroproc-linux-x86_64.rpm`** from Releases.
+1. Download **[`retroproc-linux-x86_64.rpm`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.rpm)** from Releases.
 2. Install via `dnf` (installs `gtk3` and `cairo` automatically):
    ```bash
    sudo dnf install ./retroproc-linux-x86_64.rpm
@@ -140,7 +153,7 @@ All GTK3/Cairo `.dylib` libraries are bundled inside the `.app` package; Homebre
 
 #### openSUSE Tumbleweed / Leap (`.rpm`)
 
-1. Download **`retroproc-linux-x86_64.rpm`**.
+1. Download **[`retroproc-linux-x86_64.rpm`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.rpm)**.
 2. Install via `zypper`:
    ```bash
    sudo zypper install --allow-unsigned-rpm ./retroproc-linux-x86_64.rpm
@@ -161,7 +174,7 @@ Or use the generic `.tar.gz` archive below after installing `sudo pacman -S gtk3
 #### Other Linux Distributions (`.tar.gz`)
 
 1. Ensure GTK3 and Cairo runtime libraries are installed (`gtk3` / `libgtk-3-0`).
-2. Download and install **`retroproc-linux-x86_64.tar.gz`**:
+2. Download and install **[`retroproc-linux-x86_64.tar.gz`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.tar.gz)**:
    ```bash
    tar -xzf retroproc-linux-x86_64.tar.gz
    install -Dm755 retroproc ~/.local/bin/retroproc
@@ -178,9 +191,9 @@ Or use the generic `.tar.gz` archive below after installing `sudo pacman -S gtk3
 #### Standalone 8086 Language Server (`retroproc-lsp`)
 
 For 8086 diagnostics and editor support in VS Code, Neovim, Helix, or Zed without the desktop GUI:
-- **Linux (`x86_64` / `aarch64`):** `retroproc-lsp-*-unknown-linux-musl.tar.gz` (static musl build, zero dependencies)
-- **Windows (`x86_64` / `aarch64`):** `retroproc-lsp-*-pc-windows-msvc.zip`
-- **macOS (`x86_64` / `aarch64`):** `retroproc-lsp-*-apple-darwin.tar.gz`
+- **Linux (`x86_64` / `aarch64`):** [x86_64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-x86_64-unknown-linux-musl.tar.gz) · [aarch64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-aarch64-unknown-linux-musl.tar.gz) (static musl build, zero dependencies)
+- **Windows (`x86_64` / `aarch64`):** [x86_64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-x86_64-pc-windows-msvc.zip) · [aarch64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-aarch64-pc-windows-msvc.zip)
+- **macOS (`x86_64` / `aarch64`):** [x86_64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-x86_64-apple-darwin.tar.gz) · [aarch64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-aarch64-apple-darwin.tar.gz)
 
 #### Verify Downloads (SHA256)
 
@@ -317,19 +330,19 @@ Tüm hazır kurulum paketleri [GitHub Releases](https://github.com/emirberasoguk
 Ekstra hiçbir kütüphane (GTK, MSYS2 vb.) kurmanız gerekmez; tüm DLL, tema ve şema dosyaları paketin içindedir.
 
 **Seçenek 1: Kurulum Sihirbazı (Önerilen)**
-1. Releases sayfasından **`retroproc-windows-x86_64-setup.exe`** dosyasını indirin.
+1. Releases sayfasından **[`retroproc-windows-x86_64-setup.exe`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-windows-x86_64-setup.exe)** dosyasını indirin.
 2. Dosyayı çalıştırın (Windows SmartScreen uyarısı çıkarsa *Ek bilgi → Yine de çalıştır* seçin).
 3. Kurulum bittiğinde Başlat Menüsü veya Masaüstü kısayolundan **RetroProc** uygulamasını açın.
 
 **Seçenek 2: Kurulumsuz Taşınabilir Sürüm (Portable)**
-1. **`retroproc-windows-x86_64-portable.zip`** dosyasını indirip bir klasöre çıkarın.
+1. **[`retroproc-windows-x86_64-portable.zip`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-windows-x86_64-portable.zip)** dosyasını indirip bir klasöre çıkarın.
 2. `bin\retroproc.exe` dosyasını doğrudan çalıştırın.
 
 #### macOS (Apple Silicon — M1 / M2 / M3 / M4)
 
 Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homebrew kurmanız gerekmez.
 
-1. Releases sayfasından **`retroproc-macos-arm64.dmg`** dosyasını indirip açın.
+1. Releases sayfasından **[`retroproc-macos-arm64.dmg`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-macos-arm64.dmg)** dosyasını indirip açın.
 2. **`retroproc.app`** uygulamasını **Applications (Uygulamalar)** klasörüne sürükleyin.
 3. Uygulama Apple Developer sertifikasıyla imzalanmadığı için ilk açılışta Gatekeeper engellerse Terminal'de şu komutu bir kez çalıştırın:
    ```bash
@@ -339,7 +352,7 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
 
 #### Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)
 
-1. Releases sayfasından **`retroproc-linux-x86_64.deb`** dosyasını indirin.
+1. Releases sayfasından **[`retroproc-linux-x86_64.deb`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.deb)** dosyasını indirin.
 2. Terminalde kurun (`apt` eksik GTK3 bağımlılıklarını otomatik yükler):
    ```bash
    sudo apt update
@@ -349,7 +362,7 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
 
 #### Fedora / RHEL / Rocky / AlmaLinux (`.rpm`)
 
-1. Releases sayfasından **`retroproc-linux-x86_64.rpm`** dosyasını indirin.
+1. Releases sayfasından **[`retroproc-linux-x86_64.rpm`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.rpm)** dosyasını indirin.
 2. Terminalde kurun (`dnf` gereken `gtk3` ve `cairo` paketlerini otomatik kurar):
    ```bash
    sudo dnf install ./retroproc-linux-x86_64.rpm
@@ -358,7 +371,7 @@ Tüm GTK3/Cairo `.dylib` dosyaları `.app` paketinin içine gömülüdür; Homeb
 
 #### openSUSE Tumbleweed / Leap (`.rpm`)
 
-1. **`retroproc-linux-x86_64.rpm`** dosyasını indirin.
+1. **[`retroproc-linux-x86_64.rpm`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.rpm)** dosyasını indirin.
 2. Terminalde kurun:
    ```bash
    sudo zypper install --allow-unsigned-rpm ./retroproc-linux-x86_64.rpm
@@ -379,7 +392,7 @@ Ya da derlemeden kurmak isterseniz aşağıdaki genel `.tar.gz` yöntemini kulla
 #### Diğer Tüm Linux Dağıtımları (`.tar.gz`)
 
 1. Sisteminizde GTK3 ve Cairo kütüphanelerinin kurulu olduğundan emin olun (`gtk3` / `libgtk-3-0`).
-2. **`retroproc-linux-x86_64.tar.gz`** dosyasını indirip kurun:
+2. **[`retroproc-linux-x86_64.tar.gz`](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-linux-x86_64.tar.gz)** dosyasını indirip kurun:
    ```bash
    tar -xzf retroproc-linux-x86_64.tar.gz
    install -Dm755 retroproc ~/.local/bin/retroproc
@@ -396,9 +409,9 @@ Ya da derlemeden kurmak isterseniz aşağıdaki genel `.tar.gz` yöntemini kulla
 #### Yalnızca 8086 Dil Sunucusu (`retroproc-lsp`)
 
 VS Code, Neovim, Helix veya Zed içinde 8086 sözdizimi/hata denetimi için masaüstü uygulaması olmadan tek başına `retroproc-lsp` indirilebilir:
-- **Linux (`x86_64` / `aarch64`):** `retroproc-lsp-*-unknown-linux-musl.tar.gz` (statik derleme, bağımlılık yok)
-- **Windows (`x86_64` / `aarch64`):** `retroproc-lsp-*-pc-windows-msvc.zip`
-- **macOS (`x86_64` / `aarch64`):** `retroproc-lsp-*-apple-darwin.tar.gz`
+- **Linux (`x86_64` / `aarch64`):** [x86_64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-x86_64-unknown-linux-musl.tar.gz) · [aarch64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-aarch64-unknown-linux-musl.tar.gz) (statik derleme, bağımlılık yok)
+- **Windows (`x86_64` / `aarch64`):** [x86_64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-x86_64-pc-windows-msvc.zip) · [aarch64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-aarch64-pc-windows-msvc.zip)
+- **macOS (`x86_64` / `aarch64`):** [x86_64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-x86_64-apple-darwin.tar.gz) · [aarch64](https://github.com/emirberasoguk/RetroProc/releases/latest/download/retroproc-lsp-aarch64-apple-darwin.tar.gz)
 
 #### İndirme Bütünlüğü Doğrulama (SHA256)
 
