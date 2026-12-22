@@ -29,18 +29,18 @@
    ============================================================================ */
 
 .theme-classic {
-  --bg-app: #d4d0c8;
-  --bg-panel: #ece9d8;
-  --bg-face: #d4d0c8;
+  --bg-app: #008080;
+  --bg-panel: #c0c0c0;
+  --bg-face: #c0c0c0;
   --bg-surface: #ffffff;
-  --bg-toolbar: #ece9d8;
+  --bg-toolbar: #c0c0c0;
   --border-main: #808080;
   --border-dark: #404040;
   --border-light: #ffffff;
   --border-mid: #dfdfdf;
   --text-main: #000000;
   --text-muted: #404040;
-  --accent: #0a246a;
+  --accent: #000080;
   --highlight-ip: #ffff00;
   --highlight-changed: #ffffcc;
   --changed-text: #0000ff;
@@ -72,7 +72,7 @@
    ============================================================================ */
 
 .win32-titlebar {
-  background: linear-gradient(90deg, #0a246a 0%, #3a6ea5 55%, #a6caf0 100%);
+  background: linear-gradient(90deg, #000080 0%, #1084d0 100%);
   color: #ffffff;
   font-family: 'Tahoma', 'MS Sans Serif', sans-serif;
   font-weight: 700;
