@@ -7,7 +7,7 @@ use crate::gui::edit_gtk::gtk_label_set_line_wrap;
 use crate::gui::frm_main::load_active_tab_into_view;
 use crate::gui::gtk_ffi::*;
 use crate::gui::nav_gtk::on_click;
-use crate::gui::{debug_ext, with_app_mut, NativeGuiApp};
+use crate::gui::{customize, debug_ext, with_app_mut, NativeGuiApp};
 use crate::types::{phys_addr, AssemblerResult};
 
 const START: &str = "org 100h\n\nret\n";
@@ -159,6 +159,7 @@ fn target(app: &NativeGuiApp, step: usize) -> (*mut GtkWidget, Option<usize>) {
 unsafe fn show(app: &mut NativeGuiApp, step: usize) {
     close_bubble(app);
     app.tutorial.step = Some(step);
+    customize::apply(app); // a button that is turned off cannot be pointed at
     if step == 2 {
         let text = app.main_win.tabs.active().text();
         let mut lines: Vec<&str> = text.lines().collect();
@@ -288,12 +289,16 @@ pub(crate) unsafe extern "C" fn on_skip(_w: *mut GtkWidget, _d: gpointer) {
 }
 
 unsafe extern "C" fn on_end(_w: *mut GtkWidget, _d: gpointer) {
-    with_app_mut(|app| close_bubble(app));
+    with_app_mut(|app| {
+        close_bubble(app);
+        customize::apply(app);
+    });
 }
 
 unsafe extern "C" fn on_lessons(_w: *mut GtkWidget, _d: gpointer) {
     with_app_mut(|app| {
         close_bubble(app);
+        customize::apply(app);
         app.help_win.open_lessons();
     });
 }

@@ -4,7 +4,7 @@
 
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
-use crate::gui::{asm_ext, debug_ext, edit_ext, nav_ext, tutorial, welcome, with_app, with_app_mut, NativeGuiApp};
+use crate::gui::{asm_ext, customize, debug_ext, edit_ext, nav_ext, tutorial, welcome, with_app, with_app_mut, NativeGuiApp};
 use crate::types::AssemblerResult;
 use retroproc_editor::session::{read_capped, write_atomic};
 use retroproc_editor::{CommandMeta, CommandRegistry, KeyStroke, KeyTrie};
@@ -36,6 +36,7 @@ pub fn commands() -> impl Iterator<Item = &'static Cmd> {
         .chain(debug_ext::COMMANDS)
         .chain(asm_ext::COMMANDS)
         .chain(welcome::COMMANDS)
+        .chain(customize::COMMANDS)
 }
 
 pub fn toggles() -> impl Iterator<Item = &'static Toggle> {
@@ -153,7 +154,7 @@ unsafe extern "C" fn on_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
 
 /// Runs a module command. The app must not be borrowed, so commands may open dialogs.
 pub unsafe fn run(id: &str) -> bool {
-    edit_ext::run(id) || nav_ext::run(id) || debug_ext::run(id) || asm_ext::run(id) || welcome::run(id)
+    edit_ext::run(id) || nav_ext::run(id) || debug_ext::run(id) || asm_ext::run(id) || welcome::run(id) || customize::run(id)
 }
 
 /// Like `run`, for callers that still hold the app: the command runs once they are done.
@@ -181,6 +182,7 @@ pub unsafe fn init() {
         let _ = gtk_widget_show_all(app.main_win.gutter_box);
         // The line numbers are in that box too and may be turned off.
         edit_ext::apply_view(&app.main_win);
+        customize::init(app);
     });
 }
 
@@ -190,6 +192,7 @@ pub fn windows(app: &NativeGuiApp) -> Vec<&Win95Window> {
     v.extend(app.debug_ext.windows());
     v.extend(app.asm_ext.windows());
     v.extend(welcome::windows(app));
+    v.extend(customize::windows(app));
     v
 }
 

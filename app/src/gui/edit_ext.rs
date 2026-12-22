@@ -358,6 +358,7 @@ unsafe fn toggle_zen() {
             for w in std::mem::take(&mut app.edit_ext.zen_hidden) {
                 gtk_widget_show(w);
             }
+            crate::gui::customize::apply(app);
             gtk_window_unfullscreen(win);
         } else {
             app.edit_ext.zen = true;

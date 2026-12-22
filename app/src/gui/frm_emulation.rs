@@ -82,6 +82,11 @@ pub struct EmulationWindow {
     // Bottom Status
     pub status_lbl: *mut GtkWidget,
 
+    /// What `customize` can turn off, under its keys.
+    pub parts: Vec<(&'static str, *mut GtkWidget)>,
+    /// Between the buttons and the delay slider.
+    pub tool_line: *mut GtkWidget,
+
     // Set Command Line Parameters dialog
     pub cli_win: Win95Window,
     pub cli_entry: *mut GtkWidget,
@@ -125,9 +130,13 @@ impl EmulationWindow {
         for b in [btn_back, btn_step, btn_run, btn_reset] {
             gtk_box_pack_start(tb, b, GFALSE, GFALSE, 2);
         }
-        gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 4);
-        gtk_box_pack_start(tb, delay_lbl, GFALSE, GFALSE, 2);
-        gtk_box_pack_start(tb, delay_scale, GFALSE, GFALSE, 2);
+        let tool_line = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
+        gtk_box_pack_start(tb, tool_line, GFALSE, GFALSE, 4);
+        let delay_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+        gtk_box_pack_start(delay_box, delay_lbl, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(delay_box, delay_scale, GFALSE, GFALSE, 2);
+        gtk_box_pack_start(tb, delay_box, GFALSE, GFALSE, 0);
+        let tb = crate::gui::customize::with_right_click(tb);
         gtk_box_pack_start(win.content_box, tb, GFALSE, GFALSE, 0);
 
         connect_signal(
@@ -442,17 +451,29 @@ impl EmulationWindow {
         add_class(aux_bar, "win95-toolbar");
         gtk_box_pack_start(aux_bar, new_label("Quick View:"), GFALSE, GFALSE, 3);
         let aux_items = [
-            ("Screen", 6usize, 10usize, "Open 80x25 VGA/BIOS text screen"),
-            ("Flags", 4, 11, "View and toggle CPU flags"),
-            ("Stack", 2, 12, "Inspect SS:SP stack words"),
-            ("Vars", 1, 13, "Inspect and edit program variables"),
-            ("Memory", 7, 14, "Open full 1MB RAM viewer & Poke Byte editor"),
-            ("Source", 3, 15, "View original source with active line & breakpoints"),
+            ("emu.screen", "Screen", 6usize, 10usize, "Open 80x25 VGA/BIOS text screen"),
+            ("emu.flags", "Flags", 4, 11, "View and toggle CPU flags"),
+            ("emu.stack", "Stack", 2, 12, "Inspect SS:SP stack words"),
+            ("emu.vars", "Vars", 1, 13, "Inspect and edit program variables"),
+            ("emu.memory", "Memory", 7, 14, "Open full 1MB RAM viewer & Poke Byte editor"),
+            ("emu.source", "Source", 3, 15, "View original source with active line & breakpoints"),
         ];
-        for (lbl, id, icon_id, tip) in aux_items {
+        let mut parts = vec![
+            ("emu.back", btn_back),
+            ("emu.step", btn_step),
+            ("emu.run", btn_run),
+            ("emu.reset", btn_reset),
+            ("emu.delay", delay_box),
+            ("emu.toolbar", tb),
+            ("emu.registers", reg_frame),
+            ("emu.memlist", mem_list_frame),
+            ("emu.disasm", dis_frame),
+        ];
+        for (key, lbl, id, icon_id, tip) in aux_items {
             let (b, _) = emu_icon_button(lbl, icon_id);
             gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
             gtk_box_pack_start(aux_bar, b, GFALSE, GFALSE, 1);
+            parts.push((key, b));
             connect_signal(
                 b,
                 "clicked",
@@ -462,6 +483,7 @@ impl EmulationWindow {
                 id as gpointer,
             );
         }
+        let aux_bar = crate::gui::customize::with_right_click(aux_bar);
         gtk_box_pack_start(win.content_box, aux_bar, GFALSE, GFALSE, 1);
 
         // 5. Status Bar
@@ -469,6 +491,7 @@ impl EmulationWindow {
         add_class(status_lbl, "win95-status");
         gtk_label_set_xalign(status_lbl, 0.0);
         gtk_box_pack_start(win.content_box, status_lbl, GFALSE, GFALSE, 2);
+        parts.extend([("emu.quick", aux_bar), ("emu.status", status_lbl)]);
 
         let cli_win = Win95Window::new(
             "cli_args",
@@ -548,6 +571,8 @@ impl EmulationWindow {
             disasm_canvas,
             disasm_addrs: RefCell::new(Vec::new()),
             status_lbl,
+            parts,
+            tool_line,
             cli_win,
             cli_entry,
             cli_status_lbl,
@@ -621,6 +646,7 @@ impl EmulationWindow {
                     ("ASCII Table (CP437)", 12),
                     ("Calculator", 10),
                     ("Base Convertor", 11),
+                    ("Customize Buttons and Areas...", 28),
                 ],
             ),
             (
@@ -1412,6 +1438,9 @@ unsafe extern "C" fn on_emu_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
         26 => on_emu_step_out(std::ptr::null_mut(), std::ptr::null_mut()),
         27 => {
             debug_ext::run("debug.panel");
+        }
+        28 => {
+            crate::gui::customize::run("view.customize");
         }
         50..=57 => on_dev_open(std::ptr::null_mut(), (cmd - 50) as gpointer),
         60 => {

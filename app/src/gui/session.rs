@@ -199,6 +199,7 @@ pub unsafe fn restore_on_startup() {
     } else {
         with_app_mut(|app| crate::gui::frm_main::run_live_editor_check_app(app));
     }
+    with_app(|app| crate::gui::customize::apply(app)); // the settings are known only now
     crate::gui::ext::load_layout();
     g_idle_add(on_recovery_prompt, std::ptr::null_mut());
     g_timeout_add(RECOVERY_INTERVAL_MS, on_recovery_tick, std::ptr::null_mut());

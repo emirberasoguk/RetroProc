@@ -215,7 +215,63 @@ fn steps(dir: &Path) -> Result<(), String> {
     check("a step runs one instruction", get(|a| a.cpu.regs.ax) == 5)?;
     module("debug.stepBack");
     check("step back takes it back", get(|a| a.cpu.regs.ip) == 0x100)?;
+    customize_parts()?;
     tutorial_steps()
+}
+
+/// Every part of the Customize window can be turned off, stays off when its window comes to the
+/// front, and comes back.
+fn customize_parts() -> Result<(), String> {
+    use super::customize;
+    let widget = |key: &str| {
+        get(|a| a.main_win.parts.iter().chain(&a.emu_win.parts).find(|(k, _)| *k == key).map(|(_, w)| *w))
+    };
+    let set = |key: &str, on: Option<bool>| unsafe {
+        with_app_mut(|a| {
+            match on {
+                Some(on) => a.main_win.settings.toggles.insert(key.into(), on),
+                None => a.main_win.settings.toggles.remove(key),
+            };
+            customize::apply(a);
+        });
+        with_app(|a| {
+            a.main_win.win.present();
+            a.emu_win.win.present();
+        });
+        flush_gtk_events();
+    };
+    let mut wrong = Vec::new();
+    for p in customize::parts() {
+        let Some(w) = widget(p.key) else {
+            wrong.push(p.key);
+            continue;
+        };
+        let shown = || unsafe { gtk_widget_get_visible(w) != 0 };
+        let before = shown();
+        set(p.key, Some(!p.default));
+        let changed = shown();
+        set(p.key, None);
+        if before != p.default || changed == p.default || shown() != p.default {
+            wrong.push(p.key);
+        }
+    }
+    println!("{wrong:?}");
+    check("each button and area can be turned off and on", wrong.is_empty())?;
+    set("emu.step", Some(false));
+    let step_btn = widget("emu.step").unwrap();
+    unsafe {
+        ext::run("help.tutorial");
+        flush_gtk_events();
+    }
+    check("the tutorial shows the buttons it needs", unsafe { gtk_widget_get_visible(step_btn) } != 0)?;
+    set("emu.step", None);
+    unsafe {
+        ext::run("view.customize");
+        flush_gtk_events();
+    }
+    check("the Customize window opens", get(|a| customize::windows(a).is_some_and(|w| unsafe { w.is_visible() })))?;
+    with_app(|a| unsafe { customize::windows(a).unwrap().hide() });
+    Ok(())
 }
 
 /// Does what each step asks for, then goes through the tutorial again with "Skip This Step".

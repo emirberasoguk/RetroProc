@@ -70,33 +70,34 @@ enum Action {
     Examples,
 }
 
-type ToolButton = (&'static str, usize, Action, &'static str);
+type ToolButton = (&'static str, &'static str, usize, Action, &'static str);
 
-/// Label, icon of `draw_toolbar_icon`, action and tooltip; a line is drawn between the groups.
+/// Key in `customize`, label, icon of `draw_toolbar_icon`, action and tooltip; a line is drawn between the groups.
 /// The best known icons have no label, so the window can still be made narrow.
 const TOOLBAR: &[&[ToolButton]] = &[
     &[
-        ("", 1, Action::Main(1), "Open an existing .asm source file"),
-        ("", 2, Action::Main(2), "Save current source code to disk"),
+        ("main.new", "", 0, Action::Main(0), "New - Choose Template"),
+        ("main.open", "", 1, Action::Main(1), "Open an existing .asm source file"),
+        ("main.save", "", 2, Action::Main(2), "Save current source code to disk"),
     ],
     &[
-        ("", 60, Action::Main(60), "Undo (Ctrl+Z)"),
-        ("", 61, Action::Main(61), "Redo (Ctrl+Y)"),
+        ("main.undo", "", 60, Action::Main(60), "Undo (Ctrl+Z)"),
+        ("main.redo", "", 61, Action::Main(61), "Redo (Ctrl+Y)"),
     ],
     &[
-        ("Compile", 3, Action::Main(3), "Assemble source code without opening emulator"),
-        ("Emulate", 5, Action::Main(5), "Assemble and launch the 8086 emulator"),
+        ("main.compile", "Compile", 3, Action::Main(3), "Assemble source code without opening emulator"),
+        ("main.emulate", "Emulate", 5, Action::Main(5), "Assemble and launch the 8086 emulator"),
     ],
     &[
-        ("Breakpoint", 84, Action::Module("debug.toggleBreakpoint"), "Stop the program at the line of the cursor (F9)"),
+        ("main.breakpoint", "Breakpoint", 84, Action::Module("debug.toggleBreakpoint"), "Stop the program at the line of the cursor (F9)"),
     ],
     &[
-        ("Problems", 85, Action::Module("nav.problems"), "List the errors and warnings (Ctrl+Shift+M)"),
-        ("History", 78, Action::Main(78), "Code History: replay how this code was written, with pastes marked (F4)"),
+        ("main.problems", "Problems", 85, Action::Module("nav.problems"), "List the errors and warnings (Ctrl+Shift+M)"),
+        ("main.history", "History", 78, Action::Main(78), "Code History: replay how this code was written, with pastes marked (F4)"),
     ],
     &[
-        ("Examples", 86, Action::Examples, "Open an example program"),
-        ("Help", 11, Action::Main(11), "Lessons and 8086 reference (F1)"),
+        ("main.examples", "Examples", 86, Action::Examples, "Open an example program"),
+        ("main.help", "Help", 11, Action::Main(11), "Lessons and 8086 reference (F1)"),
     ],
 ];
 
@@ -124,6 +125,10 @@ pub struct MainWindow {
     pub recent_menu: *mut GtkWidget,
     /// Icon number and widget of the toolbar buttons.
     tool_btns: Vec<(usize, *mut GtkWidget)>,
+    /// What `customize` can turn off, under its keys.
+    pub parts: Vec<(&'static str, *mut GtkWidget)>,
+    /// The line before each toolbar group (none before the first) and the keys of its buttons.
+    pub tool_groups: Vec<(*mut GtkWidget, Vec<&'static str>)>,
     pub tab_bar_box: *mut GtkWidget,
     pub editor_tv: *mut GtkWidget,
     pub line_num_tv: *mut GtkWidget,
@@ -174,16 +179,22 @@ impl MainWindow {
         let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
         add_class(tb, "win95-toolbar");
         let mut tool_btns = Vec::new();
+        let mut parts = Vec::new();
+        let mut tool_groups = Vec::new();
         for group in TOOLBAR {
+            let mut line = std::ptr::null_mut();
             if !std::ptr::eq(group, &TOOLBAR[0]) {
-                gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 2);
+                line = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
+                gtk_box_pack_start(tb, line, GFALSE, GFALSE, 2);
             }
-            for (lbl, icon, action, tip) in *group {
+            tool_groups.push((line, group.iter().map(|b| b.0).collect()));
+            for (key, lbl, icon, action, tip) in *group {
                 let b = if matches!(action, Action::Examples) { gtk_menu_button_new() } else { gtk_button_new() };
                 Self::set_icon_label(b, lbl, *icon);
                 gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
                 gtk_box_pack_start(tb, b, GFALSE, GFALSE, 0);
                 tool_btns.push((*icon, b));
+                parts.push((*key, b));
                 match action {
                     Action::Main(id) => connect_main_cmd(b, *id),
                     Action::Module(id) => crate::gui::ext::connect_command(b, id),
@@ -195,6 +206,7 @@ impl MainWindow {
                 }
             }
         }
+        let tb = crate::gui::customize::with_right_click(tb);
         gtk_box_pack_start(win.content_box, tb, GFALSE, GFALSE, 0);
 
         // 2b. Editor Tab Bar
@@ -345,6 +357,13 @@ impl MainWindow {
         let taskbar_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(taskbar_box, "win95-taskbar");
         gtk_box_pack_start(win.content_box, taskbar_box, GFALSE, GFALSE, 1);
+        parts.extend([
+            ("main.toolbar", tb),
+            ("main.tabs", tab_bar_box),
+            ("main.output", sw_out),
+            ("main.status", status_row),
+            ("main.windows", taskbar_box),
+        ]);
 
         // 7. Win95 "New - Choose Template" chooser window
         let new_tmpl_win = Win95Window::new(
@@ -538,6 +557,8 @@ impl MainWindow {
             find_status_lbl,
             recent_menu,
             tool_btns,
+            parts,
+            tool_groups,
             tab_bar_box,
             editor_tv,
             line_num_tv,

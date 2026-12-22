@@ -9,6 +9,7 @@ pub mod asm_gutter;
 pub mod asm_views;
 pub mod aux_windows;
 pub mod cp437_font;
+pub mod customize;
 pub mod debug_ext;
 pub mod debug_list;
 pub mod device_hint;
@@ -136,6 +137,7 @@ pub struct NativeGuiApp {
     pub debug_ext: debug_ext::State,
     pub asm_ext: asm_ext::State,
     pub welcome: Option<welcome::Welcome>,
+    pub customize: Option<customize::Customize>,
     pub tutorial: tutorial::State,
 }
 
@@ -189,6 +191,7 @@ impl NativeGuiApp {
             debug_ext: Default::default(),
             asm_ext: Default::default(),
             welcome: None,
+            customize: None,
             tutorial: Default::default(),
         }
     }
