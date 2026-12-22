@@ -122,6 +122,8 @@ pub struct MainWindow {
     pub goto_entry: *mut GtkWidget,
     pub find_status_lbl: *mut GtkWidget,
     pub recent_menu: *mut GtkWidget,
+    /// Icon number and widget of the toolbar buttons.
+    tool_btns: Vec<(usize, *mut GtkWidget)>,
     pub tab_bar_box: *mut GtkWidget,
     pub editor_tv: *mut GtkWidget,
     pub line_num_tv: *mut GtkWidget,
@@ -171,6 +173,7 @@ impl MainWindow {
         // 2. Win95 Toolbar: what a program goes through, from file to debugging
         let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
         add_class(tb, "win95-toolbar");
+        let mut tool_btns = Vec::new();
         for group in TOOLBAR {
             if !std::ptr::eq(group, &TOOLBAR[0]) {
                 gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 2);
@@ -180,6 +183,7 @@ impl MainWindow {
                 Self::set_icon_label(b, lbl, *icon);
                 gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
                 gtk_box_pack_start(tb, b, GFALSE, GFALSE, 0);
+                tool_btns.push((*icon, b));
                 match action {
                     Action::Main(id) => connect_main_cmd(b, *id),
                     Action::Module(id) => crate::gui::ext::connect_command(b, id),
@@ -533,6 +537,7 @@ impl MainWindow {
             goto_entry,
             find_status_lbl,
             recent_menu,
+            tool_btns,
             tab_bar_box,
             editor_tv,
             line_num_tv,
@@ -581,6 +586,11 @@ impl MainWindow {
         EDITOR_SYNCING_GUARD.with(|g| g.set(false));
     }
 
+    /// The toolbar button with this icon number; the tutorial points at it.
+    pub fn tool_button(&self, icon: usize) -> *mut GtkWidget {
+        self.tool_btns.iter().find(|(i, _)| *i == icon).map_or(self.editor_tv, |(_, b)| *b)
+    }
+
     unsafe fn set_icon_label(b: *mut GtkWidget, label: &str, icon_id: usize) {
         let hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
         gtk_widget_set_halign(hbox, 3); // GTK_ALIGN_CENTER
@@ -606,7 +616,7 @@ impl MainWindow {
         gtk_container_add(b, hbox);
     }
 
-    unsafe fn build_examples_menu() -> *mut GtkWidget {
+    pub(crate) unsafe fn build_examples_menu() -> *mut GtkWidget {
         let ex_sub = gtk_menu_new();
         let disk_examples = crate::platform::discover_example_files();
         if disk_examples.is_empty() {

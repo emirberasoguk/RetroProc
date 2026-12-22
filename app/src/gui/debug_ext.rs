@@ -353,6 +353,13 @@ unsafe fn push(app: &mut NativeGuiApp) {
     redraw(app);
 }
 
+/// Removes the breakpoints of the active tab.
+pub unsafe fn clear_tab(app: &mut NativeGuiApp) {
+    let key = sync_now(app);
+    app.debug_ext.breakpoints.files.remove(&key);
+    push(app);
+}
+
 pub unsafe fn text_changed(_app: &mut NativeGuiApp) {}
 
 pub unsafe fn after_check(app: &mut NativeGuiApp, src: &str, asm: &AssemblerResult) {

@@ -17,6 +17,8 @@ pub struct AppConfig {
     pub projects_dir: String,
     /// UI language: "en", "tr" or empty (follow the system locale).
     pub language: String,
+    /// Open the Welcome window at startup.
+    pub show_welcome: bool,
 }
 
 impl Default for AppConfig {
@@ -30,6 +32,7 @@ impl Default for AppConfig {
             fasm_path: String::new(),
             projects_dir: String::new(),
             language: String::new(),
+            show_welcome: true,
         }
     }
 }

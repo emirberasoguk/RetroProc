@@ -7,6 +7,7 @@ pub mod tr_asm;
 pub mod tr_debug;
 pub mod tr_edit;
 pub mod tr_nav;
+pub mod tr_tour;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ pub static TABLES: &[&[(&str, &str)]] = &[
     crate::i18n::tr_nav::TABLE,
     crate::i18n::tr_debug::TABLE,
     crate::i18n::tr_asm::TABLE,
+    crate::i18n::tr_tour::TABLE,
 ];
 
 pub fn entries() -> impl Iterator<Item = &'static (&'static str, &'static str)> {

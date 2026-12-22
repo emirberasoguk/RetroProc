@@ -214,7 +214,74 @@ fn steps(dir: &Path) -> Result<(), String> {
     module("debug.stepInto");
     check("a step runs one instruction", get(|a| a.cpu.regs.ax) == 5)?;
     module("debug.stepBack");
-    check("step back takes it back", get(|a| a.cpu.regs.ip) == 0x100)
+    check("step back takes it back", get(|a| a.cpu.regs.ip) == 0x100)?;
+    tutorial_steps()
+}
+
+/// Does what each step asks for, then goes through the tutorial again with "Skip This Step".
+fn tutorial_steps() -> Result<(), String> {
+    let settle = || unsafe { flush_gtk_events() };
+    let at = |n: usize| get(|a| a.tutorial.step) == Some(n);
+    let edit = |from: &str, to: &str| unsafe {
+        let changed = text().replacen(from, to, 1);
+        set_text_view_text(get(|a| a.main_win.editor_tv), &changed);
+        with_app_mut(|a| super::frm_main::run_live_editor_check_app(a));
+        flush_gtk_events();
+    };
+    let module = |id: &str| unsafe {
+        ext::run(id);
+        flush_gtk_events();
+    };
+    unsafe { super::welcome::open() };
+    settle();
+    let welcome = || get(|a| unsafe { a.welcome.as_ref().is_some_and(|w| w.win.is_visible()) });
+    check("the Welcome window opens", welcome())?;
+    module("help.tutorial");
+    check("the tutorial starts and closes it", at(0) && !welcome())?;
+    edit("\n\n", "\nmov ax, 50\n");
+    check("another number is not enough", at(0))?;
+    edit("50", "5");
+    check("writing the instruction is step 1", at(1))?;
+    with_app_mut(|a| unsafe { a.compile_current(false) });
+    settle();
+    check("compiling is step 2, and the error is added", at(2) && text().contains("mov bl, 300"))?;
+    edit("300", "30");
+    check("fixing the error is step 3", at(3))?;
+    command("build.compileAndEmulate");
+    check("emulating is step 4", at(4))?;
+    module("debug.stepInto");
+    check("stepping is step 5", at(5))?;
+    module("debug.stepInto");
+    check("the second instruction is step 6", at(6))?;
+    module("debug.stepBack");
+    check("stepping back is step 7", at(7))?;
+    put_cursor(text().find("ret").unwrap_or(0));
+    module("debug.toggleBreakpoint");
+    check("a breakpoint alone is not enough", at(7))?;
+    module("debug.run");
+    check("stopping at it is step 8", at(8))?;
+    edit("ret", "out 199, ax\nret");
+    command("build.compileAndEmulate");
+    check("the device needs the program to run", at(8))?;
+    module("debug.run");
+    let since = Instant::now();
+    while at(8) && since.elapsed() < Duration::from_secs(5) {
+        settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    check("the LED display is step 9, after a moment to look at it", at(9) && since.elapsed().as_secs() >= 2)?;
+    edit("ret", "mov ah, 0Eh\nmov al, 'A'\nint 10h\nret");
+    command("build.compileAndEmulate");
+    module("debug.run");
+    check("the letter on the screen is step 10", at(10) && get(|a| unsafe { a.screen_win.win.is_visible() }))?;
+
+    module("help.tutorial");
+    for n in 0..10 {
+        check(&format!("step {} can be skipped", n + 1), at(n))?;
+        unsafe { super::tutorial::on_skip(std::ptr::null_mut(), std::ptr::null_mut()) };
+        settle();
+    }
+    check("skipping reaches the end", at(10))
 }
 
 /// Handles everything GTK has to do right now and returns how long it took.

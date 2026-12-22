@@ -4,7 +4,7 @@
 
 use crate::gui::gtk_ffi::*;
 use crate::gui::win95_theme::Win95Window;
-use crate::gui::{asm_ext, debug_ext, edit_ext, nav_ext, with_app, with_app_mut, NativeGuiApp};
+use crate::gui::{asm_ext, debug_ext, edit_ext, nav_ext, tutorial, welcome, with_app, with_app_mut, NativeGuiApp};
 use crate::types::AssemblerResult;
 use retroproc_editor::session::{read_capped, write_atomic};
 use retroproc_editor::{CommandMeta, CommandRegistry, KeyStroke, KeyTrie};
@@ -35,6 +35,7 @@ pub fn commands() -> impl Iterator<Item = &'static Cmd> {
         .chain(nav_ext::COMMANDS)
         .chain(debug_ext::COMMANDS)
         .chain(asm_ext::COMMANDS)
+        .chain(welcome::COMMANDS)
 }
 
 pub fn toggles() -> impl Iterator<Item = &'static Toggle> {
@@ -152,7 +153,7 @@ unsafe extern "C" fn on_menu_cmd(_w: *mut GtkWidget, data: gpointer) {
 
 /// Runs a module command. The app must not be borrowed, so commands may open dialogs.
 pub unsafe fn run(id: &str) -> bool {
-    edit_ext::run(id) || nav_ext::run(id) || debug_ext::run(id) || asm_ext::run(id)
+    edit_ext::run(id) || nav_ext::run(id) || debug_ext::run(id) || asm_ext::run(id) || welcome::run(id)
 }
 
 /// Like `run`, for callers that still hold the app: the command runs once they are done.
@@ -176,6 +177,7 @@ pub unsafe fn init() {
         nav_ext::init(app);
         debug_ext::init(app);
         asm_ext::init(app);
+        welcome::init(app);
         let _ = gtk_widget_show_all(app.main_win.gutter_box);
         // The line numbers are in that box too and may be turned off.
         edit_ext::apply_view(&app.main_win);
@@ -187,6 +189,7 @@ pub fn windows(app: &NativeGuiApp) -> Vec<&Win95Window> {
     v.extend(app.nav_ext.windows());
     v.extend(app.debug_ext.windows());
     v.extend(app.asm_ext.windows());
+    v.extend(welcome::windows(app));
     v
 }
 
@@ -210,6 +213,7 @@ pub unsafe fn after_check(app: &mut NativeGuiApp, src: &str, asm: &AssemblerResu
     nav_ext::after_check(app, src, asm);
     debug_ext::after_check(app, src, asm);
     asm_ext::after_check(app, src, asm);
+    tutorial::after_check(app, asm);
 }
 
 pub unsafe fn cursor_moved(app: &mut NativeGuiApp) {
@@ -224,6 +228,7 @@ pub unsafe fn tab_shown(app: &mut NativeGuiApp) {
     nav_ext::tab_shown(app);
     debug_ext::tab_shown(app);
     asm_ext::tab_shown(app);
+    welcome::tab_shown(app);
     crate::gui::disk_watch::queue_check();
 }
 
@@ -231,6 +236,7 @@ pub unsafe fn tab_shown(app: &mut NativeGuiApp) {
 pub unsafe fn cpu_refreshed(app: &mut NativeGuiApp) {
     debug_ext::cpu_refreshed(app);
     asm_ext::cpu_refreshed(app);
+    tutorial::check(app);
 }
 
 /// Extra parts of the editor status bar.

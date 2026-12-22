@@ -1721,6 +1721,13 @@ impl HelpWindow {
         self.win.present();
     }
 
+    pub unsafe fn open_lessons(&self) {
+        *self.category.borrow_mut() = HelpCategory::Tutorials;
+        set_entry_text(self.search_entry, "");
+        self.apply_filter();
+        self.win.present();
+    }
+
     pub unsafe fn apply_filter(&self) {
         let cat = *self.category.borrow();
         let q = get_entry_text(self.search_entry);

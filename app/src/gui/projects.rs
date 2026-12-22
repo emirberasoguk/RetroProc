@@ -1,21 +1,16 @@
-//! Projects folder: first-launch prompt, folder chooser and helpers.
+//! Projects folder: default, folder chooser and helpers.
 
 use crate::gui::gtk_ffi::*;
-use crate::gui::{with_app, with_app_mut};
+use crate::gui::{with_app, with_app_mut, NativeGuiApp};
 use std::ffi::{c_char, c_void, CStr};
 
 extern "C" {
     fn g_get_user_special_dir(directory: i32) -> *const c_char;
     fn gtk_widget_get_toplevel(w: *mut GtkWidget) -> *mut GtkWindow;
-    fn gtk_window_set_transient_for(w: *mut GtkWidget, parent: *mut GtkWindow);
-    fn gtk_window_set_modal(w: *mut GtkWidget, modal: gboolean);
-    fn gtk_dialog_new() -> *mut GtkWidget;
-    fn gtk_dialog_get_content_area(dialog: *mut c_void) -> *mut GtkWidget;
     fn gtk_file_chooser_set_current_folder(chooser: *mut c_void, name: *const c_char) -> gboolean;
 }
 
 const G_USER_DIRECTORY_DOCUMENTS: i32 = 1;
-const RESPONSE_OK: i32 = 1;
 
 /// Default projects folder: <Documents>/RetroProc, falling back to $HOME/RetroProc.
 pub fn default_projects_dir() -> String {
@@ -77,53 +72,19 @@ pub unsafe extern "C" fn on_browse_clicked(w: *mut GtkWidget, entry: gpointer) {
     gtk_widget_destroy(dlg);
 }
 
-/// First launch only: asks where programs should be saved.
-pub unsafe fn ask_projects_dir_on_first_launch() {
-    let mut parent = std::ptr::null_mut();
-    let mut need = false;
-    with_app(|app| {
-        parent = app.main_win.win.window;
-        need = app.config.projects_dir.is_empty();
-    });
-    if !need {
-        return;
-    }
-    let default = default_projects_dir();
-    let dlg = gtk_dialog_new();
-    gtk_window_set_title(dlg as *mut GtkWindow, cstr("Projects Folder").as_ptr());
-    gtk_window_set_transient_for(dlg, parent);
-    gtk_window_set_modal(dlg, GTRUE);
-    gtk_dialog_add_button(dlg, cstr("OK").as_ptr(), RESPONSE_OK);
-    let area = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_container_set_border_width(area, 10);
-    gtk_box_pack_start(gtk_dialog_get_content_area(dlg), area, GTRUE, GTRUE, 0);
-    gtk_box_pack_start(area, new_label("Where should your programs be saved?"), GFALSE, GFALSE, 4);
-    let row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    let entry = gtk_entry_new();
-    gtk_widget_set_hexpand(entry, GTRUE);
-    gtk_entry_set_width_chars(entry, 40);
-    set_entry_text(entry, &default);
-    let browse = new_button("Browse...");
-    connect_signal(
-        browse,
-        "clicked",
-        std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(on_browse_clicked),
-        entry as gpointer,
-    );
-    gtk_box_pack_start(row, entry, GTRUE, GTRUE, 0);
-    gtk_box_pack_start(row, browse, GFALSE, GFALSE, 0);
-    gtk_box_pack_start(area, row, GFALSE, GFALSE, 4);
-    gtk_widget_show_all(area);
-    gtk_dialog_run(dlg);
-    // Closing without OK still uses the default so we never ask again.
-    let mut dir = get_entry_text(entry).trim().to_string();
-    if dir.is_empty() {
-        dir = default;
-    }
-    gtk_widget_destroy(dlg);
-    let _ = std::fs::create_dir_all(&dir);
+/// First launch: programs are saved in the default folder until another one is chosen in the
+/// Welcome window or in Options.
+pub unsafe fn choose_default_projects_dir() {
     with_app_mut(|app| {
-        app.config.projects_dir = dir;
-        let _ = app.config.save();
+        if app.config.projects_dir.is_empty() {
+            set_projects_dir(app, default_projects_dir());
+        }
     });
+}
+
+/// The folder itself is made when it is first used.
+pub unsafe fn set_projects_dir(app: &mut NativeGuiApp, dir: String) {
+    set_entry_text(app.tools.opt_projects_entry, &dir);
+    app.config.projects_dir = dir;
+    let _ = app.config.save();
 }

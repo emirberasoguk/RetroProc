@@ -41,7 +41,9 @@ pub mod nav_panels;
 pub mod nav_rename;
 pub mod nav_search;
 pub mod tool_windows;
+pub mod tutorial;
 pub mod vars_model;
+pub mod welcome;
 pub mod win95_dialogs;
 pub mod win95_theme;
 
@@ -133,6 +135,8 @@ pub struct NativeGuiApp {
     pub nav_ext: nav_ext::State,
     pub debug_ext: debug_ext::State,
     pub asm_ext: asm_ext::State,
+    pub welcome: Option<welcome::Welcome>,
+    pub tutorial: tutorial::State,
 }
 
 impl NativeGuiApp {
@@ -184,6 +188,8 @@ impl NativeGuiApp {
             nav_ext: Default::default(),
             debug_ext: Default::default(),
             asm_ext: Default::default(),
+            welcome: None,
+            tutorial: Default::default(),
         }
     }
 
@@ -702,8 +708,9 @@ pub fn run_native_gui() {
             *cell.borrow_mut() = Some(app);
         });
         ext::init();
-        projects::ask_projects_dir_on_first_launch();
+        projects::choose_default_projects_dir();
         session::restore_on_startup();
+        welcome::open_at_startup();
         gtk_main();
     }
 }

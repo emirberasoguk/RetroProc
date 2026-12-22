@@ -195,8 +195,6 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Recover unsaved work from the last session?\n\n{}", "Son oturumdan kaydedilmemiş çalışma kurtarılsın mı?\n\n{}"),
     ("Recovered unsaved work from the last session", "Son oturumdan kaydedilmemiş çalışma kurtarıldı"),
     ("Select Projects Folder", "Projeler Klasörünü Seç"),
-    ("Projects Folder", "Projeler Klasörü"),
-    ("Where should your programs be saved?", "Programlarınız nereye kaydedilsin?"),
     ("Browse...", "Gözat..."),
     // ---- Code History ----
     ("Typed", "Yazıldı"),

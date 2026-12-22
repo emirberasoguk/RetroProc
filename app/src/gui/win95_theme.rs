@@ -153,6 +153,16 @@ button:active {
     padding: 2px 3px;
 }
 
+.win95-heading {
+    font-size: 18px;
+    font-weight: bold;
+    color: #000080;
+}
+
+.win95-strong {
+    font-weight: bold;
+}
+
 .win95-notice label {
     color: #000000;
 }

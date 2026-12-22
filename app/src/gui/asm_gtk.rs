@@ -90,6 +90,7 @@ extern "C" {
     pub fn gtk_popover_set_position(p: *mut GtkWidget, pos: c_int);
     pub fn gtk_popover_popup(p: *mut GtkWidget);
     pub fn gtk_popover_popdown(p: *mut GtkWidget);
+    pub fn gtk_label_set_max_width_chars(l: *mut GtkWidget, n: c_int);
     pub fn gtk_label_set_markup(l: *mut GtkWidget, m: *const c_char);
 
     fn gtk_clipboard_get_default(display: *mut c_void) -> *mut c_void;
