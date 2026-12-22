@@ -60,6 +60,24 @@ elif command -v pacman >/dev/null 2>&1; then
   need_sudo install -Dm755 "$TMP_DIR/retroproc" /usr/local/bin/retroproc
   need_sudo install -Dm755 "$TMP_DIR/retroproc-lsp" /usr/local/bin/retroproc-lsp
   need_sudo install -Dm755 "$TMP_DIR/retroproc-dap" /usr/local/bin/retroproc-dap
+  # The .tar.gz ships only the binaries (the .deb/.rpm carry the launcher and
+  # icon), so add the application-menu entry here or Arch gets no shortcut.
+  need_sudo tee /usr/share/applications/retroproc.desktop >/dev/null <<'DESKTOP'
+[Desktop Entry]
+Name=RetroProc
+Comment=Retro microprocessor assembler, emulator and IDE (8086, emu8086 v4.08 compatible)
+Exec=retroproc
+Icon=retroproc
+Terminal=false
+Type=Application
+Categories=Development;IDE;
+Keywords=retroproc;8086;assembly;emulator;microprocessor;emu8086;
+DESKTOP
+  if curl -fsSL "https://raw.githubusercontent.com/${REPO}/main/packaging/native/retroproc.svg" -o "$TMP_DIR/retroproc.svg"; then
+    need_sudo install -Dm644 "$TMP_DIR/retroproc.svg" /usr/share/icons/hicolor/scalable/apps/retroproc.svg
+  fi
+  command -v update-desktop-database >/dev/null 2>&1 && need_sudo update-desktop-database /usr/share/applications || true
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && need_sudo gtk-update-icon-cache -qtf /usr/share/icons/hicolor || true
 else
   echo "[retroproc] Generic Linux tarball install -> ~/.local/bin"
   mkdir -p "$HOME/.local/bin"
