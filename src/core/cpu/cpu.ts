@@ -103,7 +103,7 @@ function sign16(v: number): number {
 }
 
 export class Cpu8086 {
-  readonly ram = new Uint8Array(0x110000); // 1MB + 64KB HMA
+  readonly ram = new Uint8Array(0x100000); // 20 address lines; FFFF:0010 wraps to 0
   readonly portBus: PortBus;
   readonly vdrive = new VirtualDrive();
   readonly floppy = new VirtualFloppy();
@@ -246,7 +246,7 @@ export class Cpu8086 {
     if (result.binf?.memPatches) {
       for (const patch of result.binf.memPatches) {
         for (let i = 0; i < patch.bytes.length; i++) {
-          const addr = (patch.physAddr + i) % 0x110000;
+          const addr = (patch.physAddr + i) & 0xfffff;
           this.ram[addr] = patch.bytes[i] & 0xff;
         }
       }
@@ -320,17 +320,17 @@ export class Cpu8086 {
   // --- Memory & Port helpers (recording undo deltas when activeUndo is open) ---
 
   readPhys8(addr: number): number {
-    return this.ram[addr % 0x110000];
+    return this.ram[addr & 0xfffff];
   }
 
   readPhys16(addr: number): number {
-    const a = addr % 0x110000;
-    const b = (addr + 1) % 0x110000;
+    const a = addr & 0xfffff;
+    const b = (addr + 1) & 0xfffff;
     return this.ram[a] | (this.ram[b] << 8);
   }
 
   writePhys8(addr: number, val: number): void {
-    const a = addr % 0x110000;
+    const a = addr & 0xfffff;
     if (this.activeUndo && !this.activeUndo.memDelta.has(a)) {
       this.activeUndo.memDelta.set(a, this.ram[a]);
     }
@@ -684,7 +684,8 @@ export class Cpu8086 {
 
   private shift8(op: number, val: number, count: number): number {
     let v = val & 0xff;
-    const cnt = count & 0x1f;
+    // The 8086 (D0-D3) does not mask the count; only the 80186 (C0/C1) does.
+    const cnt = count;
     if (cnt === 0) return v;
 
     let cf = this.getFlag(FLAG_MASKS.CF);
@@ -756,7 +757,8 @@ export class Cpu8086 {
 
   private shift16(op: number, val: number, count: number): number {
     let v = val & 0xffff;
-    const cnt = count & 0x1f;
+    // The 8086 (D0-D3) does not mask the count; only the 80186 (C0/C1) does.
+    const cnt = count;
     if (cnt === 0) return v;
 
     let cf = this.getFlag(FLAG_MASKS.CF);
@@ -1352,6 +1354,8 @@ export class Cpu8086 {
         let al = this.regs.ax & 0xff;
         const oldAl = al;
         const oldCf = this.getFlag(FLAG_MASKS.CF);
+        // The 8086 compares with 9Fh instead of 99h when AF is already set.
+        const limit = this.getFlag(FLAG_MASKS.AF) ? 0x9f : 0x99;
         let newCf = false;
         if ((oldAl & 0x0f) > 9 || this.getFlag(FLAG_MASKS.AF)) {
           const sum = al + 6;
@@ -1361,7 +1365,7 @@ export class Cpu8086 {
         } else {
           this.setFlag(FLAG_MASKS.AF, false);
         }
-        if (oldAl > 0x99 || oldCf) {
+        if (oldAl > limit || oldCf) {
           al = (al + 0x60) & 0xff;
           newCf = true;
         }
@@ -1375,16 +1379,16 @@ export class Cpu8086 {
         let al = this.regs.ax & 0xff;
         const oldAl = al;
         const oldCf = this.getFlag(FLAG_MASKS.CF);
+        // The 8086 compares with 9Fh instead of 99h when AF is already set.
+        const limit = this.getFlag(FLAG_MASKS.AF) ? 0x9f : 0x99;
         let newCf = false;
         if ((oldAl & 0x0f) > 9 || this.getFlag(FLAG_MASKS.AF)) {
-          const diff = al - 6;
-          al = diff & 0xff;
-          newCf = oldCf || diff < 0;
+          al = (al - 6) & 0xff; // the 8086 ignores a borrow here, later CPUs set CF
           this.setFlag(FLAG_MASKS.AF, true);
         } else {
           this.setFlag(FLAG_MASKS.AF, false);
         }
-        if (oldAl > 0x99 || oldCf) {
+        if (oldAl > limit || oldCf) {
           al = (al - 0x60) & 0xff;
           newCf = true;
         }
@@ -1780,13 +1784,13 @@ export class Cpu8086 {
       // 80186 shift/rotate imm8
       case 0xc0: {
         const m = this.decodeModRmAddr(segOverride);
-        const cnt = this.fetch8();
+        const cnt = this.fetch8() & 0x1f; // the 80186 masks the count, the 8086 (D2/D3) does not
         this.writeRm8(m, this.shift8(m.reg, this.readRm8(m), cnt));
         return 'continue';
       }
       case 0xc1: {
         const m = this.decodeModRmAddr(segOverride);
-        const cnt = this.fetch8();
+        const cnt = this.fetch8() & 0x1f; // the 80186 masks the count, the 8086 (D2/D3) does not
         this.writeRm16(m, this.shift16(m.reg, this.readRm16(m), cnt));
         return 'continue';
       }
@@ -2040,7 +2044,8 @@ export class Cpu8086 {
             const num = sign16(this.regs.ax);
             const q = Math.trunc(num / d);
             const r = num % d;
-            if (q < -128 || q > 127) return this.invokeInterrupt(0, startIp);
+            // Intel 8086 manual: the quotient range is -127..127, -128 raises INT 0.
+            if (q < -127 || q > 127) return this.invokeInterrupt(0, startIp);
             this.regs.ax = ((r & 0xff) << 8) | (q & 0xff);
             return 'continue';
           }
@@ -2099,7 +2104,8 @@ export class Cpu8086 {
             const num = sign16(this.regs.dx) * 65536 + (this.regs.ax & 0xffff);
             const q = Math.trunc(num / d);
             const r = num % d;
-            if (q < -32768 || q > 32767) return this.invokeInterrupt(0, startIp);
+            // Intel 8086 manual: the quotient range is -32767..32767, -32768 raises INT 0.
+            if (q < -32767 || q > 32767) return this.invokeInterrupt(0, startIp);
             this.regs.ax = q & 0xffff;
             this.regs.dx = r & 0xffff;
             return 'continue';
@@ -2154,7 +2160,9 @@ export class Cpu8086 {
             break;
           }
           case 6: { // PUSH r/m16
-            this.push16(this.readRm16(m));
+            let v = this.readRm16(m);
+            if (m.mod === 3 && m.rm === 4) v = (v - 2) & 0xffff; // PUSH SP stores the decremented SP
+            this.push16(v);
             break;
           }
         }

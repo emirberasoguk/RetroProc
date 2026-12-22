@@ -209,4 +209,40 @@ ret
     expect(r1.ok).toBe(true);
     expect(Array.from(r1.binary)).toEqual(Array.from(r2.binary));
   });
+
+  it('follows the real 8086 where later CPUs differ (main bdaee4c parity)', () => {
+    // Load raw opcodes at CS:0100, apply setup, single-step once.
+    const run = (code: number[], setup: (c: Cpu8086) => void): Cpu8086 => {
+      const cpu = new Cpu8086();
+      for (let i = 0; i < code.length; i++) cpu.ram[physAddr(cpu.regs.cs, 0x100 + i)] = code[i];
+      setup(cpu);
+      cpu.step();
+      return cpu;
+    };
+
+    // FFFF:0010 is physical 0: there is no A20 line.
+    expect(physAddr(0xffff, 0x0010)).toBe(0);
+
+    // PUSH SP stores the decremented SP in both encodings (0x54 and 0xFF /6).
+    for (const code of [[0x54], [0xff, 0xf4]]) {
+      const cpu = run(code, () => {});
+      expect(cpu.readMem16(cpu.regs.ss, cpu.regs.sp)).toBe(cpu.regs.sp);
+    }
+
+    // SHL AX, CL with CL = 33 clears AX; the 80186 form C1 /4 masks the count to 1.
+    expect(run([0xd3, 0xe0], (c) => { c.regs.ax = 1; c.regs.cx = 33; }).regs.ax).toBe(0);
+    expect(run([0xc1, 0xe0, 33], (c) => { c.regs.ax = 1; }).regs.ax).toBe(2);
+
+    // DAA with AL = 9Eh and AF = 1 only adds 6.
+    const daa = run([0x27], (c) => {
+      c.regs.ax = 0x9e;
+      c.regs.flags = (c.regs.flags | FLAG_MASKS.AF) & ~FLAG_MASKS.CF;
+    });
+    expect(daa.regs.ax).toBe(0xa4);
+    expect(daa.regs.flags & FLAG_MASKS.CF).toBe(0);
+
+    // IDIV BL: -127 fits, -128 raises INT 0 (quotient left unwritten).
+    expect(run([0xf6, 0xfb], (c) => { c.regs.ax = (-127 & 0xffff); c.regs.bx = 1; }).regs.ax).toBe(0x0081);
+    expect(run([0xf6, 0xfb], (c) => { c.regs.ax = (-128 & 0xffff); c.regs.bx = 1; }).regs.ax).toBe(0xff80);
+  });
 });

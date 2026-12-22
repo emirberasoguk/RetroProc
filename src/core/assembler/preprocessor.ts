@@ -66,11 +66,11 @@ function parseAddrSpec(spec: string): number | null {
     const seg = parseInt(s.slice(0, colonIdx), 16);
     const off = parseInt(s.slice(colonIdx + 1), 16);
     if (Number.isNaN(seg) || Number.isNaN(off)) return null;
-    return (((seg & 0xffff) << 4) + (off & 0xffff)) & 0x10ffff;
+    return (((seg & 0xffff) << 4) + (off & 0xffff)) & 0xfffff;
   }
   const phys = parseInt(s, 16);
   if (Number.isNaN(phys)) return null;
-  return phys & 0x10ffff;
+  return phys & 0xfffff;
 }
 
 function parseMemDirective(raw: string): MemPatch[] {

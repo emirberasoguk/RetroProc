@@ -229,7 +229,8 @@ export interface VDriveFile {
 }
 
 export function physAddr(seg: number, off: number): number {
-  return ((seg & 0xffff) << 4) + (off & 0xffff);
+  // The 8086 has only 20 address lines: FFFF:0010 wraps to physical 0 (no A20).
+  return (((seg & 0xffff) << 4) + (off & 0xffff)) & 0xfffff;
 }
 
 export function hex2(n: number): string {
