@@ -32,6 +32,7 @@ export type ActiveModalKind =
   | 'options'
   | 'reference'
   | 'about'
+  | 'welcome'
   | 'flag_analyzer';
 
 interface ModalShellProps {

@@ -59,6 +59,7 @@ import {
   TemplatesModal,
   type ActiveModalKind,
 } from './ToolsModals';
+import { WelcomeModal, Tutorial } from './Tour';
 import {
   checkRustHealth,
   verifyAssembleWithRust,
@@ -158,7 +159,17 @@ export const App: React.FC = () => {
   const [openEditorMenu, setOpenEditorMenu] = useState<EditorMenu>(null);
   const [openEmuMenu, setOpenEmuMenu] = useState<EmuMenu>(null);
   const [activeModal, setActiveModal] = useState<ActiveModalKind>(null);
+  const [tourStep, setTourStep] = useState<number | null>(null);
   const [jumpToLine, setJumpToLine] = useState<{ line: number; nonce: number } | null>(null);
+
+  // Show the Welcome window on the first visit.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('retroproc.welcomed') !== '1') setActiveModal('welcome');
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   // Native Rust backend health & assembly parity verification
   const [rustHealth, setRustHealth] = useState<RustHealthStatus>({
@@ -833,6 +844,8 @@ export const App: React.FC = () => {
                   {m.id === 'help' && (
                     <>
                       <MenuBtn label="Documentation and tutorials" shortcut="F1" onClick={() => { setActiveModal('reference'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Start the tutorial" onClick={() => { setTourStep(0); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Welcome window" onClick={() => { setActiveModal('welcome'); setOpenEditorMenu(null); }} />
                       <MenuDivider />
                       <MenuBtn label="About..." onClick={() => { setActiveModal('about'); setOpenEditorMenu(null); }} />
                     </>
@@ -862,12 +875,13 @@ export const App: React.FC = () => {
 
         <div className="win32-sep" />
 
-        <Win32ToolBtn icon={Hammer} iconColor="#604000" label="Compile" title="Assemble (F7)" onClick={handleCompile} />
+        <Win32ToolBtn icon={Hammer} iconColor="#604000" label="Compile" title="Assemble (F7)" tourId="compile" onClick={handleCompile} />
         <Win32ToolBtn
           icon={Play}
           iconColor="#008000"
           label="Emulate"
           title="Compile & Launch Emulator (F5)"
+          tourId="emulate"
           onClick={() => handleEmulate()}
         />
 
@@ -1101,6 +1115,7 @@ export const App: React.FC = () => {
                   {m.id === 'help' && (
                     <>
                       <MenuBtn label="documentation and tutorials" shortcut="F1" onClick={() => { setActiveModal('reference'); setOpenEmuMenu(null); }} />
+                      <MenuBtn label="start the tutorial" onClick={() => { setTourStep(0); setOpenEmuMenu(null); }} />
                       <MenuBtn label="options..." onClick={() => { setActiveModal('options'); setOpenEmuMenu(null); }} />
                       <MenuDivider />
                       <MenuBtn label="about..." onClick={() => { setActiveModal('about'); setOpenEmuMenu(null); }} />
@@ -1126,12 +1141,13 @@ export const App: React.FC = () => {
         }}
       >
         <Win32ToolBtn icon={RotateCcw} iconColor="#0055aa" label="reload" title="Reload program (F4)" onClick={handleReload} />
-        <Win32ToolBtn icon={StepForward} iconColor="#006600" label="single step" title="Single Step (F8)" onClick={handleStep} />
+        <Win32ToolBtn icon={StepForward} iconColor="#006600" label="single step" title="Single Step (F8)" tourId="step" onClick={handleStep} />
         <Win32ToolBtn
           icon={StepBack}
           iconColor="#804000"
           label="step back"
           title="Step Back (F6)"
+          tourId="stepback"
           disabled={!loadedProgram || !cpu.canStepBack}
           onClick={handleStepBack}
         />
@@ -1481,6 +1497,23 @@ export const App: React.FC = () => {
       {activeModal === 'about' && (
         <AboutModal rustHealth={rustHealth} onClose={() => setActiveModal(null)} />
       )}
+      {activeModal === 'welcome' && (
+        <WelcomeModal
+          onClose={() => setActiveModal(null)}
+          onStartTutorial={() => setTourStep(0)}
+          onExamples={() => setActiveModal('examples')}
+          onDocs={() => setActiveModal('reference')}
+        />
+      )}
+      {tourStep !== null && (
+        <Tutorial
+          step={tourStep}
+          onStep={setTourStep}
+          onEnd={() => setTourStep(null)}
+          onSetView={setViewMode}
+          onLoadCode={(c) => setCode(c)}
+        />
+      )}
     </div>
   );
 };
@@ -1520,12 +1553,14 @@ const Win32ToolBtn: React.FC<{
   title?: string;
   pressed?: boolean;
   disabled?: boolean;
+  tourId?: string;
   onClick: () => void;
-}> = ({ icon: Icon, iconColor, label, title, pressed = false, disabled = false, onClick }) => (
+}> = ({ icon: Icon, iconColor, label, title, pressed = false, disabled = false, tourId, onClick }) => (
   <button
     type="button"
     disabled={disabled}
     title={title ?? label}
+    data-tour={tourId}
     onClick={onClick}
     className={`win32-toolbtn ${pressed ? 'win32-toolbtn-pressed font-bold' : ''}`}
   >
