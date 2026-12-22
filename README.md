@@ -2,6 +2,8 @@
 
 > Open-source, native-Linux 8086 assembler, emulator and IDE — a Win95-style desktop app in Rust, closely compatible with `emu8086 v4.08`.
 
+**▶ Try it in your browser, no install: <https://emirberasoguk.github.io/RetroProc/>** — a standalone web edition of the IDE (lighter than the desktop app below).
+
 **Install on Linux (one line):**
 
 ```bash
@@ -246,6 +248,8 @@ This project is dual-licensed under [AGPL-3.0](LICENSE) or a commercial license;
 ## Türkçe
 
 RetroProc, mikroişlemciler için Win95 görünümlü bir assembler, emülatör ve IDE'dir (eski adı `emu8086-native`). 8086 ile başlar, başka işlemciler de eklenecek. Bugün `emu8086 v4.08` ile yüksek uyumlu bir 8086/80186/8087 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları, LSP sunucusu ve MCP araç takımı; birçok program baytı baytına aynı çıktıya derlenir (neyin doğrulandığı ve nerede bilerek ayrıştığı için bkz. [Doğrulanmış Parite ve Kalite Durumu](#doğrulanmış-parite-ve-kalite-durumu)). Bu `main` dalı GTK3/Cairo Win95 masaüstü uygulamasını içerir.
+
+**▶ Tarayıcıda kurulumsuz deneyin: <https://emirberasoguk.github.io/RetroProc/>** — IDE'nin bağımsız web sürümü (aşağıdaki masaüstü uygulamasına göre daha hafif).
 
 Arayüz ve yerleşik yardım Türkçe ve İngilizce olarak sunulur; dil Seçenekler'den veya Görünüm > Dil menüsünden seçilir (değişiklik yeniden başlatınca uygulanır).
 
