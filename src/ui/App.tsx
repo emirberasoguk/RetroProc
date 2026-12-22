@@ -883,6 +883,7 @@ export const App: React.FC = () => {
           code={code}
           onChange={setCode}
           errors={compileResult?.errors ?? []}
+          symbols={compileResult?.symbols ?? []}
           activeLine={activeSourceLine}
           jumpToLine={jumpToLine}
           bookmarks={bookmarks}
@@ -892,6 +893,7 @@ export const App: React.FC = () => {
           onCompile={handleCompile}
           onEmulate={() => handleEmulate()}
           onSave={handleSaveAsm}
+          onStatus={setStatusMessage}
           theme={theme}
         />
       </div>

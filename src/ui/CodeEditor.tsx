@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle } from 'lucide-react';
-import type { AssemblerError } from '../core/types';
+import type { AssemblerError, SymbolEntry } from '../core/types';
 
 export interface CodeEditorProps {
   code: string;
   onChange: (next: string) => void;
   errors?: AssemblerError[];
+  symbols?: SymbolEntry[];
   activeLine?: number | null;
   jumpToLine?: { line: number; nonce: number } | null;
   bookmarks?: Set<number>;
@@ -15,8 +16,39 @@ export interface CodeEditorProps {
   onCompile?: () => void;
   onEmulate?: () => void;
   onSave?: () => void;
+  onStatus?: (msg: string) => void;
   readOnly?: boolean;
   theme?: 'studio' | 'classic';
+}
+
+/** The identifier that the caret at `pos` sits inside or just after. */
+function identAround(text: string, pos: number): { word: string; start: number; end: number } {
+  const isIdent = (c: string) => /[A-Za-z0-9_@?$.]/.test(c);
+  let start = pos;
+  while (start > 0 && isIdent(text[start - 1])) start--;
+  let end = pos;
+  while (end < text.length && isIdent(text[end])) end++;
+  return { word: text.slice(start, end), start, end };
+}
+
+/** Reindents assembly like the desktop app: labels/directives at column 0, instructions one tab in. */
+function formatAsm(src: string): string {
+  const DIR0 = /^(?:[#.]|org\b|name\b|title\b|include\b|.*\bsegment\b|.*\bends\b|end\b|assume\b|.*\bproc\b|.*\bendp\b|.*\bmacro\b|.*\bendm\b|model\b|\.?stack\b|\.?data\b|\.?code\b)/i;
+  return src
+    .split('\n')
+    .map((raw) => {
+      const line = raw.replace(/\s+$/, '');
+      const t = line.trim();
+      if (t === '') return '';
+      const codePart = t.replace(/;.*$/, '').trim();
+      // Labels (foo:), data/EQU definitions (msg db ...) and directives stay at column 0;
+      // instructions are indented one tab.
+      const isDataDef = /^[A-Za-z_@?$][\w@?$]*\s+(db|dw|dd|dq|dt|equ)\b/i.test(codePart);
+      if (codePart === '' || /^[A-Za-z_@?$][\w@?$]*:/.test(codePart) || isDataDef || DIR0.test(codePart)) return t;
+      return '    ' + t;
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n');
 }
 
 const INSTRUCTIONS = new Set([
@@ -187,6 +219,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   code,
   onChange,
   errors = [],
+  symbols = [],
   activeLine = null,
   jumpToLine = null,
   bookmarks,
@@ -196,6 +229,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   onCompile,
   onEmulate,
   onSave,
+  onStatus,
   readOnly = false,
   theme = 'classic',
 }) => {
@@ -206,8 +240,105 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
 
   const [cursorInfo, setCursorInfo] = useState({ line: 1, col: 1 });
   const lineHeight = Math.round(fontSize * 1.54);
+  const charWidth = fontSize * 0.6; // monospace advance width, for caret-anchored popups
 
   const lines = useMemo(() => code.split('\n'), [code]);
+
+  // Completion candidates: mnemonics, registers, directives, and the user's own symbols.
+  const symbolNames = useMemo(
+    () => symbols.filter((s) => s.kind !== 'segment').map((s) => s.name),
+    [symbols]
+  );
+  const candidates = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of INSTRUCTIONS) set.add(s);
+    for (const s of REGISTERS) set.add(s);
+    for (const s of DIRECTIVES) set.add(s);
+    for (const n of symbolNames) set.add(n.toLowerCase());
+    return [...set];
+  }, [symbolNames]);
+  const symbolByName = useMemo(() => {
+    const m = new Map<string, SymbolEntry>();
+    for (const s of symbols) m.set(s.name.toUpperCase(), s);
+    return m;
+  }, [symbols]);
+
+  // Autocomplete popup state + tracked scroll offset for caret-anchored positioning.
+  const [ac, setAc] = useState<{ items: string[]; index: number; start: number } | null>(null);
+  const [scroll, setScroll] = useState({ top: 0, left: 0 });
+
+  const jumpToEditorLine = (line: number) => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    const target = Math.max(1, Math.min(lines.length, line));
+    let charIdx = 0;
+    for (let i = 0; i < target - 1; i++) charIdx += lines[i].length + 1;
+    ta.focus();
+    ta.setSelectionRange(charIdx, charIdx);
+    ta.scrollTop = Math.max(0, (target - 4) * lineHeight);
+    syncScroll();
+    updateCursorPos();
+  };
+
+  const refreshAutocomplete = (ta: HTMLTextAreaElement) => {
+    if (readOnly) return;
+    const pos = ta.selectionStart ?? 0;
+    const { word, start, end } = identAround(ta.value, pos);
+    // Only while typing the tail of a word (caret at its end), 1+ chars, not a pure number.
+    if (end !== pos || word.length < 1 || /^[0-9]/.test(word)) {
+      setAc(null);
+      return;
+    }
+    const lower = word.toLowerCase();
+    const items = candidates
+      .filter((c) => c !== lower && c.startsWith(lower))
+      .sort()
+      .slice(0, 8);
+    setAc(items.length ? { items, index: 0, start } : null);
+  };
+
+  const acceptAutocomplete = (choice: string) => {
+    const ta = textareaRef.current;
+    if (!ta || !ac) return;
+    const pos = ta.selectionStart ?? 0;
+    const next = code.slice(0, ac.start) + choice + code.slice(pos);
+    onChange(next);
+    const caret = ac.start + choice.length;
+    requestAnimationFrame(() => {
+      ta.setSelectionRange(caret, caret);
+      updateCursorPos();
+    });
+    setAc(null);
+  };
+
+  const renameAtCaret = () => {
+    const ta = textareaRef.current;
+    if (!ta || readOnly) return;
+    const { word } = identAround(ta.value, ta.selectionStart ?? 0);
+    const sym = symbolByName.get(word.toUpperCase());
+    if (!sym) {
+      onStatus?.(`No symbol named "${word}" to rename (compile first).`);
+      return;
+    }
+    const next = window.prompt(`Rename "${sym.name}" to:`, sym.name);
+    if (!next || next === sym.name) return;
+    if (!/^[A-Za-z_@?$][\w@?$]*$/.test(next)) {
+      onStatus?.('Invalid identifier.');
+      return;
+    }
+    const re = new RegExp(`\\b${sym.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
+    onChange(code.replace(re, next));
+    onStatus?.(`Renamed "${sym.name}" to "${next}".`);
+  };
+
+  const gotoDefAtCaret = () => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    const { word } = identAround(ta.value, ta.selectionStart ?? 0);
+    const sym = symbolByName.get(word.toUpperCase());
+    if (sym && sym.line) jumpToEditorLine(sym.line);
+    else onStatus?.(`No definition for "${word}" (compile first).`);
+  };
 
   const errorMap = useMemo(() => {
     const map = new Map<number, AssemblerError[]>();
@@ -231,6 +362,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     if (gutterRef.current) {
       gutterRef.current.scrollTop = ta.scrollTop;
     }
+    setScroll({ top: ta.scrollTop, left: ta.scrollLeft });
   };
 
   const updateCursorPos = () => {
@@ -261,6 +393,29 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   }, [jumpToLine, lineHeight]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Autocomplete navigation takes priority over Tab indentation.
+    if (ac) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setAc({ ...ac, index: (ac.index + 1) % ac.items.length }); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setAc({ ...ac, index: (ac.index - 1 + ac.items.length) % ac.items.length }); return; }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); acceptAutocomplete(ac.items[ac.index]); return; }
+      if (e.key === 'Escape') { e.preventDefault(); setAc(null); return; }
+    }
+    if (e.key === 'F12') {
+      e.preventDefault();
+      gotoDefAtCaret();
+      return;
+    }
+    if (e.key === 'F2' && !e.ctrlKey) {
+      e.preventDefault();
+      renameAtCaret();
+      return;
+    }
+    if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      onChange(formatAsm(code));
+      onStatus?.('Formatted source.');
+      return;
+    }
     if (e.key === 'F5') {
       e.preventDefault();
       onEmulate?.();
@@ -466,10 +621,15 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             onChange={(e) => {
               onChange(e.target.value);
               updateCursorPos();
+              refreshAutocomplete(e.target);
             }}
-            onScroll={syncScroll}
-            onClick={updateCursorPos}
-            onKeyUp={updateCursorPos}
+            onScroll={() => { syncScroll(); setAc(null); }}
+            onClick={(e) => { updateCursorPos(); refreshAutocomplete(e.currentTarget); }}
+            onKeyUp={(e) => {
+              updateCursorPos();
+              if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) refreshAutocomplete(e.currentTarget);
+            }}
+            onBlur={() => setTimeout(() => setAc(null), 120)}
             onKeyDown={handleKeyDown}
             spellCheck={false}
             autoCapitalize="off"
@@ -487,6 +647,39 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
             }}
             className="relative z-10 w-full h-full resize-none border-0 outline-none py-2 px-2.5 font-mono overflow-auto whitespace-pre selection:bg-[#0a246a]/30"
           />
+
+          {/* Autocomplete popup, anchored under the word being typed */}
+          {ac &&
+            (() => {
+              const before = code.slice(0, ac.start);
+              const split = before.split('\n');
+              const col = split[split.length - 1].length;
+              const left = Math.max(2, 10 + col * charWidth - scroll.left);
+              const top = 8 + split.length * lineHeight - scroll.top;
+              return (
+                <ul
+                  className="win32-raised absolute z-30 py-0.5 text-[12px] font-mono shadow-md"
+                  style={{ left, top, minWidth: 140, maxHeight: 180, overflowY: 'auto', backgroundColor: 'var(--bg-panel)' }}
+                >
+                  {ac.items.map((it, i) => {
+                    const sym = symbolByName.get(it.toUpperCase());
+                    const tag = sym ? sym.kind : REGISTERS.has(it) ? 'reg' : DIRECTIVES.has(it) ? 'dir' : 'ins';
+                    return (
+                      <li
+                        key={it}
+                        onMouseDown={(e) => { e.preventDefault(); acceptAutocomplete(it); }}
+                        className={`flex items-center justify-between gap-3 px-2 py-[1px] cursor-pointer ${
+                          i === ac.index ? 'bg-[#0a246a] text-white' : ''
+                        }`}
+                      >
+                        <span>{it}</span>
+                        <span className={i === ac.index ? 'text-blue-100' : 'text-[#808080]'} style={{ fontSize: 10 }}>{tag}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              );
+            })()}
         </div>
       </div>
 
@@ -557,7 +750,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         <div className="flex items-center gap-3" style={{ color: 'var(--text-muted)' }}>
           <span>F7: compile</span>
           <span>F5: emulate</span>
-          <span>Ctrl+F2: bookmark</span>
+          <span>F12: go to def</span>
+          <span>F2: rename</span>
+          <span>Alt+Shift+F: format</span>
         </div>
       </div>
     </div>
