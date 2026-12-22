@@ -187,7 +187,7 @@ export const ExamplesModal: React.FC<{
 
   return (
     <ModalShell
-      title="code examples - emu8086"
+      title="code examples - RetroProc"
       icon={<FolderOpen className="w-3.5 h-3.5 text-white" />}
       onClose={onClose}
       wide
@@ -691,7 +691,7 @@ export const OptionsModal: React.FC<{
   onRecheckRust,
 }) => (
   <ModalShell
-    title="options - emu8086 v4.08"
+    title="options - RetroProc"
     icon={<Settings className="w-3.5 h-3.5 text-white" />}
     onClose={onClose}
   >
@@ -706,7 +706,7 @@ export const OptionsModal: React.FC<{
               checked={theme === 'classic'}
               onChange={() => onChangeTheme('classic')}
             />
-            <span className="font-bold">Classic Win32 (emu8086 v4.08 Original)</span>
+            <span className="font-bold">Classic Win32 (RetroProc Native)</span>
           </label>
           <label className="inline-flex items-center gap-1.5 cursor-pointer">
             <input
@@ -1138,7 +1138,7 @@ export const AboutModal: React.FC<{
   onClose: () => void;
 }> = ({ rustHealth, onClose }) => (
   <ModalShell
-    title="about emu8086"
+    title="about RetroProc"
     icon={<Info className="w-3.5 h-3.5 text-white" />}
     onClose={onClose}
   >
@@ -1148,9 +1148,9 @@ export const AboutModal: React.FC<{
           <Cpu className="w-8 h-8" />
         </div>
         <div className="space-y-1">
-          <div className="text-[14px] font-bold">emu8086 - microprocessor emulator 4.08</div>
+          <div className="text-[14px] font-bold">RetroProc - assembler & microprocessor emulator</div>
           <div className="font-mono text-[11px]" style={{ color: 'var(--accent)' }}>
-            1:1 Classic Win32/VB6 Replica + Native Rust Engine
+            Win95-style IDE · emu8086 v4.08 bit-for-bit compatible · Native Rust / Web engines
           </div>
           <p className="m-0 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
             Full 8086/8088 assembler (.COM / .EXE / .BIN / .BOOT), cycle-accurate CPU core with step-back history,

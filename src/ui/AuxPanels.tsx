@@ -140,7 +140,7 @@ export const AuxPanels: React.FC<AuxPanelsProps> = ({
   const [cliHistory, setCliHistory] = useState<string[]>([]);
   const [cliHistoryIdx, setCliHistoryIdx] = useState(-1);
   const [cliLog, setCliLog] = useState<Array<{ cmd?: string; out: string }>>([
-    { out: 'emu8086 debug.exe console ready. Type "help" for commands (d, r, rf, t, p, c, i, iw, o, ow, u).' },
+    { out: 'RetroProc debug console ready. Type "help" for commands (d, r, rf, t, p, c, i, iw, o, ow, u).' },
   ]);
   const cliBottomRef = useRef<HTMLDivElement>(null);
 
