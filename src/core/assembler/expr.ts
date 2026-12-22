@@ -6,7 +6,7 @@ export interface ExprSymbolInfo {
   offset: number;
   segmentName: string;
   segmentPara: number; // paragraph offset from image base for EXE, or loadSegment for COM/BIN
-  size: 1 | 2 | 4;
+  size: 1 | 2 | 4 | 8 | 10;
   elements: number;
   value?: number;
 }
@@ -314,6 +314,7 @@ export function evaluateExpression(tokens: Token[], ctx: ExprContext): ExprResul
       const v = parseOr();
       depth--;
       if (peek()?.kind === 'rparen') consume();
+      else unresolved = true;
       return v;
     }
 
@@ -333,21 +334,22 @@ export function evaluateExpression(tokens: Token[], ctx: ExprContext): ExprResul
 
     if (t.kind === 'ident') {
       consume();
-      // Handle `SEGNAME:SYM` if present
-      if (peek()?.kind === 'colon') {
+      // Handle `SEGNAME:SYM` if present (only when a symbol name follows the colon)
+      if (peek()?.kind === 'colon' && tokens[pos + 1]?.kind === 'ident') {
         consume();
-        const next = peek();
-        if (next && next.kind === 'ident') {
-          consume();
-          const sym = ctx.lookupSymbol(next.upper);
-          if (!sym) {
-            unresolved = true;
-            return 0;
-          }
+        const nextUpper = consume().upper;
+        const sym = ctx.lookupSymbol(nextUpper);
+        if (sym) {
           refSym = sym;
           symCount++;
+          if (sym.kind === 'segment') {
+            relocSegName = sym.name;
+            return sym.segmentPara;
+          }
           return sym.kind === 'equ' ? (sym.value ?? 0) : sym.offset;
         }
+        unresolved = true;
+        return 0;
       }
 
       if (t.upper === '@DATA') {

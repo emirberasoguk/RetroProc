@@ -368,7 +368,8 @@ export function parseOperand(tokens: Token[], ctx: ExprContext): ParsedOperand |
       dispValue = exprRes.value;
       dispResolved = exprRes.resolved;
       if (exprRes.referencedSymbol?.kind === 'var') {
-        symSize = exprRes.referencedSymbol.size;
+        const rs = exprRes.referencedSymbol.size;
+        symSize = rs === 8 || rs === 10 ? undefined : rs; // DQ/DT have no instruction operand size
       }
     }
 
@@ -390,15 +391,16 @@ export function parseOperand(tokens: Token[], ctx: ExprContext): ParsedOperand |
   const exprRes: ExprResult = evaluateExpression(rest, ctx);
   if (exprRes.isMemoryRefCandidate && exprRes.referencedSymbol?.kind === 'var') {
     const sym = exprRes.referencedSymbol;
+    const symSize = sym.size === 8 || sym.size === 10 ? undefined : sym.size; // DQ/DT: no operand size
     return {
       kind: 'mem',
-      size: explicitSize ?? sym.size,
+      size: explicitSize ?? symSize,
       segOverride,
       dispExprTokens: rest,
       dispValue: exprRes.value,
       dispResolved: exprRes.resolved,
       isDirectOnly: true,
-      symSize: sym.size,
+      symSize,
     };
   }
 

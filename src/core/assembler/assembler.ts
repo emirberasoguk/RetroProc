@@ -30,10 +30,12 @@ interface ParsedDataItem {
   tokens: Token[];
 }
 
-const DATA_DIRECTIVE_SIZE: Record<string, 1 | 2 | 4> = {
+const DATA_DIRECTIVE_SIZE: Record<string, 1 | 2 | 4 | 8 | 10> = {
   DB: 1,
   DW: 2,
   DD: 4,
+  DQ: 8,
+  DT: 10,
 };
 
 const PREFIX_BYTE_MAP: Record<string, number> = {
@@ -51,7 +53,7 @@ const PREFIX_BYTE_MAP: Record<string, number> = {
 
 function expandDupTokens(
   tokens: Token[],
-  size: 1 | 2 | 4,
+  size: 1 | 2 | 4 | 8 | 10,
   ctx: ExprContext,
   isPass1: boolean
 ): { bytes: number[]; count: number; error?: string } {
@@ -122,12 +124,10 @@ function expandDupTokens(
       const e = rangeError(val, size as 1 | 2, grp);
       if (e) return { bytes: [], count: 0, error: e };
     }
-    if (size === 1) {
-      out.push(val & 0xff);
-    } else if (size === 2) {
-      out.push(val & 0xff, (val >> 8) & 0xff);
-    } else {
-      out.push(val & 0xff, (val >> 8) & 0xff, (val >> 16) & 0xff, (val >> 24) & 0xff);
+    // Emit `size` little-endian bytes; bytes past the low 8 sign-extend (emu8086).
+    const u = BigInt.asUintN(64, BigInt(Math.trunc(val)));
+    for (let byteIdx = 0; byteIdx < size; byteIdx++) {
+      out.push(byteIdx < 8 ? Number((u >> BigInt(8 * byteIdx)) & 0xffn) : val < 0 ? 0xff : 0x00);
     }
   }
 
@@ -263,6 +263,7 @@ export function assemble(source: string): AssemblerResult {
   // default -> com
   let hasMultipleOrNamedSegments = false;
   let hasStackSegment = false;
+  let hasOrgDirective = false;
   for (const pl of prep.lines) {
     if (!pl.clean) continue;
     const upper = pl.clean.toUpperCase();
@@ -270,12 +271,20 @@ export function assemble(source: string): AssemblerResult {
       hasMultipleOrNamedSegments = true;
       if (/\bSTACK\b/i.test(upper)) hasStackSegment = true;
     }
+    if (/^\.?ORG\b/i.test(upper.trimStart())) {
+      hasOrgDirective = true;
+    }
   }
 
   let format: OutputFormat = prep.directives.requestedFormat ?? 'com';
   if (!prep.directives.requestedFormat) {
     if (hasMultipleOrNamedSegments || hasStackSegment) {
       format = 'exe';
+    } else if (hasOrgDirective) {
+      format = 'com';
+    } else {
+      // No ORG and no segments: emu8086.exe v4.08 produces a flat BIN at offset 0.
+      format = 'bin';
     }
   }
 
@@ -315,12 +324,14 @@ export function assemble(source: string): AssemblerResult {
       const key = name.toUpperCase();
       let seg = segmentsMap.get(key);
       if (!seg) {
+        // A .COM program's unnamed segment starts at 0x0100 (the PSP), like emu8086.exe.
+        const defaultOrg = format === 'com' && key === '(NOSEG)' ? 0x0100 : 0;
         seg = {
           name: key,
           isStack,
           paraOffset: 0,
-          baseOrg: 0,
-          currentOffset: 0,
+          baseOrg: defaultOrg,
+          currentOffset: defaultOrg,
           bytes: [],
         };
         segmentsMap.set(key, seg);
@@ -709,7 +720,7 @@ export function assemble(source: string): AssemblerResult {
         const isTextEqu =
           tokens[1].kind === 'ident' &&
           tokens[1].upper === 'EQU' &&
-          rhs.some((t) => t.kind === 'comma' || t.kind === 'string');
+          rhs.some((t) => t.kind === 'comma' || (t.kind === 'string' && t.text.length > 4));
         if (isTextEqu) {
           textEqus.set(symName, rhs);
           recordListing([]);
@@ -742,6 +753,7 @@ export function assemble(source: string): AssemblerResult {
       }
 
       // 9. Label prefix (`label:` ...), unless it's a segment override (`cs: mov ...`)
+      let lastColonLabel: string | undefined;
       while (
         cursor + 1 < tokens.length &&
         tokens[cursor].kind === 'ident' &&
@@ -749,16 +761,22 @@ export function assemble(source: string): AssemblerResult {
         !isRegisterName(tokens[cursor].upper)
       ) {
         const lblName = tokens[cursor].upper;
-        registerSymbol({
-          name: lblName,
-          kind: 'label',
-          offset: activeSeg.currentOffset,
-          segmentName: activeSeg.name,
-          segmentPara: symbolsMap.get(activeSeg.name)?.segmentPara ?? activeSeg.paraOffset,
-          size: 1,
-          elements: 1,
-          line: pl.lineNum,
-        });
+        lastColonLabel = lblName;
+        // `label: DB ...` is a variable: let the data directive register it with its real size.
+        const nextIsDataDir =
+          tokens[cursor + 2]?.kind === 'ident' && tokens[cursor + 2].upper in DATA_DIRECTIVE_SIZE;
+        if (!nextIsDataDir) {
+          registerSymbol({
+            name: lblName,
+            kind: 'label',
+            offset: activeSeg.currentOffset,
+            segmentName: activeSeg.name,
+            segmentPara: symbolsMap.get(activeSeg.name)?.segmentPara ?? activeSeg.paraOffset,
+            size: 1,
+            elements: 1,
+            line: pl.lineNum,
+          });
+        }
         cursor += 2;
       }
 
@@ -771,7 +789,8 @@ export function assemble(source: string): AssemblerResult {
       ) {
         const lblName = tokens[cursor].upper;
         const typeTok = tokens[cursor + 2].upper;
-        const sz: 1 | 2 | 4 = typeTok === 'BYTE' ? 1 : typeTok === 'DWORD' ? 4 : 2;
+        const sz: 1 | 2 | 4 | 8 | 10 =
+          typeTok === 'BYTE' ? 1 : typeTok === 'DWORD' ? 4 : typeTok === 'QWORD' ? 8 : typeTok === 'TBYTE' ? 10 : 2;
         registerSymbol({
           name: lblName,
           kind: typeTok === 'NEAR' || typeTok === 'FAR' ? 'label' : 'var',
@@ -804,6 +823,9 @@ export function assemble(source: string): AssemblerResult {
         dataVarName = dataDirTok.upper;
         cursor++;
         dataDirTok = tokens[cursor];
+      } else if (dataDirTok.kind === 'ident' && dataDirTok.upper in DATA_DIRECTIVE_SIZE) {
+        // `label: DB ...` - the colon label (left unregistered above) names this variable.
+        dataVarName = lastColonLabel;
       }
 
       if (dataDirTok.kind === 'ident' && dataDirTok.upper in DATA_DIRECTIVE_SIZE) {

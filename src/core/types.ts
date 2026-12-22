@@ -76,7 +76,7 @@ export interface SymbolEntry {
   segmentName: string;
   offset: number;
   physAddr: number;
-  size: 1 | 2 | 4;
+  size: 1 | 2 | 4 | 8 | 10;
   elements: number;
   kind: 'var' | 'label' | 'proc' | 'equ' | 'segment';
   value?: number;

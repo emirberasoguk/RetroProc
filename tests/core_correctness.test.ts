@@ -245,4 +245,53 @@ ret
     expect(run([0xf6, 0xfb], (c) => { c.regs.ax = (-127 & 0xffff); c.regs.bx = 1; }).regs.ax).toBe(0x0081);
     expect(run([0xf6, 0xfb], (c) => { c.regs.ax = (-128 & 0xffff); c.regs.bx = 1; }).regs.ax).toBe(0xff80);
   });
+
+  it('handles colon data labels, DQ/DT, and COM/BIN defaults (main 17bb9bb parity)', () => {
+    const src = `#MAKE_COM#
+mov ax, x
+hlt
+arr: db 1, 2, 3
+x dw 51827
+q_v dq 0123456789ABCDEFh
+t_v dt 1234h
+K EQU 42
+`;
+    const res = assemble(src);
+    expect(res.errors).toEqual([]);
+    expect(res.ok).toBe(true);
+    expect(res.format).toBe('com');
+    expect(res.loadOffset).toBe(0x0100);
+
+    const find = (n: string) => res.symbols.find((s) => s.name === n)!;
+
+    const arr = find('ARR');
+    expect(arr.kind).toBe('var');
+    expect(arr.size).toBe(1);
+    expect(arr.elements).toBe(3);
+
+    const x = find('X');
+    expect(x.offset).toBeGreaterThanOrEqual(0x0100);
+    // MOV AX, [x] encodes as A1 lo hi; verify the displacement matches x.offset.
+    expect(res.binary[0]).toBe(0xa1);
+    expect(res.binary[1] | (res.binary[2] << 8)).toBe(x.offset);
+
+    const t = find('T_V');
+    expect(t.size).toBe(10);
+    expect(t.elements).toBe(1);
+    const tIdx = t.offset - 0x0100;
+    expect(Array.from(res.binary.slice(tIdx, tIdx + 10))).toEqual([0x34, 0x12, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+    expect(find('Q_V').size).toBe(8);
+    expect(find('K').kind).toBe('equ');
+    expect(find('K').value).toBe(42);
+
+    // Plain source without #MAKE_COM# or ORG defaults to BIN at offset 0 (matching real emu8086.exe).
+    const bin = assemble('mov ax, x\nhlt\nx dw 5\n');
+    expect(bin.ok).toBe(true);
+    expect(bin.format).toBe('bin');
+    expect(bin.loadOffset).toBe(0x0000);
+    const bx = bin.symbols.find((s) => s.name === 'X')!;
+    expect(bx.offset).toBe(4);
+    expect(Array.from(bin.binary.slice(0, 3))).toEqual([0xa1, 0x04, 0x00]);
+  });
 });

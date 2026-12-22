@@ -547,7 +547,7 @@ export const AuxPanels: React.FC<AuxPanelsProps> = ({
                                 onBlur={() => {
                                   const parts = editingVar.draft.split(',');
                                   parts.forEach((p, idx) => {
-                                    const parsed = parseSingleScalar(p, sym.size);
+                                    const parsed = parseSingleScalar(p, (sym.size > 4 ? 4 : sym.size) as 1 | 2 | 4);
                                     if (parsed === null) return;
                                     const off = (sym.offset + idx * sym.size) & 0xffff;
                                     if (sym.size === 1) cpu.writeByte(sym.segment, off, parsed);
