@@ -8,7 +8,6 @@ import {
   Printer,
   Thermometer as ThermometerIcon,
   TrafficCone,
-  X,
 } from 'lucide-react';
 import type { VirtualDeviceId } from '../core/types';
 import { DEVICE_METADATA, type DeviceManager } from './deviceModels';
@@ -109,42 +108,39 @@ export const DeviceWindow: React.FC<DeviceWindowProps> = ({
 
   return (
     <section
-      style={floating ? { position: 'fixed', left: pos.x, top: pos.y, zIndex: 50 } : undefined}
-      className={`rounded-xl bg-[#161a24] border border-[#2b3344] shadow-xl overflow-hidden flex flex-col w-full max-w-[340px] ${className}`}
+      style={{
+        ...(floating ? { position: 'fixed', left: pos.x, top: pos.y, zIndex: 50 } : {}),
+        backgroundColor: 'var(--bg-panel)',
+        color: 'var(--text-main)',
+      }}
+      className={`win32-raised shadow-xl overflow-hidden flex flex-col w-full max-w-[340px] ${className}`}
       aria-label={meta.title}
     >
-      {/* Window Title Bar */}
+      {/* Classic Win32 Title Bar */}
       <header
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className={`flex items-center justify-between gap-2 px-3 py-2 bg-[#1c212e] border-b border-[#2b3344] ${
-          floating ? 'cursor-grab active:cursor-grabbing' : ''
+        className={`win32-titlebar flex items-center justify-between gap-2 px-1.5 py-[3px] ${
+          floating ? 'cursor-move' : ''
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <Icon className="w-4 h-4 text-sky-400 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-100 truncate">{meta.title}</div>
-            <div className="text-[10px] font-mono text-slate-400 truncate">{meta.portsLabel}</div>
-          </div>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Icon className="w-3.5 h-3.5 text-white shrink-0" />
+          <span className="text-[11px] font-bold truncate">{meta.title}</span>
+          <span className="text-[10px] font-mono opacity-80 truncate">{meta.portsLabel}</span>
         </div>
 
         {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={`Close ${meta.title}`}
-            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-[#2a3245] transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
+          <button type="button" onClick={onClose} aria-label={`Close ${meta.title}`} className="win32-winbtn shrink-0">
+            ×
           </button>
         )}
       </header>
 
       {/* Device Body */}
-      <div className="p-3">{renderBody()}</div>
+      <div className="p-2">{renderBody()}</div>
     </section>
   );
 };
