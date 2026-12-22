@@ -8,6 +8,8 @@
 
 Standalone React 19 + Vite 6 + TypeScript web IDE, virtual hardware devices, and Node CLI (`src/cli/index.ts`) compatible bit-for-bit with `emu8086 v4.08`. Requires only Node.js (no Rust or GTK needed).
 
+**Try it in your browser: <https://emirberasoguk.github.io/RetroProc/>** — no install needed. A push to this branch rebuilds and redeploys it through [the Pages workflow](.github/workflows/pages.yml).
+
 ### Branches
 
 | Branch | UI / Stack | Contents |
@@ -57,6 +59,8 @@ npm run cli -- <file.asm>
 ## Türkçe
 
 Bit-for-bit `emu8086 v4.08` uyumlu 8086 assembler, disassembler, CPU emülatörü, sanal donanım aygıtları ve Node CLI'dan oluşan bağımsız React 19 + Vite 6 + TypeScript web IDE sürümü. Yalnızca Node.js gerektirir; Rust veya GTK kurulumu gerekmez.
+
+**Tarayıcıda deneyin: <https://emirberasoguk.github.io/RetroProc/>** — kurulum gerektirmez. Bu dala yapılan her push, [Pages workflow'u](.github/workflows/pages.yml) üzerinden yeniden derleyip yayınlar.
 
 ### Dallar
 
