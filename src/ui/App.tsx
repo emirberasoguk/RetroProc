@@ -60,6 +60,7 @@ import {
   type ActiveModalKind,
 } from './ToolsModals';
 import { WelcomeModal, Tutorial } from './Tour';
+import { FloatingWindow, DraggablePane } from './FloatingWindow';
 import {
   checkRustHealth,
   verifyAssembleWithRust,
@@ -67,7 +68,6 @@ import {
   type RustHealthStatus,
 } from './rustBackend';
 
-type ViewMode = 'editor' | 'emulator' | 'split';
 type ThemeMode = 'classic' | 'studio';
 type EditorMenu = null | 'file' | 'edit' | 'view' | 'run' | 'tools' | 'help';
 type EmuMenu = null | 'file' | 'math' | 'debug' | 'view' | 'external' | 'devices' | 'vdrive' | 'help';
@@ -130,7 +130,6 @@ export const App: React.FC = () => {
 
   // Default to authentic Classic Win32 emu8086 v4.08 theme & Emulator-ready workspace
   const [theme, setTheme] = useState<ThemeMode>('classic');
-  const [viewMode, setViewMode] = useState<ViewMode>('emulator');
   const [fileName, setFileName] = useState<string>('hello_world.asm');
   const [code, setCode] = useState<string>(ASM_EXAMPLES[0].code);
   const [compileResult, setCompileResult] = useState<AssemblerResult | null>(null);
@@ -139,13 +138,21 @@ export const App: React.FC = () => {
   const [isRunning, setIsRunning] = useState(false);
   const [stepDelayMs, setStepDelayMs] = useState(0);
 
-  // Emulator sub-window visibility (exact emu8086 toolbar toggles)
+  // Floating Win95 windows on the desktop (frmMain, frmEmulation and the inspectors)
   const [showScreen, setShowScreen] = useState(true);
   const [showSource, setShowSource] = useState(true);
   const [showFlags, setShowFlags] = useState(true);
   const [showAux, setShowAux] = useState(false);
   const [auxTab, setAuxTab] = useState<AuxTab>('memory');
+  const [winEditor, setWinEditor] = useState(true);
+  const [winEmulator, setWinEmulator] = useState(true);
+  const [zorder, setZorder] = useState<string[]>(['emulator', 'editor']);
   const [floatingDevices, setFloatingDevices] = useState(true);
+
+  const focusWin = useCallback((id: string) => {
+    setZorder((z) => (z[z.length - 1] === id ? z : [...z.filter((x) => x !== id), id]));
+  }, []);
+  const zIndexOf = (id: string) => 20 + Math.max(0, zorder.indexOf(id));
 
   // Editor preferences & bookmarks
   const [showLineNumbers, setShowLineNumbers] = useState(true);
@@ -296,9 +303,8 @@ export const App: React.FC = () => {
       }
       cpu.loadProgram(res);
       setLoadedProgram(res);
-      if (viewMode === 'editor') {
-        setViewMode('emulator');
-      }
+      setWinEmulator(true);
+      focusWin('emulator');
       setShowScreen(true);
       if (overrideName) setFileName(overrideName);
       setStatusMessage(
@@ -307,7 +313,7 @@ export const App: React.FC = () => {
       bumpCpu();
       runRustAssembleCheck(src, res);
     },
-    [code, cpu, deviceManager, viewMode, bumpCpu, runRustAssembleCheck],
+    [code, cpu, deviceManager, focusWin, bumpCpu, runRustAssembleCheck],
   );
 
   const handleReload = useCallback(() => {
@@ -617,7 +623,8 @@ export const App: React.FC = () => {
     setFileName(`untitled_${tpl.id}.asm`);
     setCompileResult(null);
     setLoadedProgram(null);
-    setViewMode('editor');
+    setWinEditor(true);
+    focusWin('editor');
     setStatusMessage(`Created new file from ${tpl.name}.`);
   };
 
@@ -681,56 +688,11 @@ export const App: React.FC = () => {
   // ============================================================================
   // Reusable Classic Win32 `frmMain` (Code Editor Window)
   // ============================================================================
-  const renderFrmMain = (isSplit: boolean) => (
-    <section
-      className={`win32-raised flex flex-col min-h-0 overflow-hidden ${
-        isSplit ? 'w-[36%] min-w-[340px] max-w-[520px]' : 'flex-1 w-full'
-      }`}
+  const renderFrmMain = () => (
+    <div
+      className="flex flex-col h-full w-full min-h-0 overflow-hidden"
       style={{ backgroundColor: 'var(--bg-panel)', color: 'var(--text-main)' }}
     >
-      {/* Classic Win32 Titlebar: frmMain */}
-      <div className="win32-titlebar flex items-center justify-between px-1.5 py-[3px] shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Cpu className="w-3.5 h-3.5 text-yellow-200 shrink-0" />
-          <span className="truncate">
-            RetroProc - assembler and microprocessor emulator - {fileName}
-          </span>
-          <span
-            className="shrink-0 px-1 leading-tight text-[10px]"
-            style={{ backgroundColor: 'var(--bg-face)', color: 'var(--text-main)', border: '1px solid var(--border-main)' }}
-            title={engineTag}
-          >
-            web
-          </span>
-        </div>
-        <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            className="win32-winbtn"
-            title="Minimize to Emulator"
-            onClick={() => setViewMode('emulator')}
-          >
-            _
-          </button>
-          <button
-            type="button"
-            className="win32-winbtn"
-            title={isSplit ? 'Maximize Editor' : 'Split View'}
-            onClick={() => setViewMode(isSplit ? 'editor' : 'split')}
-          >
-            □
-          </button>
-          <button
-            type="button"
-            className="win32-winbtn"
-            title="Switch to Emulator"
-            onClick={() => setViewMode('emulator')}
-          >
-            ×
-          </button>
-        </div>
-      </div>
-
       {/* Classic Win32 Editor Menu Bar: file | edit | bookmarks | assembler | emulator | math | ascii codes | help */}
       <div
         data-menubar
@@ -808,8 +770,8 @@ export const App: React.FC = () => {
                         onClick={() => { setShowLineNumbers((v) => !v); setOpenEditorMenu(null); }}
                       />
                       <MenuDivider />
-                      <MenuBtn label="Show emulator" onClick={() => { setViewMode('emulator'); setOpenEditorMenu(null); }} />
-                      <MenuBtn label="Split editor & emulator" onClick={() => { setViewMode('split'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Show emulator" onClick={() => { setWinEmulator(true); focusWin('emulator'); setOpenEditorMenu(null); }} />
+                      <MenuBtn label="Show editor & emulator" onClick={() => { setWinEditor(true); setWinEmulator(true); setOpenEditorMenu(null); }} />
                       <MenuDivider />
                       <MenuBtn label="Toggle bookmark on line 1" shortcut="Ctrl+F2" onClick={() => { toggleBookmark(1); setOpenEditorMenu(null); }} />
                       <MenuBtn
@@ -855,10 +817,6 @@ export const App: React.FC = () => {
             </div>
           ))}
         </div>
-
-        {!isSplit && (
-          <ViewModeSwitcher viewMode={viewMode} setViewMode={setViewMode} />
-        )}
       </div>
 
       {/* Classic Win32 Editor Toolbar (Icon Top + Lowercase Caption Underneath) */}
@@ -911,56 +869,17 @@ export const App: React.FC = () => {
           theme={theme}
         />
       </div>
-    </section>
+    </div>
   );
 
   // ============================================================================
   // Reusable Classic Win32 `frmEmulation` (3-Column Emulator Window)
   // ============================================================================
-  const renderFrmEmulation = (isSplit: boolean) => (
-    <section
-      className="win32-raised flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden"
+  const renderFrmEmulation = () => (
+    <div
+      className="flex flex-col h-full w-full min-w-0 min-h-0 overflow-hidden"
       style={{ backgroundColor: 'var(--bg-panel)', color: 'var(--text-main)' }}
     >
-      {/* Classic Win32 Titlebar: emulator: 0700:0100 - [emu8086 v4.08 Native Rust] */}
-      <div className="win32-titlebar flex items-center justify-between px-1.5 py-[3px] shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Bug className="w-3.5 h-3.5 text-yellow-200 shrink-0" />
-          <span className="truncate">
-            emulator: {hex4(cpu.regs.cs)}:{hex4(cpu.regs.ip)} - [RetroProc {rustHealth.online ? 'Native Rust' : 'Web'}]
-          </span>
-        </div>
-        <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            className="win32-winbtn"
-            title="Switch to Editor"
-            onClick={() => setViewMode('editor')}
-          >
-            _
-          </button>
-          <button
-            type="button"
-            className="win32-winbtn"
-            title={isSplit ? 'Maximize Emulator' : 'Split View'}
-            onClick={() => setViewMode(isSplit ? 'emulator' : 'split')}
-          >
-            □
-          </button>
-          <button
-            type="button"
-            className="win32-winbtn"
-            title="Close Emulator and return to Editor"
-            onClick={() => {
-              setIsRunning(false);
-              setViewMode('editor');
-            }}
-          >
-            ×
-          </button>
-        </div>
-      </div>
-
       {/* Classic Win32 Emulator Menu Bar: file | math | debug | view | external | virtual devices | virtual drive | help */}
       <div
         data-menubar
@@ -1004,8 +923,8 @@ export const App: React.FC = () => {
                       <MenuBtn label="examples..." onClick={() => { setActiveModal('examples'); setOpenEmuMenu(null); }} />
                       <MenuBtn label="reset emulator and ram" onClick={() => { handleResetCpu(); setOpenEmuMenu(null); }} />
                       <MenuDivider />
-                      <MenuBtn label="open editor (frmMain)" onClick={() => { setViewMode('editor'); setOpenEmuMenu(null); }} />
-                      <MenuBtn label="close the emulator" onClick={() => { setIsRunning(false); setViewMode('editor'); setOpenEmuMenu(null); }} />
+                      <MenuBtn label="open editor (frmMain)" onClick={() => { setWinEditor(true); focusWin('editor'); setOpenEmuMenu(null); }} />
+                      <MenuBtn label="close the emulator" onClick={() => { setIsRunning(false); setWinEmulator(false); setOpenEmuMenu(null); }} />
                     </>
                   )}
                   {m.id === 'math' && (
@@ -1126,8 +1045,6 @@ export const App: React.FC = () => {
             </div>
           ))}
         </div>
-
-        <ViewModeSwitcher viewMode={viewMode} setViewMode={setViewMode} />
       </div>
 
       {/* Exact Original `frmEmulation` Toolbar:
@@ -1281,67 +1198,8 @@ export const App: React.FC = () => {
           />
         </div>
 
-        {/* Column 3 (Right, flex-1): Original Source Code + Original Screen + Aux Inspector */}
-        <div className="flex-1 min-w-[260px] min-h-0 flex flex-col gap-1.5 overflow-y-auto">
-          {showSource && (
-            <div className="flex-1 min-h-[150px] overflow-hidden">
-              <OriginalSourcePanel
-                cpu={cpu}
-                program={loadedProgram}
-                sourceCode={code}
-                version={cpuVersion}
-                onToggleBreakpoint={handleToggleBreakpoint}
-                theme={theme}
-              />
-            </div>
-          )}
-
-          {showScreen && (
-            <div className="shrink-0">
-              <ScreenPanel
-                cpu={cpu}
-                version={cpuVersion}
-                onKeySent={handleScreenKeySent}
-                onCpuMutate={bumpCpu}
-                onClose={() => setShowScreen(false)}
-                compact
-                theme={theme}
-              />
-            </div>
-          )}
-
-          {showAux && (
-            <div className="flex-1 min-h-[190px] overflow-hidden">
-              <AuxPanels
-                cpu={cpu}
-                program={loadedProgram}
-                version={cpuVersion}
-                onCpuMutate={bumpCpu}
-                onDownloadBinary={handleDownloadBinary}
-                activeTab={auxTab}
-                onTabChange={setAuxTab}
-                onClose={() => setShowAux(false)}
-                theme={theme}
-              />
-            </div>
-          )}
-
-          {!floatingDevices && activeDevices.length > 0 && (
-            <div className="space-y-1.5 shrink-0">
-              {activeDevices.map((id) => (
-                <DeviceWindow
-                  key={id}
-                  deviceId={id}
-                  manager={deviceManager}
-                  onClose={() => deviceManager.deactivate(id)}
-                  floating={false}
-                />
-              ))}
-            </div>
-          )}
-        </div>
       </div>
-    </section>
+    </div>
   );
 
   return (
@@ -1362,10 +1220,101 @@ export const App: React.FC = () => {
         className="hidden"
       />
 
-      {/* Main Workspace (frmMain, frmEmulation, or both side-by-side in split mode) */}
-      <main className="flex-1 min-h-0 flex gap-1.5 p-1 overflow-hidden">
-        {(viewMode === 'editor' || viewMode === 'split') && renderFrmMain(viewMode === 'split')}
-        {(viewMode === 'emulator' || viewMode === 'split') && renderFrmEmulation(viewMode === 'split')}
+      {/* ==================================================================== */}
+      {/* WINDOWED WIN95 DESKTOP (draggable frmMain, frmEmulation, inspectors)  */}
+      {/* ==================================================================== */}
+      <main className="flex-1 min-h-0 relative overflow-hidden" style={{ backgroundColor: 'var(--bg-app)' }}>
+        {winEditor && (
+          <FloatingWindow
+            title={`RetroProc - assembler and microprocessor emulator - ${fileName}`}
+            icon={<Cpu className="w-3.5 h-3.5 text-yellow-200" />}
+            z={zIndexOf('editor')}
+            focused={zorder[zorder.length - 1] === 'editor'}
+            onFocus={() => focusWin('editor')}
+            onClose={() => setWinEditor(false)}
+            defaultPos={{ x: 6, y: 6 }}
+            width={558}
+            height={Math.max(300, window.innerHeight - 320)}
+            scroll={false}
+          >
+            {renderFrmMain()}
+          </FloatingWindow>
+        )}
+
+        {winEmulator && (
+          <FloatingWindow
+            title={`emulator: ${hex4(cpu.regs.cs)}:${hex4(cpu.regs.ip)} - [RetroProc ${rustHealth.online ? 'Native Rust' : 'Web'}]`}
+            icon={<Bug className="w-3.5 h-3.5 text-yellow-200" />}
+            z={zIndexOf('emulator')}
+            focused={zorder[zorder.length - 1] === 'emulator'}
+            onFocus={() => focusWin('emulator')}
+            onClose={() => {
+              setIsRunning(false);
+              setWinEmulator(false);
+            }}
+            defaultPos={{ x: 570, y: 6 }}
+            width={640}
+            height={Math.max(300, window.innerHeight - 320)}
+            scroll={false}
+          >
+            {renderFrmEmulation()}
+          </FloatingWindow>
+        )}
+
+        {showSource && (
+          <FloatingWindow
+            title="original source code"
+            z={zIndexOf('source')}
+            focused={zorder[zorder.length - 1] === 'source'}
+            onFocus={() => focusWin('source')}
+            onClose={() => setShowSource(false)}
+            defaultPos={{ x: 8, y: window.innerHeight - 300 }}
+            width={320}
+            height={236}
+            scroll={false}
+          >
+            <div className="h-full p-1">
+              <OriginalSourcePanel
+                cpu={cpu}
+                program={loadedProgram}
+                sourceCode={code}
+                version={cpuVersion}
+                onToggleBreakpoint={handleToggleBreakpoint}
+                theme={theme}
+              />
+            </div>
+          </FloatingWindow>
+        )}
+
+        {showScreen && (
+          <DraggablePane z={zIndexOf('screen')} onFocus={() => focusWin('screen')} defaultPos={{ x: 918, y: window.innerHeight - 320 }} width={352}>
+            <ScreenPanel
+              cpu={cpu}
+              version={cpuVersion}
+              onKeySent={handleScreenKeySent}
+              onCpuMutate={bumpCpu}
+              onClose={() => setShowScreen(false)}
+              compact
+              theme={theme}
+            />
+          </DraggablePane>
+        )}
+
+        {showAux && (
+          <DraggablePane z={zIndexOf('aux')} onFocus={() => focusWin('aux')} defaultPos={{ x: 348, y: window.innerHeight - 300 }} width={470}>
+            <AuxPanels
+              cpu={cpu}
+              program={loadedProgram}
+              version={cpuVersion}
+              onCpuMutate={bumpCpu}
+              onDownloadBinary={handleDownloadBinary}
+              activeTab={auxTab}
+              onTabChange={setAuxTab}
+              onClose={() => setShowAux(false)}
+              theme={theme}
+            />
+          </DraggablePane>
+        )}
       </main>
 
       {/* ==================================================================== */}
@@ -1431,6 +1380,53 @@ export const App: React.FC = () => {
           {rustHealth.online ? `● Rust ${rustHealth.latencyMs ?? 1}ms` : '○ JS Engine'}
         </button>
       </footer>
+
+      {/* ==================================================================== */}
+      {/* WINDOWS: SWITCHER BAR (open/focus each window, like the desktop app)  */}
+      {/* ==================================================================== */}
+      <div
+        className="flex items-center gap-1 px-1.5 py-[3px] border-t shrink-0 overflow-x-auto"
+        style={{ backgroundColor: 'var(--bg-face)', borderColor: 'var(--border-light)' }}
+      >
+        <span className="text-[10.5px] font-bold px-1 shrink-0">Windows:</span>
+        {(
+          [
+            { label: 'main', open: winEditor, on: () => { setWinEditor((v) => !v); focusWin('editor'); } },
+            { label: 'emulator', open: winEmulator, on: () => { setWinEmulator((v) => !v); focusWin('emulator'); } },
+            { label: 'screen', open: showScreen, on: () => { setShowScreen((v) => !v); focusWin('screen'); } },
+            { label: 'source', open: showSource, on: () => { setShowSource((v) => !v); focusWin('source'); } },
+            { label: 'flags', open: showFlags, on: () => setShowFlags((v) => !v) },
+            { label: 'vars', open: showAux && auxTab === 'vars', on: () => { setAuxTab('vars'); setShowAux(true); focusWin('aux'); } },
+            { label: 'stack', open: showAux && auxTab === 'stack', on: () => { setAuxTab('stack'); setShowAux(true); focusWin('aux'); } },
+            { label: 'memory', open: showAux && auxTab === 'memory', on: () => { setAuxTab('memory'); setShowAux(true); focusWin('aux'); } },
+            { label: 'debug', open: showAux && auxTab === 'cli', on: () => { setAuxTab('cli'); setShowAux(true); focusWin('aux'); } },
+            { label: 'ascii', open: activeModal === 'ascii', on: () => setActiveModal('ascii') },
+          ] as const
+        ).map((w) => (
+          <button
+            key={w.label}
+            type="button"
+            onClick={w.on}
+            className={`win32-btn px-2 py-[1px] text-[10.5px] shrink-0 ${w.open ? 'win32-btn-active font-bold' : ''}`}
+          >
+            {w.label}
+          </button>
+        ))}
+        {activeDevices.length > 0 && (
+          <span className="shrink-0 w-px h-4 mx-0.5" style={{ backgroundColor: 'var(--border-main)' }} />
+        )}
+        {activeDevices.map((id) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => deviceManager.deactivate(id)}
+            title="Active device — click to close its window"
+            className="win32-btn win32-btn-active font-bold px-2 py-[1px] text-[10.5px] shrink-0"
+          >
+            {DEVICE_METADATA[id]?.title ?? id}
+          </button>
+        ))}
+      </div>
 
       {/* ==================================================================== */}
       {/* FLOATING VIRTUAL HARDWARE DEVICE WINDOWS                             */}
@@ -1510,7 +1506,15 @@ export const App: React.FC = () => {
           step={tourStep}
           onStep={setTourStep}
           onEnd={() => setTourStep(null)}
-          onSetView={setViewMode}
+          onSetView={(v) => {
+            if (v === 'emulator') {
+              setWinEmulator(true);
+              focusWin('emulator');
+            } else {
+              setWinEditor(true);
+              focusWin('editor');
+            }
+          }}
           onLoadCode={(c) => setCode(c)}
         />
       )}
@@ -1521,30 +1525,6 @@ export const App: React.FC = () => {
 // ============================================================================
 // Helper Subcomponents
 // ============================================================================
-
-const ViewModeSwitcher: React.FC<{
-  viewMode: ViewMode;
-  setViewMode: (m: ViewMode) => void;
-}> = ({ viewMode, setViewMode }) => (
-  <div className="flex items-center gap-0.5 pr-0.5">
-    {([
-      { id: 'editor', label: 'editor' },
-      { id: 'emulator', label: 'emulator' },
-      { id: 'split', label: 'split' },
-    ] as const).map(({ id, label }) => (
-      <button
-        key={id}
-        type="button"
-        onClick={() => setViewMode(id)}
-        className={`win32-btn px-2 py-[1px] text-[10px] ${
-          viewMode === id ? 'win32-btn-active font-bold' : ''
-        }`}
-      >
-        {label}
-      </button>
-    ))}
-  </div>
-);
 
 const Win32ToolBtn: React.FC<{
   icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
