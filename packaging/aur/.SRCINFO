@@ -1,0 +1,16 @@
+pkgbase = retroproc
+	pkgdesc = Win95-style 8086 assembler, emulator and IDE, compatible with emu8086 v4.08 (native GTK3/Cairo GUI + LSP + DAP)
+	pkgver = 0.5.0
+	pkgrel = 1
+	url = https://github.com/emirberasoguk/retroproc
+	arch = x86_64
+	arch = aarch64
+	license = AGPL-3.0-only
+	makedepends = cargo
+	depends = gtk3
+	depends = cairo
+	depends = glib2
+	source = retroproc-0.5.0.tar.gz::https://github.com/emirberasoguk/retroproc/archive/refs/tags/v0.5.0.tar.gz
+	sha256sums = a9fedc6615fde9c472edaaafa4726530d62cf1c5e3de46a58a20d19e553b07d6
+
+pkgname = retroproc

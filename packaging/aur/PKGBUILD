@@ -1,0 +1,41 @@
+# Maintainer: Emir Bera Soğuk <190600292+emirberasoguk@users.noreply.github.com>
+
+# AUR package: builds the released source tarball from a tag. For the
+# in-repo "git clone + makepkg" path, see packaging/native/PKGBUILD;
+# for an always-latest build, publish a separate retroproc-git.
+
+pkgname=retroproc
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="Win95-style 8086 assembler, emulator and IDE, compatible with emu8086 v4.08 (native GTK3/Cairo GUI + LSP + DAP)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/emirberasoguk/retroproc"
+license=('AGPL-3.0-only')
+depends=('gtk3' 'cairo' 'glib2')
+makedepends=('cargo')
+# GitHub names the archive directory after the repo (RetroProc), not pkgname.
+_archive="RetroProc-$pkgver"
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('a9fedc6615fde9c472edaaafa4726530d62cf1c5e3de46a58a20d19e553b07d6')
+
+prepare() {
+  cd "$_archive"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_archive"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p retroproc -p retroproc-lsp -p retroproc-dap
+}
+
+package() {
+  cd "$_archive"
+  install -Dm755 target/release/retroproc "$pkgdir/usr/bin/retroproc"
+  install -Dm755 target/release/retroproc-lsp "$pkgdir/usr/bin/retroproc-lsp"
+  install -Dm755 target/release/retroproc-dap "$pkgdir/usr/bin/retroproc-dap"
+  install -Dm644 packaging/native/retroproc.desktop "$pkgdir/usr/share/applications/retroproc.desktop"
+  install -Dm644 packaging/native/retroproc.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/retroproc.svg"
+}
