@@ -106,7 +106,7 @@ impl EmulationWindow {
         let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
         add_class(tb, "win95-toolbar");
         let (btn_back, _) = emu_icon_button("Step Back", 0);
-        let (btn_step, _) = emu_icon_button("Step", 1);
+        let (btn_step, _) = emu_icon_button("Step Forward", 1);
         let (btn_run, btn_run_lbl) = emu_icon_button("Run", 2);
         let (btn_reset, _) = emu_icon_button("Reset", 3);
         gtk_widget_set_tooltip_text(btn_back, cstr("Step backward one instruction").as_ptr());
@@ -564,7 +564,7 @@ impl EmulationWindow {
                 "Emulation",
                 vec![
                     ("Run / Stop", 23usize),
-                    ("Step (Next)", 20),
+                    ("Step Forward (Next)", 20),
                     ("Step Over (Call/Int)", 21),
                     ("Step Out (Shift+F8)", 26),
                     ("Step Back (Previous)", 22),

@@ -76,7 +76,7 @@ Physical Address = (Segment * 16) + Offset  (e.g. 0700:0100 -> 07100h)
 ## Quick Workflow in RetroProc
   1. Write code or click New to pick COM / EXE / BIN / BOOT template.
   2. Click Emulate (or Compile) to assemble and open the emulator.
-  3. Use Step, Step Back, Run, or click a line to toggle a red breakpoint.",
+  3. Use Step Back, Step Forward, Run, or click a line to toggle a red breakpoint.",
         example: Some("org 100h\n\nmov ax, 1234h\nmov bx, 0056h\nadd ax, bx\n\nmov ah, 4Ch\nint 21h\n"),
     },
     HelpTopic {

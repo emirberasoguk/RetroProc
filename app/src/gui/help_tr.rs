@@ -37,7 +37,7 @@ Fiziksel Adres = (Bölüm * 16) + Ofset  (örn. 0700:0100 -> 07100h)
 ## RetroProc'ta Hızlı Çalışma Akışı
   1. Kodu yazın veya Yeni'ye tıklayıp COM / EXE / BIN / BOOT şablonunu seçin.
   2. Derlemek ve emülatörü açmak için Öykün'e (veya Derle'ye) tıklayın.
-  3. Adım, Geri Adım, Çalıştır'ı kullanın ya da kırmızı kesme noktası için bir satıra tıklayın.",
+  3. Geri Adım, İleri Adım, Çalıştır'ı kullanın ya da kırmızı kesme noktası için bir satıra tıklayın.",
         example: None,
     },
     HelpTr {

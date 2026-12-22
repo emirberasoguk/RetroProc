@@ -232,7 +232,7 @@ pub static TABLE: &[(&str, &str)] = &[
     // ---- Emulator window ----
     ("8086 microprocessor emulator", "8086 mikroişlemci emülatörü"),
     ("Step Back", "Geri Adım"),
-    ("Step", "Adım"),
+    ("Step Forward", "İleri Adım"),
     ("Reset", "Sıfırla"),
     ("Step backward one instruction", "Bir komut geri git"),
     ("Execute one instruction (single step)", "Bir komut çalıştır (tek adım)"),
@@ -272,7 +272,7 @@ pub static TABLE: &[(&str, &str)] = &[
     ("Close Emulator", "Emülatörü Kapat"),
     ("Emulation", "Öykünme"),
     ("Run / Stop", "Çalıştır / Durdur"),
-    ("Step (Next)", "Adım (Sonraki)"),
+    ("Step Forward (Next)", "İleri Adım (Sonraki)"),
     ("Step Over (Call/Int)", "Adım Atla (Call/Int)"),
     ("Step Back (Previous)", "Geri Adım (Önceki)"),
     ("Reset Program", "Programı Sıfırla"),
