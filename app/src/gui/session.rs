@@ -196,6 +196,8 @@ pub unsafe fn restore_on_startup() {
             load_active_tab_into_view(app);
             lsp_notify_open(app);
         });
+    } else {
+        with_app_mut(|app| crate::gui::frm_main::run_live_editor_check_app(app));
     }
     crate::gui::ext::load_layout();
     g_idle_add(on_recovery_prompt, std::ptr::null_mut());

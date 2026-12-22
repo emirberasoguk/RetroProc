@@ -1,6 +1,12 @@
 //! English -> Turkish strings for settings, appearance and editing. See `i18n/tr.rs` for the rules.
 
 pub static TABLE: &[(&str, &str)] = &[
+    // ---- Submenus ----
+    ("Lines", "Satırlar"),
+    ("Selection", "Seçim"),
+    ("Tabs", "Sekmeler"),
+    ("Folding", "Katlama"),
+    ("Zoom", "Yakınlaştırma"),
     // ---- Commands ----
     ("Comment Block", "Bloğu Yoruma Çevir"),
     ("Expand Selection", "Seçimi Genişlet"),

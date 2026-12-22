@@ -4,6 +4,7 @@
 use crate::assembler::assemble;
 use crate::cpu::breakpoints::{code_lines, nearest_code_line, BreakpointRule, Goal, Stop};
 use crate::cpu::Cpu8086;
+use crate::gui::device_hint::DeviceHint;
 use crate::gui::debug_list::{Bp, Breakpoints, LineMap, Program, ADDRESSES};
 use crate::gui::ext::{enabled, Cmd, Toggle};
 use crate::gui::gtk_ffi::*;
@@ -22,6 +23,7 @@ pub const COMMANDS: &[Cmd] = &[
     Cmd { id: "debug.restart", title: "Restart Program", keys: "ctrl+shift+f5", menu: "Run" },
     Cmd { id: "debug.stepOver", title: "Step Over", keys: "f10", menu: "Run" },
     Cmd { id: "debug.stepInto", title: "Step Into", keys: "f8", menu: "Run" },
+    Cmd { id: "debug.stepBack", title: "Step Back", keys: "", menu: "Run" },
     Cmd { id: "debug.stepOut", title: "Step Out", keys: "shift+f8", menu: "Run" },
     Cmd { id: "debug.toggleBreakpoint", title: "Toggle Breakpoint", keys: "f9", menu: "Run" },
     Cmd { id: "debug.editBreakpoint", title: "Conditional Breakpoint...", keys: "shift+f9", menu: "Run" },
@@ -119,9 +121,14 @@ pub struct State {
     reopen: Option<Vec<String>>,
     /// The log window was opened for this program.
     log_shown: bool,
+    device_hint: Option<DeviceHint>,
 }
 
 impl State {
+    pub fn device_hint(&mut self) -> Option<&mut DeviceHint> {
+        self.device_hint.as_mut()
+    }
+
     pub fn windows(&self) -> Vec<&Win95Window> {
         self.ui.iter().flat_map(|u| [&u.panel, &u.edit]).collect()
     }
@@ -176,6 +183,7 @@ unsafe fn left_label(text: &str) -> *mut GtkWidget {
 }
 
 pub unsafe fn init(app: &mut NativeGuiApp) {
+    app.debug_ext.device_hint = Some(DeviceHint::new(app.main_win.notice_box));
     let tv = app.main_win.editor_tv;
     let margin = gtk_drawing_area_new();
     gtk_widget_set_size_request(margin, MARGIN_W, -1);
@@ -361,6 +369,10 @@ pub unsafe fn tab_shown(app: &mut NativeGuiApp) {
 }
 
 pub unsafe fn cpu_refreshed(app: &mut NativeGuiApp) {
+    let zen = app.edit_ext.zen;
+    if let Some(h) = &mut app.debug_ext.device_hint {
+        h.refresh(&app.dev_wins, zen);
+    }
     let lines = app.cpu.take_breakpoint_log();
     if !lines.is_empty() {
         let aux = &mut app.aux;
@@ -394,6 +406,9 @@ pub unsafe fn program_loaded(app: &mut NativeGuiApp, opens_emulator: bool) {
     app.debug_ext.log_shown = false;
     app.emu_win.stop_note.clear();
     push(app);
+    if let Some(h) = &mut app.debug_ext.device_hint {
+        h.program_loaded(&app.last_source);
+    }
     if opens_emulator {
         if let Some(ids) = app.debug_ext.reopen.take().filter(|_| enabled(app, REOPEN)) {
             for w in emulator_windows(app).into_iter().filter(|w| ids.contains(&w.id)) {
@@ -406,6 +421,9 @@ pub unsafe fn program_loaded(app: &mut NativeGuiApp, opens_emulator: bool) {
 /// The last compilation failed, so the lines no longer say anything about the CPU.
 pub unsafe fn program_gone(app: &mut NativeGuiApp) {
     app.debug_ext.program = None;
+    if let Some(h) = &mut app.debug_ext.device_hint {
+        h.dismiss();
+    }
     push(app);
 }
 
@@ -1126,6 +1144,14 @@ pub unsafe fn run(id: &str) -> bool {
         }),
         "debug.stepOver" => step(Cpu8086::over_goal),
         "debug.stepInto" => step(|_| Goal::Step),
+        "debug.stepBack" => with_app_mut(|app| {
+            app.stop_running();
+            let done = app.debug_ext.program.is_some() && app.cpu.step_back();
+            app.refresh_all();
+            if !done {
+                set_label_text(app.main_win.status_lbl, "There is no step to take back");
+            }
+        }),
         "debug.stepOut" => step(Cpu8086::out_goal),
         "debug.toggleBreakpoint" => with_app_mut(|app| toggle_line(app, cursor_line(app))),
         "debug.editBreakpoint" => with_app_mut(|app| edit_line(app, cursor_line(app))),

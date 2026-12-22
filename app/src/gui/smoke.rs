@@ -193,7 +193,28 @@ fn steps(dir: &Path) -> Result<(), String> {
     check("F5 runs the open program", get(|a| a.cpu.has_ended()))?;
     type_at_end("nop\n");
     f5();
-    check("F5 compiles a changed program", get(|a| a.cpu.status == crate::types::CpuStatus::Ready))
+    check("F5 compiles a changed program", get(|a| a.cpu.status == crate::types::CpuStatus::Ready))?;
+
+    let module = |id: &str| unsafe {
+        ext::run(id);
+        flush_gtk_events();
+    };
+    command("tab.new");
+    with_app_mut(|a| unsafe { a.main_win.set_editor_source("org 100h\nmov ax, 5\nout 199, ax\nret\n", true) });
+    let hint = || {
+        let mut shown = false;
+        with_app_mut(|a| shown = a.debug_ext.device_hint().is_some_and(|h| unsafe { h.is_shown() }));
+        shown
+    };
+    let led = || get(|a| unsafe { a.dev_wins.is_device_visible(crate::devices::VirtualDeviceId::LedDisplay) });
+    command("build.compileAndEmulate");
+    check("a program that uses a port offers the device window", hint() && !led())?;
+    unsafe { super::device_hint::on_open(std::ptr::null_mut(), std::ptr::null_mut()) };
+    check("the offer opens the window and goes away", led() && !hint())?;
+    module("debug.stepInto");
+    check("a step runs one instruction", get(|a| a.cpu.regs.ax) == 5)?;
+    module("debug.stepBack");
+    check("step back takes it back", get(|a| a.cpu.regs.ip) == 0x100)
 }
 
 /// Handles everything GTK has to do right now and returns how long it took.

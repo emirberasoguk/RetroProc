@@ -82,7 +82,7 @@ pub static TABLE: &[(&str, &str)] = &[
     ("NoWrap", "Kaydırma yok"),
     ("LSP:Ready", "LSP:Hazır"),
     ("LSP:Local", "LSP:Yerel"),
-    ("Ln {}, Col {}  |  Zoom {}%  |  {}  |  {}", "Sat {}, Süt {}  |  Yakınlaştırma %{}  |  {}  |  {}"),
+    ("Ln {}, Col {}  |  {}  |  {}", "Sat {}, Süt {}  |  {}  |  {}"),
     ("Loaded example #{}", "Örnek #{} yüklendi"),
     ("Loaded example: {}", "Örnek yüklendi: {}"),
     ("Load Example Error", "Örnek Yükleme Hatası"),

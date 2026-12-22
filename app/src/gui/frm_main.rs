@@ -62,6 +62,53 @@ pub const EXAMPLES: [(&str, &str); 8] = [
     ),
 ];
 
+enum Action {
+    /// A command of `handle_main_cmd`.
+    Main(usize),
+    /// A command of a feature module.
+    Module(&'static str),
+    Examples,
+}
+
+type ToolButton = (&'static str, usize, Action, &'static str);
+
+/// Label, icon of `draw_toolbar_icon`, action and tooltip; a line is drawn between the groups.
+/// The best known icons have no label, so the window can still be made narrow.
+const TOOLBAR: &[&[ToolButton]] = &[
+    &[
+        ("", 1, Action::Main(1), "Open an existing .asm source file"),
+        ("", 2, Action::Main(2), "Save current source code to disk"),
+    ],
+    &[
+        ("", 60, Action::Main(60), "Undo (Ctrl+Z)"),
+        ("", 61, Action::Main(61), "Redo (Ctrl+Y)"),
+    ],
+    &[
+        ("Compile", 3, Action::Main(3), "Assemble source code without opening emulator"),
+        ("Emulate", 5, Action::Main(5), "Assemble and launch the 8086 emulator"),
+    ],
+    &[
+        ("Breakpoint", 84, Action::Module("debug.toggleBreakpoint"), "Stop the program at the line of the cursor (F9)"),
+    ],
+    &[
+        ("Problems", 85, Action::Module("nav.problems"), "List the errors and warnings (Ctrl+Shift+M)"),
+        ("History", 78, Action::Main(78), "Code History: replay how this code was written, with pastes marked (F4)"),
+    ],
+    &[
+        ("Examples", 86, Action::Examples, "Open an example program"),
+        ("Help", 11, Action::Main(11), "Lessons and 8086 reference (F1)"),
+    ],
+];
+
+unsafe fn connect_main_cmd(button: *mut GtkWidget, id: usize) {
+    connect_signal(
+        button,
+        "clicked",
+        std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(on_main_toolbar),
+        id as gpointer,
+    );
+}
+
 pub struct MainWindow {
     pub win: Win95Window,
     pub new_tmpl_win: Win95Window,
@@ -80,6 +127,8 @@ pub struct MainWindow {
     pub line_num_tv: *mut GtkWidget,
     /// Left of the line numbers; modules pack their own margin widgets here in `init`.
     pub gutter_box: *mut GtkWidget,
+    /// Between the editor and the output; modules pack their messages here in `init`.
+    pub notice_box: *mut GtkWidget,
     pub output_tv: *mut GtkWidget,
     pub status_lbl: *mut GtkWidget,
     pub taskbar_box: *mut GtkWidget,
@@ -119,79 +168,29 @@ impl MainWindow {
         let recent_menu = Self::build_menus(menubar);
         gtk_box_pack_start(win.content_box, menubar, GFALSE, GFALSE, 0);
 
-        // 2. Clean Win95 Toolbar (core actions only; secondary tools live in Tools menu)
-        let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+        // 2. Win95 Toolbar: what a program goes through, from file to debugging
+        let tb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
         add_class(tb, "win95-toolbar");
-        let btns = [
-            ("Open", 1usize, "Open an existing .asm source file"),
-            ("Save", 2, "Save current source code to disk"),
-            ("Compile", 3, "Assemble source code without opening emulator"),
-            ("Emulate", 5, "Assemble and launch the 8086 emulator"),
-            ("ASCII Table", 8, "Open IBM PC CP437 / ASCII character table"),
-        ];
-        for (lbl, id, tip) in btns {
-            let b = Self::icon_button(lbl, id);
-            gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
-            gtk_box_pack_start(tb, b, GFALSE, GFALSE, 1);
-            connect_signal(
-                b,
-                "clicked",
-                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                    on_main_toolbar,
-                ),
-                id as gpointer,
-            );
+        for group in TOOLBAR {
+            if !std::ptr::eq(group, &TOOLBAR[0]) {
+                gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 2);
+            }
+            for (lbl, icon, action, tip) in *group {
+                let b = if matches!(action, Action::Examples) { gtk_menu_button_new() } else { gtk_button_new() };
+                Self::set_icon_label(b, lbl, *icon);
+                gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
+                gtk_box_pack_start(tb, b, GFALSE, GFALSE, 0);
+                match action {
+                    Action::Main(id) => connect_main_cmd(b, *id),
+                    Action::Module(id) => crate::gui::ext::connect_command(b, id),
+                    Action::Examples => {
+                        let menu = Self::build_examples_menu();
+                        gtk_widget_show_all(menu);
+                        gtk_menu_button_set_popup(b, menu);
+                    }
+                }
+            }
         }
-        gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 3);
-        for (lbl, id, tip) in [
-            ("↶ Undo", 60usize, "Undo (Ctrl+Z)"),
-            ("↷ Redo", 61usize, "Redo (Ctrl+Y)"),
-        ] {
-            let b = new_button(lbl);
-            gtk_widget_set_tooltip_text(b, cstr(tip).as_ptr());
-            gtk_box_pack_start(tb, b, GFALSE, GFALSE, 1);
-            connect_signal(
-                b,
-                "clicked",
-                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                    on_main_toolbar,
-                ),
-                id as gpointer,
-            );
-        }
-        gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 3);
-        let btn_zout = new_button("A-");
-        gtk_widget_set_tooltip_text(btn_zout, cstr("Zoom Out (Ctrl+-)").as_ptr());
-        let zoom_btn = new_button("100%");
-        gtk_widget_set_tooltip_text(zoom_btn, cstr("Reset Zoom (Ctrl+0)").as_ptr());
-        let btn_zin = new_button("A+");
-        gtk_widget_set_tooltip_text(btn_zin, cstr("Zoom In (Ctrl++)").as_ptr());
-        for (b, id) in [(btn_zout, 73usize), (zoom_btn, 74usize), (btn_zin, 72usize)] {
-            gtk_box_pack_start(tb, b, GFALSE, GFALSE, 1);
-            connect_signal(
-                b,
-                "clicked",
-                std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                    on_main_toolbar,
-                ),
-                id as gpointer,
-            );
-        }
-        gtk_box_pack_start(tb, gtk_separator_new(GTK_ORIENTATION_VERTICAL), GFALSE, GFALSE, 3);
-        let btn_hist = new_button("History");
-        gtk_widget_set_tooltip_text(
-            btn_hist,
-            cstr("Code History: replay how this code was written, with pastes marked (F4)").as_ptr(),
-        );
-        gtk_box_pack_start(tb, btn_hist, GFALSE, GFALSE, 1);
-        connect_signal(
-            btn_hist,
-            "clicked",
-            std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                on_main_toolbar,
-            ),
-            78usize as gpointer,
-        );
         gtk_box_pack_start(win.content_box, tb, GFALSE, GFALSE, 0);
 
         // 2b. Editor Tab Bar
@@ -298,6 +297,9 @@ impl MainWindow {
         );
         gtk_box_pack_start(win.content_box, editor_row, GTRUE, GTRUE, 2);
 
+        let notice_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_box_pack_start(win.content_box, notice_box, GFALSE, GFALSE, 0);
+
         // 4. Compiler Output Pane
         let sw_out = gtk_scrolled_window_new(std::ptr::null_mut(), std::ptr::null_mut());
         gtk_scrolled_window_set_policy(sw_out, GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
@@ -318,7 +320,22 @@ impl MainWindow {
         let status_lbl = new_label("Ready | Pure Rust Native Win95 GUI (Zero WebKit)");
         add_class(status_lbl, "win95-status");
         gtk_label_set_xalign(status_lbl, 0.0);
-        gtk_box_pack_start(win.content_box, status_lbl, GFALSE, GFALSE, 1);
+        gtk_label_set_ellipsize(status_lbl, 3); // PANGO_ELLIPSIZE_END
+        let status_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 1);
+        gtk_box_pack_start(status_row, status_lbl, GTRUE, GTRUE, 0);
+        let btn_zout = new_button("A-");
+        gtk_widget_set_tooltip_text(btn_zout, cstr("Zoom Out (Ctrl+-)").as_ptr());
+        let zoom_btn = new_button("100%");
+        gtk_widget_set_size_request(zoom_btn, 52, -1); // the same width for 90% and 100%
+        gtk_widget_set_tooltip_text(zoom_btn, cstr("Reset Zoom (Ctrl+0)").as_ptr());
+        let btn_zin = new_button("A+");
+        gtk_widget_set_tooltip_text(btn_zin, cstr("Zoom In (Ctrl++)").as_ptr());
+        for (b, id) in [(btn_zout, 73usize), (zoom_btn, 74), (btn_zin, 72)] {
+            add_class(b, "win95-status-button");
+            gtk_box_pack_start(status_row, b, GFALSE, GFALSE, 0);
+            connect_main_cmd(b, id);
+        }
+        gtk_box_pack_start(win.content_box, status_row, GFALSE, GFALSE, 1);
 
         // 6. Win95 Open/Minimized Windows Taskbar Strip
         let taskbar_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
@@ -520,6 +537,7 @@ impl MainWindow {
             editor_tv,
             line_num_tv,
             gutter_box,
+            notice_box,
             output_tv,
             status_lbl,
             taskbar_box,
@@ -563,8 +581,7 @@ impl MainWindow {
         EDITOR_SYNCING_GUARD.with(|g| g.set(false));
     }
 
-    unsafe fn icon_button(label: &str, icon_id: usize) -> *mut GtkWidget {
-        let b = gtk_button_new();
+    unsafe fn set_icon_label(b: *mut GtkWidget, label: &str, icon_id: usize) {
         let hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
         gtk_widget_set_halign(hbox, 3); // GTK_ALIGN_CENTER
         gtk_widget_set_valign(hbox, 3);
@@ -580,12 +597,46 @@ impl MainWindow {
             >(draw_toolbar_icon),
             icon_id as gpointer,
         );
-        let lbl = new_label(label);
-        gtk_widget_set_valign(lbl, 3);
         gtk_box_pack_start(hbox, da, GFALSE, GFALSE, 1);
-        gtk_box_pack_start(hbox, lbl, GFALSE, GFALSE, 1);
+        if !label.is_empty() {
+            let lbl = new_label(label);
+            gtk_widget_set_valign(lbl, 3);
+            gtk_box_pack_start(hbox, lbl, GFALSE, GFALSE, 1);
+        }
         gtk_container_add(b, hbox);
-        b
+    }
+
+    unsafe fn build_examples_menu() -> *mut GtkWidget {
+        let ex_sub = gtk_menu_new();
+        let disk_examples = crate::platform::discover_example_files();
+        if disk_examples.is_empty() {
+            for (idx, (name, _)) in EXAMPLES.iter().enumerate() {
+                let it = new_menu_item(name);
+                gtk_menu_shell_append(ex_sub, it);
+                connect_signal(
+                    it,
+                    "activate",
+                    std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                        on_load_example,
+                    ),
+                    idx as gpointer,
+                );
+            }
+        } else {
+            for (idx, (name, _)) in disk_examples.iter().enumerate() {
+                let it = new_menu_item(name);
+                gtk_menu_shell_append(ex_sub, it);
+                connect_signal(
+                    it,
+                    "activate",
+                    std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
+                        on_load_disk_example,
+                    ),
+                    idx as gpointer,
+                );
+            }
+        }
+        ex_sub
     }
 
     unsafe fn build_menus(menubar: *mut GtkWidget) -> *mut GtkWidget {
@@ -624,39 +675,10 @@ impl MainWindow {
 
         // Examples submenu (external discovered files + built-in fallback)
         let ex_root = new_menu_item("Examples");
-        let ex_sub = gtk_menu_new();
-        let disk_examples = crate::platform::discover_example_files();
-        if disk_examples.is_empty() {
-            for (idx, (name, _)) in EXAMPLES.iter().enumerate() {
-                let it = new_menu_item(name);
-                gtk_menu_shell_append(ex_sub, it);
-                connect_signal(
-                    it,
-                    "activate",
-                    std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                        on_load_example,
-                    ),
-                    idx as gpointer,
-                );
-            }
-        } else {
-            for (idx, (name, _)) in disk_examples.iter().enumerate() {
-                let it = new_menu_item(name);
-                gtk_menu_shell_append(ex_sub, it);
-                connect_signal(
-                    it,
-                    "activate",
-                    std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(
-                        on_load_disk_example,
-                    ),
-                    idx as gpointer,
-                );
-            }
-        }
-        gtk_menu_item_set_submenu(ex_root, ex_sub);
+        gtk_menu_item_set_submenu(ex_root, Self::build_examples_menu());
         gtk_menu_shell_append(sub_file, ex_root);
 
-        crate::gui::ext::append_menu_items("File", sub_file);
+        crate::gui::ext::append_menu_items("File", sub_file, &mut Vec::new());
         let it_exit = new_menu_item("Exit");
         gtk_menu_shell_append(sub_file, it_exit);
         connect_signal(
@@ -672,64 +694,65 @@ impl MainWindow {
         gtk_menu_shell_append(menubar, m_file);
 
         // Edit / Run / Tools / Help menus
+        // A path such as "Edit/Lines" puts the item into a submenu.
         let other = [
             (
                 "Edit",
                 vec![
-                    ("Undo (Ctrl+Z)", 60usize),
-                    ("Redo (Ctrl+Y)", 61),
-                    ("Duplicate Line (Ctrl+Shift+D)", 62),
-                    ("Delete Line (Ctrl+Shift+K)", 63),
-                    ("Join Lines (Ctrl+J)", 64),
-                    ("Find... (Ctrl+F)", 40),
-                    ("Find Next (F3)", 41),
-                    ("Replace... (Ctrl+H)", 40),
-                    ("Go to Line... (Ctrl+G)", 42),
-                    ("Comment / Toggle (Ctrl+K)", 43),
-                    ("Uncomment Block (Ctrl+W)", 44),
-                    ("Rename Symbol (F2)", 65),
-                    ("Autocomplete (Ctrl+Space)", 66),
+                    ("Edit", "Undo (Ctrl+Z)", 60usize),
+                    ("Edit", "Redo (Ctrl+Y)", 61),
+                    ("Edit", "Find... (Ctrl+F)", 40),
+                    ("Edit", "Find Next (F3)", 41),
+                    ("Edit", "Replace... (Ctrl+H)", 40),
+                    ("Edit/Lines", "Comment / Toggle (Ctrl+K)", 43),
+                    ("Edit/Lines", "Uncomment Block (Ctrl+W)", 44),
+                    ("Edit/Lines", "Duplicate Line (Ctrl+Shift+D)", 62),
+                    ("Edit/Lines", "Delete Line (Ctrl+Shift+K)", 63),
+                    ("Edit/Lines", "Join Lines (Ctrl+J)", 64),
+                    ("Edit/Go", "Go to Line... (Ctrl+G)", 42),
+                    ("Edit", "Rename Symbol (F2)", 65),
+                    ("Edit", "Autocomplete (Ctrl+Space)", 66),
                 ],
             ),
             (
                 "View",
                 vec![
-                    ("New Tab (Ctrl+T)", 70usize),
-                    ("Next Tab (Ctrl+Tab)", 71),
-                    ("Zoom In (Ctrl++)", 72),
-                    ("Zoom Out (Ctrl+-)", 73),
-                    ("Reset Zoom (Ctrl+0)", 74),
-                    ("Toggle Word Wrap (Alt+Z)", 75),
-                    ("Command Palette (Ctrl+Shift+P)", 76),
-                    ("Symbol Outline (Ctrl+Shift+O)", 77),
-                    ("Code History (F4)", 78),
+                    ("View/Tabs", "New Tab (Ctrl+T)", 70usize),
+                    ("View/Tabs", "Next Tab (Ctrl+Tab)", 71),
+                    ("View/Zoom", "Zoom In (Ctrl++)", 72),
+                    ("View/Zoom", "Zoom Out (Ctrl+-)", 73),
+                    ("View/Zoom", "Reset Zoom (Ctrl+0)", 74),
+                    ("View", "Toggle Word Wrap (Alt+Z)", 75),
+                    ("View", "Command Palette (Ctrl+Shift+P)", 76),
+                    ("View", "Symbol Outline (Ctrl+Shift+O)", 77),
+                    ("View", "Code History (F4)", 78),
                 ],
             ),
             (
                 "Run",
                 vec![
-                    ("Compile Only", 3usize),
-                    ("Compile & Emulate (F5)", 5),
-                    ("Compile with FASM", 50),
-                    ("Assemble All in Directory...", 51),
-                    ("Open Emulator Window", 4),
-                    ("Open Screen (80x25)", 20),
+                    ("Run", "Compile Only", 3usize),
+                    ("Run", "Compile & Emulate (F5)", 5),
+                    ("Run", "Compile with FASM", 50),
+                    ("Run", "Assemble All in Directory...", 51),
+                    ("Run", "Open Emulator Window", 4),
+                    ("Run", "Open Screen (80x25)", 20),
                 ],
             ),
             (
                 "Tools",
                 vec![
-                    ("ASCII Table (CP437)", 8),
-                    ("Calculator", 6),
-                    ("Base Convertor", 7),
-                    ("Options", 9),
+                    ("Tools", "ASCII Table (CP437)", 8),
+                    ("Tools", "Calculator", 6),
+                    ("Tools", "Base Convertor", 7),
+                    ("Tools", "Options", 9),
                 ],
             ),
             (
                 "Help",
                 vec![
-                    ("Documentation & 8086 Reference (F1)", 11),
-                    ("About RetroProc", 10),
+                    ("Help", "Documentation & 8086 Reference (F1)", 11),
+                    ("Help", "About RetroProc", 10),
                 ],
             ),
         ];
@@ -754,9 +777,10 @@ impl MainWindow {
                 gtk_menu_item_set_submenu(lang_root, lang_sub);
                 gtk_menu_shell_append(sub, lang_root);
             }
-            for (lbl, cmd) in items {
+            let mut groups = Vec::new();
+            for (path, lbl, cmd) in items {
                 let it = new_menu_item(lbl);
-                gtk_menu_shell_append(sub, it);
+                gtk_menu_shell_append(crate::gui::ext::submenu(&mut groups, sub, path), it);
                 connect_signal(
                     it,
                     "activate",
@@ -766,7 +790,8 @@ impl MainWindow {
                     cmd as gpointer,
                 );
             }
-            crate::gui::ext::append_menu_items(title, sub);
+            crate::gui::ext::append_menu_items(title, sub, &mut groups);
+            crate::gui::ext::append_submenus(&groups, sub);
             gtk_menu_item_set_submenu(root, sub);
             gtk_menu_shell_append(menubar, root);
         }
@@ -1011,10 +1036,9 @@ impl MainWindow {
         set_label_text(
             self.status_lbl,
             &format!(
-                "Ln {}, Col {}  |  Zoom {}%  |  {}  |  {}{}",
+                "Ln {}, Col {}  |  {}  |  {}{}",
                 ln,
                 col,
-                self.settings.zoom_percent,
                 wrap_s,
                 lsp_s,
                 crate::gui::ext::status_parts(self)
@@ -1124,26 +1148,78 @@ unsafe extern "C" fn draw_toolbar_icon(
             cairo_line_to(cr, 5.2, 9.7);
             cairo_fill(cr);
         }
-        // 8: ASCII Table (Win95 character grid)
-        8 => {
+        // 60 | 61: Undo / Redo (curved navy arrow, mirrored for Redo)
+        60 | 61 => {
+            if id == 61 {
+                cairo_translate(cr, 14.0, 0.0);
+                cairo_scale(cr, -1.0, 1.0);
+            }
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.5);
+            cairo_set_line_width(cr, 2.0);
+            cairo_arc(cr, 7.5, 8.5, 4.0, -2.6, 1.2);
+            cairo_stroke(cr);
+            cairo_move_to(cr, 0.8, 7.6);
+            cairo_line_to(cr, 1.6, 2.2);
+            cairo_line_to(cr, 6.6, 5.6);
+            cairo_fill(cr);
+        }
+        // 84: Breakpoint (the red mark of the gutter)
+        84 => {
+            cairo_set_source_rgb(cr, 0.8, 0.08, 0.08);
+            cairo_arc(cr, 7.0, 7.0, 4.6, 0.0, 6.2832);
+            cairo_fill(cr);
+        }
+        // 85: Problems (yellow warning triangle)
+        85 => {
+            cairo_set_source_rgb(cr, 1.0, 0.85, 0.1);
+            cairo_move_to(cr, 7.0, 1.5);
+            cairo_line_to(cr, 13.0, 12.5);
+            cairo_line_to(cr, 1.0, 12.5);
+            cairo_line_to(cr, 7.0, 1.5);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 0.1, 0.1, 0.1);
+            cairo_rectangle(cr, 6.2, 5.0, 1.6, 4.0);
+            cairo_rectangle(cr, 6.2, 10.0, 1.6, 1.5);
+            cairo_fill(cr);
+        }
+        // 78: History (clock)
+        78 => {
             cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-            cairo_rectangle(cr, 1.5, 1.5, 11.0, 11.0);
+            cairo_arc(cr, 7.0, 7.0, 5.2, 0.0, 6.2832);
             cairo_fill(cr);
-            cairo_set_source_rgb(cr, 0.0, 0.0, 0.55);
-            cairo_rectangle(cr, 1.5, 1.5, 11.0, 3.0);
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.5);
+            cairo_set_line_width(cr, 1.4);
+            cairo_arc(cr, 7.0, 7.0, 5.2, 0.0, 6.2832);
+            cairo_stroke(cr);
+            cairo_move_to(cr, 7.0, 3.8);
+            cairo_line_to(cr, 7.0, 7.2);
+            cairo_line_to(cr, 9.6, 8.6);
+            cairo_stroke(cr);
+        }
+        // 86: Examples (page with lines of code)
+        86 => {
+            cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cairo_rectangle(cr, 2.5, 1.5, 9.0, 11.0);
             cairo_fill(cr);
-            cairo_set_source_rgb(cr, 0.25, 0.25, 0.3);
-            cairo_rectangle(cr, 1.5, 1.5, 11.0, 11.0);
+            cairo_set_source_rgb(cr, 0.2, 0.2, 0.25);
+            cairo_rectangle(cr, 2.5, 1.5, 9.0, 11.0);
             cairo_stroke(cr);
-            cairo_move_to(cr, 5.2, 4.5);
-            cairo_line_to(cr, 5.2, 12.5);
-            cairo_move_to(cr, 8.8, 4.5);
-            cairo_line_to(cr, 8.8, 12.5);
-            cairo_move_to(cr, 1.5, 7.2);
-            cairo_line_to(cr, 12.5, 7.2);
-            cairo_move_to(cr, 1.5, 9.8);
-            cairo_line_to(cr, 12.5, 9.8);
-            cairo_stroke(cr);
+            cairo_set_source_rgb(cr, 0.0, 0.0, 0.7);
+            for (y, w) in [(3.5, 4.0), (5.7, 6.0), (7.9, 5.0), (10.1, 3.0)] {
+                cairo_rectangle(cr, 4.0, y, w, 1.0);
+            }
+            cairo_fill(cr);
+        }
+        // 11: Help (blue book)
+        11 => {
+            cairo_set_source_rgb(cr, 0.1, 0.25, 0.7);
+            cairo_rectangle(cr, 2.0, 1.5, 10.0, 11.0);
+            cairo_fill(cr);
+            cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cairo_rectangle(cr, 3.2, 10.4, 8.8, 1.2);
+            cairo_rectangle(cr, 5.0, 3.5, 5.0, 1.2);
+            cairo_rectangle(cr, 5.0, 5.7, 5.0, 1.2);
+            cairo_fill(cr);
         }
         _ => {
             cairo_set_source_rgb(cr, 0.35, 0.35, 0.45);

@@ -418,6 +418,10 @@ extern "C" {
     pub fn gtk_text_iter_get_line(iter: *const GtkTextIter) -> c_int;
     pub fn gtk_text_iter_get_offset(iter: *const GtkTextIter) -> c_int;
 
+    pub fn gtk_menu_button_new() -> *mut GtkWidget;
+    pub fn gtk_menu_button_set_popup(button: *mut GtkWidget, menu: *mut GtkWidget);
+    pub fn gtk_label_set_ellipsize(label: *mut GtkWidget, mode: libc::c_int);
+    pub fn cairo_scale(cr: *mut cairo_t, sx: f64, sy: f64);
     pub fn gtk_menu_bar_new() -> *mut GtkWidget;
     pub fn gtk_menu_new() -> *mut GtkWidget;
     #[link_name = "gtk_menu_item_new_with_label"]

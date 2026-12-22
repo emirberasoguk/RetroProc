@@ -37,6 +37,8 @@ fn reg_texts(r: &RegisterState) -> [String; 17] {
 
 pub struct EmulationWindow {
     pub win: Win95Window,
+    pub btn_back: *mut GtkWidget,
+    pub btn_step: *mut GtkWidget,
     pub btn_run: *mut GtkWidget,
     pub btn_run_lbl: *mut GtkWidget,
     pub delay_scale: *mut GtkWidget,
@@ -513,6 +515,8 @@ impl EmulationWindow {
 
         Self {
             win,
+            btn_back,
+            btn_step,
             btn_run,
             btn_run_lbl,
             delay_scale,

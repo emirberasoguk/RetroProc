@@ -142,6 +142,21 @@ button:active {
     padding: 2px 6px;
 }
 
+.win95-status-button, .win95-status-button:active {
+    padding: 0px 6px;
+    min-height: 0;
+}
+
+.win95-notice {
+    background-color: #FFFFE1;
+    border: 1px solid #808080;
+    padding: 2px 3px;
+}
+
+.win95-notice label {
+    color: #000000;
+}
+
 .win95-taskbar {
     background-color: #C0C0C0;
     border-top: 2px solid #FFFFFF;
@@ -152,6 +167,10 @@ button:active {
     background-color: #C0C0C0;
     border-bottom: 1px solid #808080;
     padding: 2px 3px;
+}
+
+.win95-toolbar button {
+    padding: 2px 4px;
 }
 
 menubar {

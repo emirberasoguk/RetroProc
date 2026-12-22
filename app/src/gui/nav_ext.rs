@@ -19,21 +19,21 @@ const fn cmd(id: &'static str, title: &'static str, keys: &'static str, menu: &'
 }
 
 pub const COMMANDS: &[Cmd] = &[
-    cmd("nav.quickOpen", "Quick Open...", "ctrl+p", "Edit"),
+    cmd("nav.quickOpen", "Quick Open...", "ctrl+p", "Edit/Go"),
     cmd("nav.searchProject", "Search in Files...", "ctrl+shift+f", "Edit"),
-    cmd("nav.projectSymbols", "Symbols in All Files...", "ctrl+shift+y", "Edit"),
+    cmd("nav.projectSymbols", "Symbols in All Files...", "ctrl+shift+y", "Edit/Go"),
     cmd("nav.codeAction", "Quick Fix...", "alt+enter", "Edit"),
-    cmd("nav.references", "Find References", "shift+f12", "Edit"),
-    cmd("nav.back", "Go Back", "alt+left", "Edit"),
-    cmd("nav.forward", "Go Forward", "alt+right", "Edit"),
-    cmd("nav.toggleBookmark", "Toggle Bookmark", "ctrl+shift+b", "Edit"),
-    cmd("nav.nextBookmark", "Next Bookmark", "alt+pagedown", "Edit"),
-    cmd("nav.prevBookmark", "Previous Bookmark", "alt+pageup", "Edit"),
+    cmd("nav.references", "Find References", "shift+f12", "Edit/Go"),
+    cmd("nav.back", "Go Back", "alt+left", "Edit/Go"),
+    cmd("nav.forward", "Go Forward", "alt+right", "Edit/Go"),
+    cmd("nav.toggleBookmark", "Toggle Bookmark", "ctrl+shift+b", "Edit/Go"),
+    cmd("nav.nextBookmark", "Next Bookmark", "alt+pagedown", "Edit/Go"),
+    cmd("nav.prevBookmark", "Previous Bookmark", "alt+pageup", "Edit/Go"),
     cmd("nav.problems", "Problems", "ctrl+shift+m", "View"),
-    cmd("nav.bookmarks", "Bookmarks", "", "View"),
-    cmd("nav.toggleFold", "Fold or Open Block", "ctrl+shift+l", "View"),
-    cmd("nav.foldAll", "Fold All Blocks", "", "View"),
-    cmd("nav.unfoldAll", "Open All Blocks", "", "View"),
+    cmd("nav.bookmarks", "Bookmarks", "", "Edit/Go"),
+    cmd("nav.toggleFold", "Fold or Open Block", "ctrl+shift+l", "View/Folding"),
+    cmd("nav.foldAll", "Fold All Blocks", "", "View/Folding"),
+    cmd("nav.unfoldAll", "Open All Blocks", "", "View/Folding"),
     cmd("lsp.restart", "Restart Language Server", "", ""),
 ];
 

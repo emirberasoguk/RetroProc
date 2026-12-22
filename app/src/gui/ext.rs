@@ -18,7 +18,7 @@ pub struct Cmd {
     pub title: &'static str,
     /// Default shortcut such as `"ctrl+shift+f"`; empty for none.
     pub keys: &'static str,
-    /// Title of the top-level menu ("Edit", "View", ...); empty to leave it out of the menus.
+    /// Title of the menu ("Edit") or of a submenu in it ("Edit/Lines"); empty to leave it out of the menus.
     pub menu: &'static str,
 }
 
@@ -85,7 +85,7 @@ pub fn register(registry: &mut CommandRegistry, keymap: &mut KeyTrie) {
         registry.register(CommandMeta {
             id: c.id,
             title: c.title.into(),
-            category: c.menu.into(),
+            category: c.menu.split('/').next().unwrap_or_default().into(),
             shortcut_label: keys_label(c.keys),
         });
         if let Some(ks) = parse_keys(c.keys) {
@@ -94,8 +94,34 @@ pub fn register(registry: &mut CommandRegistry, keymap: &mut KeyTrie) {
     }
 }
 
-pub unsafe fn append_menu_items(menu: &str, sub: *mut GtkWidget) {
-    for c in commands().filter(|c| c.menu == menu) {
+/// The menu itself for "Edit"; for "Edit/Lines" its submenu "Lines", made when it is first used.
+/// `append_submenus` puts them into the menu, below the single items.
+pub unsafe fn submenu(groups: &mut Vec<(&'static str, *mut GtkWidget)>, menu: *mut GtkWidget, path: &'static str) -> *mut GtkWidget {
+    let Some((_, name)) = path.split_once('/') else {
+        return menu;
+    };
+    if let Some((_, sub)) = groups.iter().find(|(n, _)| *n == name) {
+        return *sub;
+    }
+    let sub = gtk_menu_new();
+    groups.push((name, sub));
+    sub
+}
+
+pub unsafe fn append_submenus(groups: &[(&'static str, *mut GtkWidget)], menu: *mut GtkWidget) {
+    if !groups.is_empty() {
+        gtk_menu_shell_append(menu, gtk_separator_menu_item_new());
+    }
+    for (name, sub) in groups {
+        let root = new_menu_item(name);
+        gtk_menu_item_set_submenu(root, *sub);
+        gtk_menu_shell_append(menu, root);
+    }
+}
+
+pub unsafe fn append_menu_items(menu: &str, top: *mut GtkWidget, groups: &mut Vec<(&'static str, *mut GtkWidget)>) {
+    for c in commands().filter(|c| c.menu.split('/').next() == Some(menu)) {
+        let sub = submenu(groups, top, c.menu);
         let title = crate::i18n::t(c.title);
         let label = if c.keys.is_empty() { title.to_string() } else { format!("{title} ({})", keys_label(c.keys)) };
         let it = new_menu_item(&label);
@@ -107,6 +133,17 @@ pub unsafe fn append_menu_items(menu: &str, sub: *mut GtkWidget) {
             c as *const Cmd as gpointer,
         );
     }
+}
+
+/// Makes a button run a module command.
+pub unsafe fn connect_command(button: *mut GtkWidget, id: &str) {
+    let c = commands().find(|c| c.id == id).expect("a module command");
+    connect_signal(
+        button,
+        "clicked",
+        std::mem::transmute::<unsafe extern "C" fn(*mut GtkWidget, gpointer), GCallback>(on_menu_cmd),
+        c as *const Cmd as gpointer,
+    );
 }
 
 unsafe extern "C" fn on_menu_cmd(_w: *mut GtkWidget, data: gpointer) {

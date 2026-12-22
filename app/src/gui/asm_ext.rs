@@ -34,7 +34,7 @@ pub const TOGGLES: &[Toggle] = &[
     Toggle { key: "asm.snippets", label: "Expand snippet words with Tab", default: true },
     Toggle { key: "asm.signature_auto", label: "Show parameter help while typing", default: false },
     Toggle { key: "asm.bytes", label: "Show addresses and bytes next to the code", default: false },
-    Toggle { key: "asm.hints", label: "Show number conversions and INT functions at line ends", default: false },
+    Toggle { key: "asm.hints", label: "Show number conversions and INT functions at line ends", default: true },
     Toggle { key: "asm.contrast", label: "High contrast colors", default: false },
 ];
 
