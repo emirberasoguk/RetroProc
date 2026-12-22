@@ -91,6 +91,50 @@ function fitsSigned8(v: number): boolean {
   return sv >= -128 && sv <= 127;
 }
 
+/** Reconstructs the operand text from its tokens for error messages. */
+function formatTokens(tokens: Token[]): string {
+  return tokens.map((t) => t.text).join(' ');
+}
+
+/**
+ * The message when `value` does not fit in `size` bytes. emu8086 v4.08 takes -128..255 for a byte
+ * and -32768..65535 for a word. NOT gives a negative number here, so it may use the full width.
+ */
+export function rangeError(value: number, size: 1 | 2, tokens: Token[]): string | undefined {
+  const max = size === 1 ? 0xff : 0xffff;
+  const hasNot = tokens.some(
+    (t) => t.kind === 'tilde' || (t.kind === 'ident' && t.upper === 'NOT')
+  );
+  const min = hasNot ? -max - 1 : -(Math.floor(max / 2)) - 1;
+  if (value >= min && value <= max) return undefined;
+  return `Value is over ${size * 8} bits: ${formatTokens(tokens)}`;
+}
+
+/** Checks the address and the immediate of an instruction against the size they are encoded with. */
+function operandRangeError(m: string, ops: ParsedOperand[]): string | undefined {
+  for (const op of ops) {
+    if (op.kind === 'mem' && m !== 'LEA') {
+      // LEA wraps the address around, as the original does.
+      const e = rangeError(op.dispValue, 2, op.dispExprTokens);
+      if (e) return e;
+    }
+  }
+  const first = ops[0];
+  const byte =
+    m === 'IN' ||
+    m === 'OUT' ||
+    m in SHIFT_GROUP_OP ||
+    (first?.kind === 'reg8') ||
+    (first?.kind === 'mem' && first.size === 1);
+  for (const op of ops) {
+    if (op.kind === 'imm' && !op.isRelocatableSeg && m !== 'LEA') {
+      const e = rangeError(op.value, byte ? 1 : 2, op.tokens);
+      if (e) return e;
+    }
+  }
+  return undefined;
+}
+
 export function isRegisterName(upper: string): boolean {
   return upper in REG8_MAP || upper in REG16_MAP || upper in SEGREG_MAP;
 }
@@ -602,6 +646,10 @@ export function encodeInstruction(
       return { bytes: [], relocByteOffsets: [], error: `${m} takes 0 or 1 operand` };
     }
     const r = evaluateExpression(operandGroups[0], ctx);
+    if (!opts.isPass1) {
+      const e = rangeError(r.value, 2, operandGroups[0]);
+      if (e) return { bytes: [], relocByteOffsets: [], error: e };
+    }
     const op = m === 'RETF' ? 0xca : 0xc2;
     return { bytes: [op, lo(r.value), hi(r.value)], relocByteOffsets: [] };
   }
@@ -610,6 +658,10 @@ export function encodeInstruction(
   if (m === 'INT') {
     if (operandGroups.length !== 1) return { bytes: [], relocByteOffsets: [], error: 'INT requires 1 operand' };
     const r = evaluateExpression(operandGroups[0], ctx);
+    if (!opts.isPass1) {
+      const e = rangeError(r.value, 1, operandGroups[0]);
+      if (e) return { bytes: [], relocByteOffsets: [], error: e };
+    }
     const n = r.value & 0xff;
     if (n === 3) return { bytes: [0xcc], relocByteOffsets: [] };
     return { bytes: [0xcd, n], relocByteOffsets: [] };
@@ -620,6 +672,10 @@ export function encodeInstruction(
     if (operandGroups.length !== 2) return { bytes: [], relocByteOffsets: [], error: 'ENTER requires 2 operands' };
     const s = evaluateExpression(operandGroups[0], ctx);
     const l = evaluateExpression(operandGroups[1], ctx);
+    if (!opts.isPass1) {
+      const e = rangeError(s.value, 2, operandGroups[0]) ?? rangeError(l.value, 1, operandGroups[1]);
+      if (e) return { bytes: [], relocByteOffsets: [], error: e };
+    }
     return { bytes: [0xc8, lo(s.value), hi(s.value), lo(l.value)], relocByteOffsets: [] };
   }
 
@@ -795,6 +851,11 @@ export function encodeInstruction(
     const p = parseOperand(grp, ctx);
     if ('error' in p) return { bytes: [], relocByteOffsets: [], error: p.error };
     ops.push(p);
+  }
+
+  if (!opts.isPass1) {
+    const e = operandRangeError(m, ops);
+    if (e) return { bytes: [], relocByteOffsets: [], error: e };
   }
 
   // PUSH
@@ -1081,7 +1142,7 @@ export function encodeInstruction(
       return { bytes: [0xf7, modRmByte(3, 0, a.reg), lo(b.value), hi(b.value)], relocByteOffsets: [] };
     }
     if (a.kind === 'mem' && b.kind === 'imm') {
-      const sz = a.size ?? 1;
+      const sz = a.size ?? (b.value >= -128 && b.value <= 255 ? 1 : 2);
       const mrm = encodeMemModRm(0, a, opts.isPass1);
       if (sz === 1) return emitWithSegPrefix(a, [0xf6, mrm.modrm, ...mrm.dispBytes, lo(b.value)]);
       return emitWithSegPrefix(a, [0xf7, mrm.modrm, ...mrm.dispBytes, lo(b.value), hi(b.value)]);

@@ -14,7 +14,7 @@ import {
 import { PreprocessedLine, preprocess } from './preprocessor';
 import { Token, splitTopLevelCommas, stripComments, tokenize } from './lexer';
 import { ExprContext, ExprSymbolInfo, evaluateExpression } from './expr';
-import { encodeInstruction, isRegisterName } from './encoder';
+import { encodeInstruction, isRegisterName, rangeError } from './encoder';
 
 interface SegmentState {
   name: string;
@@ -116,6 +116,12 @@ function expandDupTokens(
       return { bytes: [], count: 0, error: `Unresolved data expression '${grp.map((t) => t.text).join(' ')}'` };
     }
     const val = exprRes.value;
+    // DB takes 0FFFFh as -1, unlike an instruction: the original does too.
+    const signExtended = size === 1 && val >= 0xff80 && val <= 0xffff;
+    if (size <= 2 && !isPass1 && !signExtended) {
+      const e = rangeError(val, size as 1 | 2, grp);
+      if (e) return { bytes: [], count: 0, error: e };
+    }
     if (size === 1) {
       out.push(val & 0xff);
     } else if (size === 2) {
